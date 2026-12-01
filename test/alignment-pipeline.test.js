@@ -626,3 +626,145 @@ test("invalidateTimeReversals keeps main chronological sequence and removes futu
     assert.ok(res.lyrics[i].start >= res.lyrics[i - 1].start, `non-monotonic at ${i}`);
   }
 });
+
+test("buildOfficialTimeMap splits duplicate whisper_id using word silence boundaries over blind char ratio", () => {
+  const whisperMap = new Map([
+    [
+      "w_dup",
+      {
+        id: "w_dup",
+        start: 10.0,
+        end: 18.0,
+        text: "Alpha beta gamma delta",
+        words: [
+          { start: 10.0, end: 10.5, text: "Alpha" },
+          { start: 10.6, end: 11.2, text: "beta" },
+          { start: 14.5, end: 15.1, text: "gamma" },
+          { start: 15.2, end: 18.0, text: "delta" },
+        ],
+      },
+    ],
+  ]);
+
+  const timeMap = buildOfficialTimeMap(
+    [
+      { official_index: 0, whisper_id: "w_dup" },
+      { official_index: 1, whisper_id: "w_dup" },
+    ],
+    whisperMap,
+    ["Alpha beta", "gamma delta"]
+  );
+
+  assert.equal(timeMap.get(0).start, 10.0);
+  assert.equal(timeMap.get(0).end, 11.2);
+  assert.equal(timeMap.get(1).start, 14.5);
+  assert.equal(timeMap.get(1).end, 18.0);
+});
+
+test("alignAndInterpolateLyrics snaps missing interlude line to unused Whisper segment", async () => {
+  const whisperLyrics = [
+    { id: "line_001", start: 70.0, end: 76.9, text: "Verse one closing line" },
+    { id: "line_002", start: 110.1, end: 114.2, text: "Unmatched verse two opening" },
+    { id: "line_003", start: 116.2, end: 121.0, text: "Verse two second line" },
+  ];
+
+  const res = await alignAndInterpolateLyrics(
+    {
+      track: { title: "Interlude Snap Test", duration: 150 },
+      whisperLyrics,
+      settings: { geminiApiKey: "dummy-key" },
+      embeddedLyricsLines: [
+        "Verse one closing line",
+        "Verse two opening line",
+        "Verse two second line",
+      ],
+    },
+    {
+      deps: {
+        alignLyricsWithGemini: async () => [
+          { official_index: 0, whisper_id: "line_001" },
+          { official_index: 1, whisper_id: null },
+          { official_index: 2, whisper_id: "line_003" },
+        ],
+      },
+    }
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(res.lyrics[1].start, 110.1);
+  assert.equal(res.lyrics[1].end, 114.2);
+});
+
+test("alignAndInterpolateLyrics right-aligns long interior instrumental gap when no unused Whisper segment exists", async () => {
+  const whisperLyrics = [
+    { id: "line_001", start: 10.0, end: 13.0, text: "Line zero" },
+    { id: "line_002", start: 14.0, end: 17.0, text: "Verse one end" },
+    { id: "line_003", start: 55.0, end: 58.0, text: "Verse two second line" },
+  ];
+
+  const res = await alignAndInterpolateLyrics(
+    {
+      track: { title: "Long Interlude Fallback Test", duration: 90 },
+      whisperLyrics,
+      settings: { geminiApiKey: "dummy-key" },
+      embeddedLyricsLines: [
+        "Line zero",
+        "Verse one end",
+        "Missed verse two first line",
+        "Verse two second line",
+      ],
+    },
+    {
+      deps: {
+        alignLyricsWithGemini: async () => [
+          { official_index: 0, whisper_id: "line_001" },
+          { official_index: 1, whisper_id: "line_002" },
+          { official_index: 2, whisper_id: null },
+          { official_index: 3, whisper_id: "line_003" },
+        ],
+      },
+    }
+  );
+
+  assert.equal(res.ok, true);
+  // Right-aligned near 55.0s instead of starting at 17.0s
+  assert.ok(res.lyrics[2].start >= 51.0 && res.lyrics[2].end === 55.0, `unexpected window: ${res.lyrics[2].start}..${res.lyrics[2].end}`);
+});
+
+test("alignAndInterpolateLyrics ignores implausibly narrow partial unused envelope for leading gaps", async () => {
+  const whisperLyrics = [
+    { id: "line_001", start: 28.3, end: 29.8, text: "tiny noise snippet" },
+    { id: "line_002", start: 30.0, end: 34.0, text: "Matched line four" },
+    { id: "line_003", start: 34.2, end: 38.2, text: "Matched line five" },
+  ];
+
+  const res = await alignAndInterpolateLyrics(
+    {
+      track: { title: "Narrow Partial Envelope Guard", duration: 60 },
+      whisperLyrics,
+      settings: { geminiApiKey: "dummy-key" },
+      embeddedLyricsLines: [
+        "Missing opening one",
+        "Missing opening two",
+        "Missing opening three",
+        "Matched line four",
+        "Matched line five",
+      ],
+    },
+    {
+      deps: {
+        alignLyricsWithGemini: async () => [
+          { official_index: 0, whisper_id: null },
+          { official_index: 1, whisper_id: null },
+          { official_index: 2, whisper_id: null },
+          { official_index: 3, whisper_id: "line_002" },
+          { official_index: 4, whisper_id: "line_003" },
+        ],
+      },
+    }
+  );
+
+  assert.equal(res.ok, true);
+  assert.ok(res.lyrics[0].start < 25.0, `expected line 0 before 25.0s, got ${res.lyrics[0].start}`);
+  assert.equal(res.lyrics[2].end, 30.0);
+});

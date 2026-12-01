@@ -190,6 +190,7 @@ function startTranscription(track, options, onProgress) {
   const language = options?.language || null;
   const initialPrompt = options?.initialPrompt || null;
   const beamSize = options?.beamSize !== undefined ? options.beamSize : 2;
+  const lineGap = Number(options?.lineGap);
   const vocalModelPath = options?.vocalModelPath || null;
   const useVocalIsolation = Boolean(
     options?.vocalIsolation && vocalModelPath && existsSync(vocalModelPath)
@@ -275,6 +276,7 @@ function startTranscription(track, options, onProgress) {
         if (language) args.push("--language", language);
         if (initialPrompt) args.push("--initial_prompt", initialPrompt);
         if (beamSize) args.push("--beam_size", String(beamSize));
+        if (Number.isFinite(lineGap) && lineGap > 0) args.push("--line_gap", String(lineGap));
         if (useVocalIsolation) args.push("--vocal_model", vocalModelPath);
 
         const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
@@ -284,41 +286,56 @@ function startTranscription(track, options, onProgress) {
         }
 
         let stderrBuf = "";
+        let stdoutBuf = "";
         let lastPythonError = null;
         proc.stderr.on("data", (chunk) => { stderrBuf += chunk.toString(); });
 
+        const processStdoutLine = (raw) => {
+          const trimmed = raw.trim();
+          if (!trimmed) return;
+          let msg;
+          try { msg = JSON.parse(trimmed); } catch { return; }
+
+          if (msg.type === "info") {
+            console.log(`[Transcription Worker] ${msg.message}`);
+          }
+
+          if (msg.type === "error") {
+            lastPythonError = msg.message;
+          }
+
+          if (msg.type === "segment") {
+            const segItem = {
+              id: msg.id,
+              start: msg.start,
+              end: msg.end,
+              text: msg.text,
+              confidence: msg.confidence ?? 0.9,
+            };
+            if (Array.isArray(msg.words) && msg.words.length > 0) {
+              segItem.words = msg.words;
+            }
+            lines.push(segItem);
+          }
+          // forward all events to caller
+          safeOnProgress(msg);
+        };
+
         proc.stdout.on("data", (chunk) => {
           if (cancelled) return;
-          const rawLines = chunk.toString().split("\n");
+          stdoutBuf += chunk.toString();
+          const rawLines = stdoutBuf.split("\n");
+          stdoutBuf = rawLines.pop() || "";
           for (const raw of rawLines) {
-            const trimmed = raw.trim();
-            if (!trimmed) continue;
-            let msg;
-            try { msg = JSON.parse(trimmed); } catch { continue; }
-
-            if (msg.type === "info") {
-              console.log(`[Transcription Worker] ${msg.message}`);
-            }
-
-            if (msg.type === "error") {
-              lastPythonError = msg.message;
-            }
-
-            if (msg.type === "segment") {
-              lines.push({
-                id: msg.id,
-                start: msg.start,
-                end: msg.end,
-                text: msg.text,
-                confidence: msg.confidence ?? 0.9,
-              });
-            }
-            // forward all events to caller
-            safeOnProgress(msg);
+            processStdoutLine(raw);
           }
         });
 
         proc.on("close", (code) => {
+          if (!cancelled && stdoutBuf.trim()) {
+            processStdoutLine(stdoutBuf);
+            stdoutBuf = "";
+          }
           activeProc = null;
           if (cancelled) {
             reject(createCancelledError());

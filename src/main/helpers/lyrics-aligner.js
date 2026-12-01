@@ -43,16 +43,20 @@ function classifyAlignError(failureStage, err) {
  * 최장 단조 비감소 부분 수열(LIS) 기반으로 선별 무효화합니다.
  */
 function invalidateTimeReversals(alignment, whisperMap) {
-  if (!Array.isArray(alignment) || alignment.length === 0) return;
+  if (!Array.isArray(alignment) || alignment.length === 0) {
+    return { invalidatedCount: 0 };
+  }
 
   const sortedAlignment = [...alignment].sort((a, b) => a.official_index - b.official_index);
   const validItems = [];
+  let invalidatedCount = 0;
 
   for (const item of sortedAlignment) {
     if (!item?.whisper_id) continue;
     const wLine = whisperMap.get(item.whisper_id);
     if (!wLine || !Number.isFinite(wLine.start)) {
       item.whisper_id = null;
+      invalidatedCount += 1;
       continue;
     }
     validItems.push({
@@ -64,7 +68,9 @@ function invalidateTimeReversals(alignment, whisperMap) {
   }
 
   const n = validItems.length;
-  if (n <= 1) return;
+  if (n <= 1) {
+    return { invalidatedCount };
+  }
 
   // 최장 유효 시퀀스를 찾되, 고유 whisper_id 매칭(+1)이 인접 중복 공유(+0.01)보다 우선되도록 점수를 부여하고
   // 점수가 같으면 인접 시간 점프 제곱합이 작은(급격한 점프가 적은) 시퀀스를 우선합니다.
@@ -123,14 +129,110 @@ function invalidateTimeReversals(alignment, whisperMap) {
         `(whisper_id: ${outlier.wId}, start: ${outlier.start}s, prev_kept: ${prevKeptStart ?? "none"}s).`
       );
       outlier.item.whisper_id = null;
+      invalidatedCount += 1;
     }
   }
+
+  return { invalidatedCount };
 }
 
 /**
- * 동일 whisper_id가 연속된 공식 가사 줄에 매핑된 경우 글자 수 비율로 분할하고 비연속 중복은 가장 위치가 부합하는 클러스터만 사용합니다.
+ * 동일 whisper_id에 매핑된 연속 공식 가사 줄을 words 단어 경계·침묵 간격을 활용해 분할합니다.
+ * 단어 타임스탬프가 부족하면 null을 반환해 글자 수 비례 분할로 폴백합니다.
  */
-function buildOfficialTimeMap(alignment, whisperMap, officialLines) {
+function splitClusterByWords(officialSubLines, whisperLine) {
+  if (!Array.isArray(officialSubLines) || officialSubLines.length < 2) {
+    return null;
+  }
+  const rawWords = Array.isArray(whisperLine?.words)
+    ? whisperLine.words.filter((w) => Number.isFinite(w?.start) && Number.isFinite(w?.end))
+    : [];
+  const k = officialSubLines.length;
+  const W = rawWords.length;
+  if (W < k) {
+    return null;
+  }
+
+  const lineLens = officialSubLines.map((line) => String(line || "").replace(/\s+/g, "").length || 1);
+  const totalLineLen = lineLens.reduce((sum, len) => sum + len, 0);
+  const targetRatios = [0];
+  let cumLineLen = 0;
+  for (let i = 0; i < k; i++) {
+    cumLineLen += lineLens[i];
+    targetRatios.push(cumLineLen / totalLineLen);
+  }
+
+  const wordLens = rawWords.map((w) => String(w.text ?? w.word ?? "").replace(/\s+/g, "").length || 1);
+  const totalWordLen = wordLens.reduce((sum, len) => sum + len, 0);
+  const wordCumRatios = new Array(W + 1).fill(0);
+  let cumWordLen = 0;
+  for (let idx = 0; idx < W; idx++) {
+    cumWordLen += wordLens[idx];
+    wordCumRatios[idx + 1] = cumWordLen / totalWordLen;
+  }
+
+  const gaps = new Array(W + 1).fill(0);
+  for (let idx = 1; idx < W; idx++) {
+    gaps[idx] = Math.max(0, rawWords[idx].start - rawWords[idx - 1].end);
+  }
+
+  const cutsCount = k - 1;
+  const dp = Array.from({ length: cutsCount + 1 }, () => new Array(W).fill(Infinity));
+  const parent = Array.from({ length: cutsCount + 1 }, () => new Array(W).fill(-1));
+  dp[0][0] = 0;
+
+  for (let s = 1; s <= cutsCount; s++) {
+    const minIdx = s;
+    const maxIdx = W - (k - s);
+    for (let idx = minIdx; idx <= maxIdx; idx++) {
+      const stepCost = Math.abs(wordCumRatios[idx] - targetRatios[s]) - Math.min(gaps[idx], 1.0) * 0.45;
+      const prevMin = s === 1 ? 0 : s - 1;
+      for (let prevIdx = prevMin; prevIdx < idx; prevIdx++) {
+        if (!Number.isFinite(dp[s - 1][prevIdx])) continue;
+        const cand = dp[s - 1][prevIdx] + stepCost;
+        if (cand < dp[s][idx]) {
+          dp[s][idx] = cand;
+          parent[s][idx] = prevIdx;
+        }
+      }
+    }
+  }
+
+  let bestEndIdx = -1;
+  let bestCost = Infinity;
+  for (let idx = cutsCount; idx <= W - 1; idx++) {
+    if (dp[cutsCount][idx] < bestCost) {
+      bestCost = dp[cutsCount][idx];
+      bestEndIdx = idx;
+    }
+  }
+  if (bestEndIdx === -1) {
+    return null;
+  }
+
+  const cuts = new Array(cutsCount);
+  let cur = bestEndIdx;
+  for (let s = cutsCount; s >= 1; s--) {
+    cuts[s - 1] = cur;
+    cur = parent[s][cur];
+  }
+  const splitIndices = [0, ...cuts, W];
+
+  const windows = [];
+  for (let i = 0; i < k; i++) {
+    const firstWord = rawWords[splitIndices[i]];
+    const lastWord = rawWords[splitIndices[i + 1] - 1];
+    const start = Number(firstWord.start.toFixed(3));
+    const end = Number(Math.max(lastWord.end, firstWord.start + 0.1).toFixed(3));
+    windows.push({ start, end });
+  }
+  return windows;
+}
+
+/**
+ * 동일 whisper_id가 연속된 공식 가사 줄에 매핑된 경우 words 단어 경계(우선) 또는 글자 수 비율로 분할하고 비연속 중복은 가장 위치가 부합하는 클러스터만 사용합니다.
+ */
+function buildOfficialTimeMap(alignment, whisperMap, officialLines, stats = null) {
   const whisperToOfficialMap = new Map();
   for (const item of alignment || []) {
     if (!item?.whisper_id) continue;
@@ -155,6 +257,7 @@ function buildOfficialTimeMap(alignment, whisperMap, officialLines) {
 
     if (indices.length === 1) {
       officialTimeMap.set(indices[0], { start: whisperLine.start, end: whisperLine.end });
+      if (stats?.usedWhisperIds) stats.usedWhisperIds.add(wId);
       return;
     }
 
@@ -185,6 +288,7 @@ function buildOfficialTimeMap(alignment, whisperMap, officialLines) {
       for (const cluster of clusters) {
         if (cluster === chosenCluster) continue;
         for (const ignoredIdx of cluster) {
+          if (stats) stats.nonContiguousIgnoredCount += 1;
           console.warn(`[Aligner] Ignored non-contiguous duplicate whisper_id ${wId} at official_index ${ignoredIdx}.`);
         }
       }
@@ -192,46 +296,172 @@ function buildOfficialTimeMap(alignment, whisperMap, officialLines) {
 
     if (chosenCluster.length === 1) {
       officialTimeMap.set(chosenCluster[0], { start: whisperLine.start, end: whisperLine.end });
+      if (stats?.usedWhisperIds) stats.usedWhisperIds.add(wId);
     } else {
-      distributeLinesByLength(
-        chosenCluster.map((idx) => officialLines[idx]),
-        whisperLine.start,
-        whisperLine.end,
-        (_text, i, start, end) => {
-          officialTimeMap.set(chosenCluster[i], { start, end });
-        }
-      );
-      console.log(`[Aligner] Split duplicate whisper_id ${wId} across ${chosenCluster.length} official lines based on text length.`);
+      const subLines = chosenCluster.map((idx) => officialLines[idx]);
+      const wordSplitWindows = splitClusterByWords(subLines, whisperLine);
+      if (wordSplitWindows) {
+        wordSplitWindows.forEach((win, i) => {
+          officialTimeMap.set(chosenCluster[i], win);
+        });
+        console.log(`[Aligner] Split duplicate whisper_id ${wId} across ${chosenCluster.length} official lines using word boundaries.`);
+      } else {
+        distributeLinesByLength(
+          subLines,
+          whisperLine.start,
+          whisperLine.end,
+          (_text, i, start, end) => {
+            officialTimeMap.set(chosenCluster[i], { start, end });
+          }
+        );
+        console.log(`[Aligner] Split duplicate whisper_id ${wId} across ${chosenCluster.length} official lines based on text length.`);
+      }
+      if (stats) stats.duplicateSplitCount += 1;
+      if (stats?.usedWhisperIds) stats.usedWhisperIds.add(wId);
     }
   });
 
   return officialTimeMap;
 }
 
+function computeTypicalLineDuration(finalLyrics) {
+  const durs = [];
+  for (const item of finalLyrics || []) {
+    if (Number.isFinite(item?.start) && Number.isFinite(item?.end)) {
+      const d = item.end - item.start;
+      if (d > 0.3) durs.push(d);
+    }
+  }
+  if (durs.length === 0) return 2.5;
+  durs.sort((a, b) => a - b);
+  const median = durs[Math.floor(durs.length / 2)];
+  return Math.max(2.0, Math.min(6.0, median));
+}
+
+function collectUnusedWhisperSegments(whisperLyrics, finalLyrics, usedWhisperIds) {
+  const anchoredRanges = [];
+  for (const item of finalLyrics || []) {
+    if (Number.isFinite(item?.start) && Number.isFinite(item?.end)) {
+      anchoredRanges.push([item.start, item.end]);
+    }
+  }
+
+  return (whisperLyrics || [])
+    .filter((w) => {
+      if (!w || !Number.isFinite(w.start) || !Number.isFinite(w.end) || w.end <= w.start) {
+        return false;
+      }
+      if (usedWhisperIds && usedWhisperIds.size > 0) {
+        return !usedWhisperIds.has(w.id);
+      }
+      return !anchoredRanges.some(([aStart, aEnd]) => w.start < aEnd - 0.2 && w.end > aStart + 0.2);
+    })
+    .sort((a, b) => a.start - b.start);
+}
+
+function findUnusedInWindow(unusedSegments, winStart, winEnd) {
+  return unusedSegments.filter((w) => {
+    const dur = w.end - w.start;
+    if (dur < 0.6) return false;
+    const afterStart = winStart === 0 ? w.start >= 0 : w.start >= winStart - 0.15;
+    return afterStart && w.start < winEnd - 0.15 && w.end <= winEnd + 0.5;
+  });
+}
+
+function assignMissingBlock(items, winStart, winEnd, unusedInWin, typicalLineDur, { isLeading = false, isTrailing = false } = {}) {
+  if (!Array.isArray(items) || items.length === 0) return;
+
+  if (unusedInWin.length === items.length) {
+    let cursor = winStart;
+    for (let j = 0; j < items.length; j++) {
+      const seg = unusedInWin[j];
+      const start = Number(Math.max(cursor, seg.start).toFixed(3));
+      const nextCap = j + 1 < items.length
+        ? Math.min(winEnd, Math.max(start + 0.4, unusedInWin[j + 1].start))
+        : winEnd;
+      const end = Number(Math.min(nextCap, Math.max(seg.end, start + 0.4)).toFixed(3));
+      items[j].start = start;
+      items[j].end = end;
+      cursor = end;
+    }
+    return;
+  }
+
+  if (unusedInWin.length > 0) {
+    const envStart = Math.max(winStart, unusedInWin[0].start);
+    const envEnd = Math.min(winEnd, unusedInWin[unusedInWin.length - 1].end);
+    const minPlausibleSpan = Math.max(1.2, items.length * Math.max(1.5, typicalLineDur * 0.45));
+    if (envEnd - envStart >= minPlausibleSpan) {
+      distributeLinesByLength(items, envStart, envEnd, (item, _k, start, end) => {
+        item.start = start;
+        item.end = end;
+      });
+      return;
+    }
+  }
+
+  const totalGap = Math.max(0, winEnd - winStart);
+  const longInterludeThreshold = Math.max(12.0, items.length * typicalLineDur * 2.2);
+
+  if (isLeading) {
+    const estBlockSec = Math.min(winEnd, Math.max(items.length * Math.min(typicalLineDur, 2.8), 1.2));
+    const blockStart = Math.max(0, winEnd - estBlockSec);
+    distributeLinesByLength(items, blockStart, winEnd, (item, _k, start, end) => {
+      item.start = start;
+      item.end = end;
+    });
+    return;
+  }
+
+  if (!isTrailing && totalGap > longInterludeThreshold) {
+    const estBlockSec = Math.min(totalGap, items.length * typicalLineDur);
+    const blockStart = Math.max(winStart, winEnd - estBlockSec);
+    distributeLinesByLength(items, blockStart, winEnd, (item, _k, start, end) => {
+      item.start = start;
+      item.end = end;
+    });
+    return;
+  }
+
+  if (isTrailing && totalGap > longInterludeThreshold) {
+    const blockEnd = Math.min(winEnd, winStart + items.length * typicalLineDur);
+    distributeLinesByLength(items, winStart, blockEnd, (item, _k, start, end) => {
+      item.start = start;
+      item.end = end;
+    });
+    return;
+  }
+
+  distributeLinesByLength(items, winStart, winEnd, (item, _k, start, end) => {
+    item.start = start;
+    item.end = end;
+  });
+}
+
 /**
- * 매칭이 누락된 선두 및 중간/말미 가사 줄의 타임스탬프를 글자 수 비율로 보간합니다.
+ * 매칭이 누락된 선두 및 중간/말미 가사 줄을 미사용 Whisper 세그먼트(보컬 활성 구간)와 전형적 줄 길이를 반영해 보간합니다.
  */
-function interpolateMissingLines(finalLyrics, whisperLyrics, maxDuration) {
-  if (!Array.isArray(finalLyrics) || finalLyrics.length === 0) return;
+function interpolateMissingLines(finalLyrics, whisperLyrics, maxDuration, usedWhisperIds = null) {
+  if (!Array.isArray(finalLyrics) || finalLyrics.length === 0) {
+    return { interpolatedCount: 0 };
+  }
+
+  const typicalLineDur = computeTypicalLineDuration(finalLyrics);
+  const unusedSegments = collectUnusedWhisperSegments(whisperLyrics, finalLyrics, usedWhisperIds);
+  let interpolatedCount = 0;
 
   if (finalLyrics[0].start === null) {
     const firstMatchedIdx = finalLyrics.findIndex((item) => item.start !== null);
     if (firstMatchedIdx > 0) {
       const firstMatchedStart = Math.max(0, finalLyrics[firstMatchedIdx].start);
-      const estBlockSec = Math.min(firstMatchedStart, Math.max(firstMatchedIdx * 2.5, 1.2));
-      const blockStart = Math.max(0, firstMatchedStart - estBlockSec);
-      distributeLinesByLength(
-        finalLyrics.slice(0, firstMatchedIdx),
-        blockStart,
-        firstMatchedStart,
-        (_item, k, start, end) => {
-          finalLyrics[k].start = start;
-          finalLyrics[k].end = end;
-        }
-      );
+      const leadingItems = finalLyrics.slice(0, firstMatchedIdx);
+      const unusedInWin = findUnusedInWindow(unusedSegments, 0, firstMatchedStart);
+      assignMissingBlock(leadingItems, 0, firstMatchedStart, unusedInWin, typicalLineDur, { isLeading: true });
+      interpolatedCount += firstMatchedIdx;
     } else {
       finalLyrics[0].start = 0.0;
       finalLyrics[0].end = whisperLyrics[0] ? Math.max(Math.min(whisperLyrics[0].start, 1.5), 0.8) : 1.0;
+      interpolatedCount += 1;
     }
   }
 
@@ -248,23 +478,24 @@ function interpolateMissingLines(finalLyrics, whisperLyrics, maxDuration) {
       endNullIdx++;
     }
 
+    const isTrailing = endNullIdx >= finalLyrics.length;
     const prevEnd = startNullIdx - 1 >= 0 ? finalLyrics[startNullIdx - 1].end : 0.5;
-    const nextStart = endNullIdx < finalLyrics.length
+    const nextStart = !isTrailing
       ? finalLyrics[endNullIdx].start
       : (maxDuration !== null ? maxDuration : (prevEnd + (endNullIdx - startNullIdx) * 2.0));
 
-    distributeLinesByLength(
-      finalLyrics.slice(startNullIdx, endNullIdx),
-      prevEnd,
-      nextStart,
-      (_item, k, start, end) => {
-        finalLyrics[startNullIdx + k].start = start;
-        finalLyrics[startNullIdx + k].end = end;
-      }
-    );
+    const blockItems = finalLyrics.slice(startNullIdx, endNullIdx);
+    const unusedInWin = findUnusedInWindow(unusedSegments, prevEnd, nextStart);
+    assignMissingBlock(blockItems, prevEnd, nextStart, unusedInWin, typicalLineDur, {
+      isLeading: false,
+      isTrailing: isTrailing && maxDuration !== null,
+    });
+    interpolatedCount += (endNullIdx - startNullIdx);
 
     i = endNullIdx;
   }
+
+  return { interpolatedCount };
 }
 
 /**
@@ -326,6 +557,7 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
 
   let failureStage = "unknown";
   let officialLines = null;
+  const startedAt = Date.now();
 
   try {
     let lyricsSource;
@@ -372,8 +604,13 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
     const whisperMap = new Map();
     whisperLyrics.forEach(item => whisperMap.set(item.id, item));
 
-    invalidateTimeReversals(alignment, whisperMap);
-    const officialTimeMap = buildOfficialTimeMap(alignment, whisperMap, officialLines);
+    const { invalidatedCount } = invalidateTimeReversals(alignment, whisperMap);
+    const alignMapStats = {
+      duplicateSplitCount: 0,
+      nonContiguousIgnoredCount: 0,
+      usedWhisperIds: new Set()
+    };
+    const officialTimeMap = buildOfficialTimeMap(alignment, whisperMap, officialLines, alignMapStats);
 
     // 유효 매칭이 0건이면 엉뚱한 균등 보간 대신 Whisper 가사로 안전 폴백
     if (officialTimeMap.size === 0) {
@@ -391,11 +628,30 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
       };
     });
 
-    // 5. 누락 구간 선형 보간 및 듀레이션/트랙 길이 보정
-    interpolateMissingLines(finalLyrics, whisperLyrics, maxDuration);
+    // 5. 누락 구간 보간 (미사용 Whisper 세그먼트 · 보컬 공백 반영) 및 듀레이션/트랙 길이 보정
+    const { interpolatedCount } = interpolateMissingLines(
+      finalLyrics,
+      whisperLyrics,
+      maxDuration,
+      alignMapStats.usedWhisperIds
+    );
     clampLyricDurations(finalLyrics, maxDuration);
 
     emitProgress({ type: "progress", stage: "saving", percent: 1.0 });
+
+    const durationMs = Math.max(0, Date.now() - startedAt);
+    const matchedCount = officialTimeMap.size;
+    const totalCount = finalLyrics.length;
+    const metrics = {
+      matchedCount,
+      totalCount,
+      anchorMatchRate: totalCount > 0 ? Number((matchedCount / totalCount).toFixed(4)) : 0,
+      invalidatedCount,
+      duplicateSplitCount: alignMapStats.duplicateSplitCount,
+      nonContiguousIgnoredCount: alignMapStats.nonContiguousIgnoredCount,
+      interpolatedCount,
+      durationMs
+    };
 
     return {
       ok: true,
@@ -403,8 +659,9 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
       source: "gemini",
       lyricsSource,
       officialLyricsLines: officialLines,
-      matchedCount: officialTimeMap.size,
-      totalCount: finalLyrics.length
+      matchedCount,
+      totalCount,
+      metrics
     };
 
   } catch (err) {
