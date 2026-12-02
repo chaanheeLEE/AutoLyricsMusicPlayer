@@ -633,23 +633,24 @@
 
 .btn-model-action.btn-download {
   background: var(--surface-selected);
-  border-color: rgba(66, 211, 146, 0.35);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
   color: var(--accent);
 }
 
 .btn-model-action.btn-download:hover:not(:disabled) {
-  background: rgba(66, 211, 146, 0.2);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .btn-model-action.btn-delete {
-  color: var(--status-error);
-  border-color: rgba(255, 92, 92, 0.3);
-  background: rgba(255, 92, 92, 0.08);
+  color: color-mix(in srgb, var(--status-error) 85%, var(--text-secondary));
+  border-color: color-mix(in srgb, var(--status-error) 28%, var(--border-subtle));
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .btn-model-action.btn-delete:hover:not(:disabled) {
-  background: rgba(255, 92, 92, 0.18);
-  border-color: var(--status-error);
+  background: color-mix(in srgb, var(--status-error) 12%, transparent);
+  border-color: color-mix(in srgb, var(--status-error) 55%, var(--border-subtle));
+  color: var(--status-error);
 }
 
 .btn-model-action:disabled {
@@ -877,9 +878,9 @@
 }
 
 .cuda-status-badge.not-installed {
-  background: rgba(255, 92, 92, 0.1);
+  background: color-mix(in srgb, var(--status-error) 10%, transparent);
   color: var(--status-error);
-  border: 1px solid rgba(255, 92, 92, 0.28);
+  border: 1px solid color-mix(in srgb, var(--status-error) 28%, var(--border-subtle));
 }
 
 .cuda-status-badge.no-gpu {
@@ -921,18 +922,19 @@
 }
 
 .btn-cuda-action.btn-download:hover:not(:disabled) {
-  background: #50e4a3;
+  background: var(--accent-hover);
 }
 
 .btn-cuda-action.btn-delete {
-  color: var(--status-error);
-  border-color: rgba(255, 92, 92, 0.3);
-  background: rgba(255, 92, 92, 0.08);
+  color: color-mix(in srgb, var(--status-error) 85%, var(--text-secondary));
+  border-color: color-mix(in srgb, var(--status-error) 28%, var(--border-subtle));
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .btn-cuda-action.btn-delete:hover:not(:disabled) {
-  background: rgba(255, 92, 92, 0.18);
-  border-color: var(--status-error);
+  background: color-mix(in srgb, var(--status-error) 12%, transparent);
+  border-color: color-mix(in srgb, var(--status-error) 55%, var(--border-subtle));
+  color: var(--status-error);
 }
 
 .btn-cuda-action.btn-reinstall {

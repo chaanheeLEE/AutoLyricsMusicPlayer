@@ -180,7 +180,6 @@
       this.analyzeButton = this._q("#analyzeButton");
       this.cancelButton = this._q("#cancelButton");
       this.alignButton = this._q("#alignButton");
-      this.mainAnalyzeButton = this._q("#mainAnalyzeButton");
       this.mainCancelButton = this._q("#mainCancelButton");
       this.mainAlignButton = this._q("#mainAlignButton");
       this.trackStatus = this._q("#trackStatus");
@@ -211,9 +210,9 @@
     }
 
     _initEvents() {
-      [this.analyzeButton, this.mainAnalyzeButton].forEach((btn) => {
-        if (btn) btn.addEventListener("click", () => this.handleAnalyzeClick());
-      });
+      if (this.analyzeButton) {
+        this.analyzeButton.addEventListener("click", () => this.handleAnalyzeClick());
+      }
       [this.cancelButton, this.mainCancelButton].forEach((btn) => {
         if (btn) btn.addEventListener("click", () => this.handleCancelClick());
       });
@@ -293,7 +292,7 @@
     }
 
     _setTranscribingUI(isTranscribing) {
-      const analyzeButtons = [this.analyzeButton, this.mainAnalyzeButton];
+      const analyzeButtons = [this.analyzeButton];
       const cancelButtons = [this.cancelButton, this.mainCancelButton];
       const alignButtons = [this.alignButton, this.mainAlignButton];
 
@@ -313,6 +312,7 @@
             btn.classList?.remove?.("align-suggested");
           }
         });
+        if (this.callbacks.updateAnalyzeButtonState) this.callbacks.updateAnalyzeButtonState();
       } else {
         cancelButtons.forEach((btn) => {
           if (btn) {

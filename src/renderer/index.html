@@ -62,31 +62,48 @@
               <div class="track-ai-section">
                 <span id="trackStatusBadge" class="track-status-badge">대기 중</span>
                 <div id="mainAnalysisActions" class="main-analysis-actions">
-                  <button id="mainAnalyzeButton" class="edit-btn primary main-action-btn" type="button" disabled title="AI 음성 인식으로 가사를 분석합니다">
-                    AI 가사 분석
+                  <button id="mainPrimaryCtaBtn" class="edit-btn main-action-btn cta-ghost" type="button" disabled title="곡을 선택하면 가사를 생성할 수 있습니다">
+                    가사 자동 생성
+                  </button>
+                  <button id="mainPlainLyricsButton" class="edit-btn secondary main-plain-btn" type="button" disabled style="display: none;" title="평문 가사를 직접 붙여넣어 로컬 정밀 정렬에 사용합니다">
+                    평문 입력
                   </button>
                   <button id="mainCancelButton" class="edit-btn danger main-action-btn" type="button" disabled style="display: none;" title="진행 중인 AI 분석을 취소합니다">
                     분석 취소
                   </button>
-                  <button id="mainAlignButton" class="edit-btn accent main-action-btn" type="button" disabled title="보조 기능: Gemini AI로 공식 가사와 타임스탬프를 정밀 정합합니다">
-                    AI 정합
-                  </button>
+                  <div class="ai-more-wrap" id="mainAiMoreWrap" style="display: none;">
+                    <button id="mainAiMoreBtn" class="ai-more-btn quiet" type="button" disabled title="가사 및 AI 도구 더보기" aria-label="가사 및 AI 도구 더보기" aria-haspopup="menu" aria-expanded="false">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <circle cx="5" cy="12" r="1.75"/>
+                        <circle cx="12" cy="12" r="1.75"/>
+                        <circle cx="19" cy="12" r="1.75"/>
+                      </svg>
+                    </button>
+                    <div id="mainAiMoreMenu" class="dropdown-menu ai-more-menu" role="menu">
+                      <button id="menuPlainLyricsBtn" type="button" role="menuitem">평문 가사 입력 / 수정</button>
+                      <button id="menuReanalyzeBtn" type="button" role="menuitem">AI 재분석</button>
+                      <button id="menuFallbackSttBtn" type="button" role="menuitem">일반 AI 전사로 실행</button>
+                      <button id="mainAlignButton" type="button" role="menuitem" disabled title="보조 기능: Gemini AI로 공식 가사와 타임스탬프를 정밀 정합합니다">
+                        Gemini AI 정합
+                      </button>
+                      <div class="ai-more-divider" id="menuVocalDivider" style="display: none;"></div>
+                      <button id="mainVocalIsolationToggle" type="button" role="menuitem" style="display: none;" aria-pressed="false" title="로컬 Whisper 일반 전사 전 반주에서 보컬을 분리합니다 (강제 정렬 시 자동 우회)">
+                        <span class="vocal-chip-label">보컬 분리: OFF</span>
+                      </button>
+                      <div class="ai-more-divider"></div>
+                      <button id="menuEditLyricsBtn" type="button" role="menuitem">가사 편집 화면 열기</button>
+                      <button id="menuDeleteCacheBtn" class="menu-item-danger" type="button" role="menuitem" style="display: none;">가사 캐시 삭제</button>
+                    </div>
+                  </div>
                 </div>
-                <button id="mainPlainLyricsButton" class="edit-btn secondary plain-lyrics-action-btn" type="button" disabled title="평문 가사를 직접 붙여넣거나 수정해 로컬 정밀 정렬에 사용합니다">
-                  평문 가사 입력 / 수정
-                </button>
-                <button id="mainVocalIsolationToggle" class="vocal-isolation-chip" type="button" style="display: none;" aria-pressed="false" title="로컬 Whisper 일반 전사 전 반주에서 보컬을 분리합니다 (강제 정렬 시 자동 우회)">
-                  <span class="vocal-chip-dot" aria-hidden="true"></span>
-                  <span class="vocal-chip-label">보컬 분리: OFF</span>
-                </button>
                 <div id="mainTranscriptionProgress" class="transcription-progress main-transcription-progress" style="display: none;">
                   <div class="progress-bar-wrap">
                     <div id="mainProgressBar" class="progress-bar" style="width: 0%;"></div>
                   </div>
                   <p id="mainProgressLabel" class="progress-label">준비 중…</p>
                 </div>
+                <p id="trackStatus" class="track-status-message" aria-live="polite"></p>
               </div>
-              <p id="trackStatus" class="track-status-message" aria-live="polite"></p>
             </div>
           </div>
 

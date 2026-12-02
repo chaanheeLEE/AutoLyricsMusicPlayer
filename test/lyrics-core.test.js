@@ -16,7 +16,8 @@ const {
   buildPlainLyricsPlaceholderLines,
   evaluateForcedAlignmentQuality,
   describeLyricsBadgeState,
-  describeAnalysisButtonsState
+  describeAnalysisButtonsState,
+  describeMainCtaState
 } = require("../src/shared/lyrics-core");
 
 const lyrics = [
@@ -310,4 +311,62 @@ test("describeAnalysisButtonsState labels forced align clearly and fixes align_ 
   });
   assert.equal(whisperSuggested.align.suggested, true);
   assert.equal(whisperSuggested.align.disabled, false);
+});
+
+test("describeMainCtaState selects the highest-leverage next action per track state", () => {
+  assert.deepEqual(describeMainCtaState({ hasTrack: false }), {
+    action: "analyze",
+    label: "가사 자동 생성",
+    title: "곡을 선택하면 가사를 생성할 수 있습니다",
+    tone: "ghost",
+    disabled: true,
+    showInlinePlainBtn: false,
+    showMoreBtn: false,
+    quietMoreBtn: true
+  });
+
+  assert.equal(describeMainCtaState({ hasTrack: true, isTranscribing: true }).action, "cancel");
+  assert.equal(describeMainCtaState({ hasTrack: true, isFileMissing: true }).tone, "danger");
+
+  const emptyTrack = describeMainCtaState({ hasTrack: true, lyricsCount: 0, plainLyricsCount: 0 });
+  assert.equal(emptyTrack.action, "analyze");
+  assert.equal(emptyTrack.tone, "primary");
+  assert.equal(emptyTrack.showInlinePlainBtn, true);
+
+  const plainReady = describeMainCtaState({ hasTrack: true, lyricsCount: 0, plainLyricsCount: 12 });
+  assert.equal(plainReady.label, "가사 정밀 정렬");
+  assert.equal(plainReady.tone, "primary");
+  assert.equal(plainReady.showInlinePlainBtn, false);
+
+  const plainGemini = describeMainCtaState({ hasTrack: true, sttEngine: "gemini", lyricsCount: 0, plainLyricsCount: 12 });
+  assert.equal(plainGemini.label, "AI 가사 분석");
+
+  const lowConf = describeMainCtaState({
+    hasTrack: true,
+    lyricsCount: 20,
+    lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+    isLowConfidence: true
+  });
+  assert.equal(lowConf.action, "plain_modal");
+  assert.equal(lowConf.tone, "warning");
+
+  const whisperOnly = describeMainCtaState({
+    hasTrack: true,
+    lyricsCount: 20,
+    lyricsSource: LYRICS_SOURCE.WHISPER,
+    plainLyricsCount: 0
+  });
+  assert.equal(whisperOnly.action, "plain_modal");
+  assert.equal(whisperOnly.label, "평문 가사로 정밀 정렬");
+  assert.equal(whisperOnly.tone, "subtle");
+
+  const syncedHealthy = describeMainCtaState({
+    hasTrack: true,
+    lyricsCount: 20,
+    lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+    isLowConfidence: false
+  });
+  assert.equal(syncedHealthy.action, "edit");
+  assert.equal(syncedHealthy.tone, "ghost");
+  assert.equal(syncedHealthy.quietMoreBtn, true);
 });

@@ -513,6 +513,131 @@
     };
   }
 
+  function describeMainCtaState({
+    hasTrack = false,
+    isTranscribing = false,
+    isFileMissing = false,
+    sttEngine = "whisper",
+    lyricsCount = 0,
+    lyricsSource = null,
+    plainLyricsCount = 0,
+    isLowConfidence = false
+  } = {}) {
+    if (!hasTrack) {
+      return {
+        action: "analyze",
+        label: "가사 자동 생성",
+        title: "곡을 선택하면 가사를 생성할 수 있습니다",
+        tone: "ghost",
+        disabled: true,
+        showInlinePlainBtn: false,
+        showMoreBtn: false,
+        quietMoreBtn: true
+      };
+    }
+
+    if (isTranscribing) {
+      return {
+        action: "cancel",
+        label: "분석 취소",
+        title: "진행 중인 AI 분석을 취소합니다",
+        tone: "danger",
+        disabled: false,
+        showInlinePlainBtn: false,
+        showMoreBtn: false,
+        quietMoreBtn: false
+      };
+    }
+
+    if (isFileMissing) {
+      return {
+        action: "relocate",
+        label: "파일 다시 찾기",
+        title: "이동되거나 이름이 변경된 원본 음원 파일을 다시 연결합니다",
+        tone: "danger",
+        disabled: false,
+        showInlinePlainBtn: false,
+        showMoreBtn: true,
+        quietMoreBtn: false
+      };
+    }
+
+    if (lyricsCount === 0 && plainLyricsCount > 0) {
+      if (sttEngine !== "gemini") {
+        return {
+          action: "analyze",
+          label: "가사 정밀 정렬",
+          title: "보유 중인 평문 가사에 맞춰 로컬에서 정밀 싱크를 생성합니다",
+          tone: "primary",
+          disabled: false,
+          showInlinePlainBtn: false,
+          showMoreBtn: true,
+          quietMoreBtn: false
+        };
+      }
+      return {
+        action: "analyze",
+        label: "AI 가사 분석",
+        title: "Gemini AI로 가사를 분석합니다",
+        tone: "primary",
+        disabled: false,
+        showInlinePlainBtn: false,
+        showMoreBtn: true,
+        quietMoreBtn: false
+      };
+    }
+
+    if (lyricsCount === 0 && plainLyricsCount === 0) {
+      return {
+        action: "analyze",
+        label: "가사 자동 생성",
+        title: "공식 가사 확인 후 로컬 정밀 정렬 또는 AI 음성 인식을 실행합니다",
+        tone: "primary",
+        disabled: false,
+        showInlinePlainBtn: true,
+        showMoreBtn: true,
+        quietMoreBtn: false
+      };
+    }
+
+    if (lyricsCount > 0 && lyricsSource === LYRICS_SOURCE.FORCED_ALIGN && isLowConfidence) {
+      return {
+        action: "plain_modal",
+        label: "평문 가사 수정",
+        title: "정렬 신뢰도가 낮습니다. 평문 가사를 확인·수정하고 다시 정렬합니다",
+        tone: "warning",
+        disabled: false,
+        showInlinePlainBtn: false,
+        showMoreBtn: true,
+        quietMoreBtn: false
+      };
+    }
+
+    if (lyricsCount > 0 && lyricsSource === LYRICS_SOURCE.WHISPER && plainLyricsCount === 0) {
+      return {
+        action: "plain_modal",
+        label: "평문 가사로 정밀 정렬",
+        title: "평문 가사를 입력해 로컬 정밀 정렬로 싱크 정확도를 높입니다",
+        tone: "subtle",
+        disabled: false,
+        showInlinePlainBtn: false,
+        showMoreBtn: true,
+        quietMoreBtn: false
+      };
+    }
+
+    return {
+      action: "edit",
+      label: "가사 편집",
+      title: "가사 편집 화면으로 이동합니다",
+      tone: "ghost",
+      disabled: false,
+      showInlinePlainBtn: false,
+      showMoreBtn: true,
+      quietMoreBtn: true
+    };
+  }
+
   const api = {
     clampTime,
     formatClock,
@@ -537,7 +662,8 @@
     buildPlainLyricsPlaceholderLines,
     evaluateForcedAlignmentQuality,
     describeLyricsBadgeState,
-    describeAnalysisButtonsState
+    describeAnalysisButtonsState,
+    describeMainCtaState
   };
 
   if (typeof module !== "undefined" && module.exports) {

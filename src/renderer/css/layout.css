@@ -283,7 +283,7 @@ input {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  padding: 4px 32px 16px 0;
+  padding: 4px 32px 56px 0;
 }
 
 .lyrics-pane {
@@ -562,9 +562,9 @@ h2 {
 }
 
 .track-status-message {
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   line-height: 1.4;
-  color: var(--text-secondary);
+  color: color-mix(in srgb, var(--text-secondary) 78%, transparent);
   margin: 4px 0 0;
   width: 100%;
   display: -webkit-box;
@@ -679,82 +679,162 @@ h2 {
 .main-analysis-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   max-width: 240px;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .main-action-btn {
   height: 32px;
-  padding: 0 12px;
-  font-size: 0.78rem;
+  padding: 0 10px;
+  font-size: 0.77rem;
   flex: 1;
+  min-width: 0;
 }
 
-#mainAnalyzeButton {
-  background: var(--surface-selected);
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border-subtle));
-  color: var(--accent-strong);
+#mainPrimaryCtaBtn.cta-primary {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-panel));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
+  color: var(--accent);
   font-weight: 600;
 }
 
-#mainAnalyzeButton:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
-  color: var(--accent-strong);
+#mainPrimaryCtaBtn.cta-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 19%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-subtle));
+  color: var(--accent-hover);
 }
 
-#mainAnalyzeButton.reanalyze-state {
-  background: rgba(255, 255, 255, 0.045);
-  border-color: color-mix(in srgb, var(--accent) 38%, var(--border-subtle));
-  color: var(--text-primary);
-}
-
-#mainAnalyzeButton.reanalyze-state:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--surface-selected);
-  color: var(--accent-strong);
-}
-
-#mainAlignButton {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border-subtle));
+#mainPrimaryCtaBtn.cta-subtle {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
-  font-weight: 600;
+  font-weight: 500;
 }
 
-@keyframes alignSuggestPulse {
-  0%, 100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 28%, transparent);
-  }
-}
-
-#mainAlignButton.realign-state {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border-subtle));
+#mainPrimaryCtaBtn.cta-subtle:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border-subtle));
   color: var(--text-primary);
 }
 
-#mainAlignButton.align-suggested {
-  background: var(--surface-selected);
-  border-color: var(--accent);
-  color: var(--accent-strong);
-  animation: alignSuggestPulse 1.6s ease-in-out 3;
+#mainPrimaryCtaBtn.cta-warning {
+  background: color-mix(in srgb, var(--status-warning) 8%, var(--surface-panel));
+  border: 1px solid color-mix(in srgb, var(--status-warning) 30%, var(--border-subtle));
+  color: var(--status-warning);
+  font-weight: 500;
 }
 
-#mainAlignButton:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent-strong);
-  background: var(--surface-selected);
+#mainPrimaryCtaBtn.cta-warning:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--status-warning) 15%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--status-warning) 50%, var(--border-subtle));
 }
 
-#mainAnalyzeButton:disabled,
-#mainAlignButton:disabled {
-  opacity: 0.45;
+#mainPrimaryCtaBtn.cta-danger {
+  background: color-mix(in srgb, var(--status-error) 7%, var(--surface-panel));
+  border: 1px solid color-mix(in srgb, var(--status-error) 28%, var(--border-subtle));
+  color: var(--status-error);
+  font-weight: 500;
+}
+
+#mainPrimaryCtaBtn.cta-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--status-error) 14%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--status-error) 50%, var(--border-subtle));
+}
+
+/* 동기화 완료 감상 시 최소 존재감을 유지하는 차분한 고스트 버튼 */
+#mainPrimaryCtaBtn.cta-ghost {
+  background: transparent;
+  border: 1px solid transparent;
+  color: color-mix(in srgb, var(--text-secondary) 46%, transparent);
+  font-weight: 500;
+}
+
+#mainPrimaryCtaBtn.cta-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+#mainPrimaryCtaBtn:disabled {
+  opacity: 0.4;
   color: var(--text-disabled);
+}
+
+.main-plain-btn {
+  height: 32px;
+  padding: 0 9px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  border-color: var(--border-subtle);
+  background: transparent;
+}
+
+.main-plain-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border-subtle));
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ai-more-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.ai-more-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+}
+
+.ai-more-btn.quiet {
+  border-color: transparent;
+  color: color-mix(in srgb, var(--text-secondary) 46%, transparent);
+}
+
+.ai-more-btn:hover:not(:disabled),
+.ai-more-btn[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.dropdown-menu.ai-more-menu {
+  right: 0;
+  top: auto;
+  bottom: calc(100% + 6px);
+  min-width: 204px;
+}
+
+.dropdown-menu.ai-more-menu button {
+  font-size: 0.77rem;
+  padding: 7px 11px;
+}
+
+.ai-more-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 4px 6px;
+}
+
+.dropdown-menu.ai-more-menu .menu-item-danger {
+  color: color-mix(in srgb, var(--status-error) 82%, var(--text-secondary));
+}
+
+.dropdown-menu.ai-more-menu .menu-item-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--status-error) 10%, transparent);
+  color: var(--status-error);
 }
 
 .vocal-isolation-chip {

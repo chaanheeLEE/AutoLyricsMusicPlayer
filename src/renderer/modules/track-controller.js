@@ -303,6 +303,7 @@
         this.state.alignmentNoticeDismissedTrackKey = null;
         this.player?.pause?.();
         this.callbacks.updateTrackStatusBadge?.();
+        this.callbacks.updateActionButtonsState?.();
         this.callbacks.updateAlignmentNotice?.();
         this.callbacks.setTrackStatusText?.("원본 음원 파일을 찾을 수 없습니다. 파일이 이동되었거나 이름이 변경되었을 수 있습니다.");
         return false;
@@ -492,12 +493,7 @@
           this.state.lastAlignmentQuality = evaluateForcedAlignmentQuality(cached.lyrics);
         }
         this.lyricsViewer?.setOffset?.(cached.syncOffset || 0);
-        const preservedLabel = resolvePlainLyricsSourceLabel(this.state.plainLyricsSource);
-        this.callbacks.setTrackStatusText?.(
-          this.state.embeddedLyricsLines
-            ? `저장된 가사를 불러왔습니다. (${preservedLabel} 보존됨)`
-            : `저장된 가사를 불러왔습니다.`
-        );
+        this.callbacks.setTrackStatusText?.("");
       } else {
         this.state.lyrics = [];
         this.state.lyricsSource = null;
