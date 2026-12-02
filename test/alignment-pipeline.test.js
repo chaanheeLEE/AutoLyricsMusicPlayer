@@ -16,6 +16,7 @@ const {
 } = require("../src/main/services/lyrics-sources");
 const {
   alignAndInterpolateLyrics,
+  rehomeEarlyRepeatedBlocks,
   invalidateTimeReversals,
   buildOfficialTimeMap,
   clampLyricDurations,
@@ -24,6 +25,7 @@ const {
   GEMINI_FALLBACK_MODELS,
   buildModelFallbackChain,
   buildTranscriptionPrompt,
+  formatOfficialLinesForPrompt,
   callGeminiApiWithRetry,
 } = require("../src/main/services/gemini-service");
 
@@ -767,4 +769,115 @@ test("alignAndInterpolateLyrics ignores implausibly narrow partial unused envelo
   assert.equal(res.ok, true);
   assert.ok(res.lyrics[0].start < 25.0, `expected line 0 before 25.0s, got ${res.lyrics[0].start}`);
   assert.equal(res.lyrics[2].end, 30.0);
+});
+
+test("rehomeEarlyRepeatedBlocks moves prematurely matched chorus block to trailing repeat and snaps original chorus", async () => {
+  const officialLines = [
+    "Verse 1 line 0", "Verse 1 line 1", "Verse 1 line 2", "Verse 1 line 3",
+    "Chorus line A", "Chorus line B", "Chorus line C", "Chorus line D",
+    "Verse 2 line 8", "Verse 2 line 9", "Verse 2 line 10", "Verse 2 line 11",
+    "Chorus line A", "Chorus line B", "Chorus line C", "Chorus line D",
+    "Bridge line 16", "Bridge line 17",
+    "Chorus line A", "Chorus line B", "Chorus line C", "Chorus line D",
+  ];
+  const whisperLyrics = [
+    { id: "w0", start: 23.0, end: 26.0, text: "v1 0" },
+    { id: "w4", start: 36.0, end: 39.0, text: "c1 A" },
+    { id: "w11", start: 82.0, end: 85.0, text: "v2 11" },
+    { id: "w_u0", start: 86.0, end: 89.0, text: "c2 A unused" },
+    { id: "w_u1", start: 89.5, end: 92.5, text: "c2 B unused" },
+    { id: "w_u2", start: 93.0, end: 96.0, text: "c2 C unused" },
+    { id: "w_u3", start: 99.0, end: 102.0, text: "c2 D unused" },
+    { id: "w_b0", start: 105.9, end: 109.0, text: "bridge 16" },
+    { id: "w_b1", start: 112.6, end: 116.0, text: "bridge 17" },
+    { id: "w_c3_0", start: 119.6, end: 122.5, text: "c3 A" },
+    { id: "w_c3_1", start: 123.0, end: 125.8, text: "c3 B" },
+    { id: "w_c3_2", start: 126.1, end: 129.0, text: "c3 C" },
+    { id: "w_c3_3", start: 129.5, end: 133.0, text: "c3 D" },
+  ];
+
+  const alignmentFromGemini = officialLines.map((_, idx) => ({ official_index: idx, whisper_id: null }));
+  alignmentFromGemini[0].whisper_id = "w0";
+  alignmentFromGemini[4].whisper_id = "w4";
+  alignmentFromGemini[11].whisper_id = "w11";
+  // Prematurely assigns Chorus 3 timestamps to Chorus 2 (12..15) while Chorus 3 (18..21) is left null
+  alignmentFromGemini[12].whisper_id = "w_c3_0";
+  alignmentFromGemini[13].whisper_id = "w_c3_1";
+  alignmentFromGemini[14].whisper_id = "w_c3_2";
+  alignmentFromGemini[15].whisper_id = "w_c3_3";
+  alignmentFromGemini[16].whisper_id = "w_b0";
+  alignmentFromGemini[17].whisper_id = "w_b1";
+
+  const res = await alignAndInterpolateLyrics(
+    {
+      track: { title: "3-Chorus Rehome Test", duration: 180 },
+      whisperLyrics,
+      settings: { geminiApiKey: "dummy-key" },
+      embeddedLyricsLines: officialLines,
+    },
+    {
+      deps: {
+        alignLyricsWithGemini: async () => alignmentFromGemini.map((x) => ({ ...x })),
+      },
+    }
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(res.metrics.invalidatedCount, 0);
+  // Bridge 16..17 kept intact
+  assert.equal(res.lyrics[16].start, 105.9);
+  assert.equal(res.lyrics[17].start, 112.6);
+  // Chorus 3 (18..21) receives 119.6..129.5
+  assert.equal(res.lyrics[18].start, 119.6);
+  assert.equal(res.lyrics[21].start, 129.5);
+  // Chorus 2 (12..15) snaps cleanly to unused segments 86..99
+  assert.equal(res.lyrics[12].start, 86.0);
+  assert.equal(res.lyrics[15].start, 99.0);
+});
+
+test("invalidateTimeReversals penalizes tail-saturated premature jumps against valid non-saturated anchors", () => {
+  const whisperMap = new Map([
+    ["w1", { id: "w1", start: 20.0, end: 23.0 }],
+    ["w11", { id: "w11", start: 80.0, end: 84.0 }],
+    ["w_b0", { id: "w_b0", start: 105.0, end: 109.0 }],
+    ["w_b1", { id: "w_b1", start: 112.0, end: 116.0 }],
+    ["w_end0", { id: "w_end0", start: 119.0, end: 122.0 }],
+    ["w_end1", { id: "w_end1", start: 123.0, end: 125.5 }],
+    ["w_end2", { id: "w_end2", start: 126.0, end: 128.5 }],
+    ["w_end3", { id: "w_end3", start: 129.0, end: 132.0 }],
+  ]);
+
+  const alignment = [
+    { official_index: 1, whisper_id: "w1" },
+    { official_index: 11, whisper_id: "w11" },
+    // 4-line premature jump into >= 88% tail with 6..9 lines still remaining
+    { official_index: 12, whisper_id: "w_end0" },
+    { official_index: 13, whisper_id: "w_end1" },
+    { official_index: 14, whisper_id: "w_end2" },
+    { official_index: 15, whisper_id: "w_end3" },
+    { official_index: 16, whisper_id: "w_b0" },
+    { official_index: 17, whisper_id: "w_b1" },
+  ];
+
+  const { invalidatedCount } = invalidateTimeReversals(alignment, whisperMap, 22);
+  assert.equal(invalidatedCount, 4);
+  assert.equal(alignment.find((a) => a.official_index === 16).whisper_id, "w_b0");
+  assert.equal(alignment.find((a) => a.official_index === 17).whisper_id, "w_b1");
+  assert.equal(alignment.find((a) => a.official_index === 12).whisper_id, null);
+});
+
+test("formatOfficialLinesForPrompt tags only repeated lines with occurrence counters", () => {
+  const formatted = formatOfficialLinesForPrompt([
+    "Unique opening",
+    "Repeated chorus!",
+    "Unique middle",
+    "Repeated chorus",
+  ]);
+
+  assert.deepEqual(formatted, [
+    "0. Unique opening",
+    "1. Repeated chorus! [반복 1/2]",
+    "2. Unique middle",
+    "3. Repeated chorus [반복 2/2]",
+  ]);
 });

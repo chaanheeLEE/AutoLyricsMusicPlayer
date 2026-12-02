@@ -38,11 +38,177 @@ function classifyAlignError(failureStage, err) {
   return "unknown";
 }
 
+function normalizeLineForRepeat(text) {
+  return String(text || "").toLowerCase().replace(/[\s.,!?'"()\[\]「」『』、。・\-~～]/g, "");
+}
+
+/**
+ * 앞 절의 반복 후렴 블록이 뒤 절의 시간대를 먼저 선점해 시간 역행을 유발하고
+ * 뒤쪽에 동일한 미매칭 공식 가사 슬롯이 비어 있는 경우, 해당 블록을 제자리(뒤 절)로 이관합니다.
+ */
+function rehomeEarlyRepeatedBlocks(alignment, whisperMap, officialLines) {
+  if (!Array.isArray(alignment) || alignment.length === 0 || !Array.isArray(officialLines) || officialLines.length === 0) {
+    return { rehomedCount: 0 };
+  }
+
+  const sorted = [...alignment].sort((a, b) => a.official_index - b.official_index);
+  const byIndex = new Map(sorted.map((item) => [item.official_index, item]));
+  const getStart = (idx) => {
+    const wId = byIndex.get(idx)?.whisper_id;
+    const start = wId ? whisperMap.get(wId)?.start : null;
+    return Number.isFinite(start) ? start : null;
+  };
+
+  let minWhisperStart = Infinity;
+  let maxWhisperStart = -Infinity;
+  whisperMap.forEach((w) => {
+    if (Number.isFinite(w?.start)) {
+      if (w.start < minWhisperStart) minWhisperStart = w.start;
+      if (w.start > maxWhisperStart) maxWhisperStart = w.start;
+    }
+  });
+  const vocalSpan = Number.isFinite(minWhisperStart) && maxWhisperStart > minWhisperStart
+    ? maxWhisperStart - minWhisperStart
+    : 1;
+
+  const mappedIndices = sorted
+    .map((item) => item.official_index)
+    .filter((idx) => getStart(idx) !== null);
+  if (mappedIndices.length <= 1) {
+    return { rehomedCount: 0 };
+  }
+
+  const inversionIndices = [];
+  let suffixMinStart = Infinity;
+  for (let k = mappedIndices.length - 1; k >= 0; k--) {
+    const idx = mappedIndices[k];
+    const start = getStart(idx);
+    if (start > suffixMinStart + 1e-6) {
+      inversionIndices.push(idx);
+    }
+    if (start < suffixMinStart) {
+      suffixMinStart = start;
+    }
+  }
+  if (inversionIndices.length === 0) {
+    return { rehomedCount: 0 };
+  }
+  inversionIndices.reverse();
+
+  const runs = [[inversionIndices[0]]];
+  for (let k = 1; k < inversionIndices.length; k++) {
+    const prevIdx = inversionIndices[k - 1];
+    const currIdx = inversionIndices[k];
+    const lastRun = runs[runs.length - 1];
+    if (currIdx - prevIdx <= 2 && getStart(currIdx) >= getStart(prevIdx)) {
+      lastRun.push(currIdx);
+    } else {
+      runs.push([currIdx]);
+    }
+  }
+
+  let rehomedCount = 0;
+  const totalLinesDenom = Math.max(1, officialLines.length - 1);
+
+  for (const run of runs) {
+    const runFirst = run[0];
+    const runLast = run[run.length - 1];
+    const runFirstStart = getStart(runFirst);
+    const runLastStart = getStart(runLast);
+    if (runFirstStart === null || runLastStart === null) continue;
+
+    let bIdx = null;
+    for (const item of sorted) {
+      if (item.official_index <= runLast) continue;
+      const s = getStart(item.official_index);
+      if (s !== null && s < runFirstStart) {
+        bIdx = item.official_index;
+        break;
+      }
+    }
+    if (bIdx === null) continue;
+
+    const runSet = new Set(run);
+    let bestDelta = null;
+    let bestScore = Infinity;
+
+    const minDelta = bIdx - runFirst + 1;
+    const maxDelta = officialLines.length - 1 - runLast;
+    for (let delta = minDelta; delta <= maxDelta; delta++) {
+      let validTarget = true;
+      for (const idx of run) {
+        const srcNorm = normalizeLineForRepeat(officialLines[idx]);
+        const dstNorm = normalizeLineForRepeat(officialLines[idx + delta]);
+        if (!srcNorm || srcNorm !== dstNorm) {
+          validTarget = false;
+          break;
+        }
+        const srcItem = byIndex.get(idx);
+        const dstItem = byIndex.get(idx + delta);
+        if (!dstItem || (dstItem.whisper_id !== null && dstItem.whisper_id !== srcItem?.whisper_id)) {
+          validTarget = false;
+          break;
+        }
+      }
+      if (!validTarget) continue;
+
+      const targetStart = runFirst + delta;
+      const targetEnd = runLast + delta;
+      let beforeStart = -Infinity;
+      let afterStart = Infinity;
+      for (const item of sorted) {
+        const idx = item.official_index;
+        if (runSet.has(idx)) continue;
+        const s = getStart(idx);
+        if (s === null) continue;
+        if (idx < targetStart) {
+          if (s > beforeStart) beforeStart = s;
+        } else if (idx > targetEnd) {
+          if (s < afterStart) {
+            afterStart = s;
+            break;
+          }
+        }
+      }
+
+      if (beforeStart > runFirstStart + 1e-6 || afterStart < runLastStart - 1e-6) {
+        continue;
+      }
+
+      const avgIdx = run.reduce((sum, idx) => sum + idx, 0) / run.length;
+      const avgStart = run.reduce((sum, idx) => sum + getStart(idx), 0) / run.length;
+      const lineRelPos = (avgIdx + delta) / totalLinesDenom;
+      const timeRelPos = Number.isFinite(minWhisperStart) ? (avgStart - minWhisperStart) / vocalSpan : lineRelPos;
+      const posDiff = Math.abs(lineRelPos - timeRelPos);
+      if (posDiff < bestScore) {
+        bestScore = posDiff;
+        bestDelta = delta;
+      }
+    }
+
+    if (bestDelta !== null) {
+      const savedIds = run.map((idx) => byIndex.get(idx).whisper_id);
+      for (const idx of run) {
+        byIndex.get(idx).whisper_id = null;
+      }
+      run.forEach((idx, t) => {
+        byIndex.get(idx + bestDelta).whisper_id = savedIds[t];
+      });
+      rehomedCount += run.length;
+      console.log(
+        `[Aligner] Rehomed early repeated chorus block [${runFirst}..${runLast}] -> [${runFirst + bestDelta}..${runLast + bestDelta}].`
+      );
+    }
+  }
+
+  return { rehomedCount };
+}
+
 /**
  * 시간 역행(Chronological inversion) 및 미래 후렴 점프 이상치, 유효하지 않은 whisper_id 매핑을
  * 최장 단조 비감소 부분 수열(LIS) 기반으로 선별 무효화합니다.
  */
-function invalidateTimeReversals(alignment, whisperMap) {
+function invalidateTimeReversals(alignment, whisperMap, officialCount = null) {
   if (!Array.isArray(alignment) || alignment.length === 0) {
     return { invalidatedCount: 0 };
   }
@@ -72,9 +238,35 @@ function invalidateTimeReversals(alignment, whisperMap) {
     return { invalidatedCount };
   }
 
-  // 최장 유효 시퀀스를 찾되, 고유 whisper_id 매칭(+1)이 인접 중복 공유(+0.01)보다 우선되도록 점수를 부여하고
+  const whisperStarts = [];
+  whisperMap.forEach((w) => {
+    if (Number.isFinite(w?.start)) {
+      whisperStarts.push(w.start);
+    }
+  });
+  whisperStarts.sort((a, b) => a - b);
+  const minW = whisperStarts.length > 0 ? whisperStarts[0] : 0;
+  const maxW = whisperStarts.length > 0 ? whisperStarts[whisperStarts.length - 1] : 0;
+  const vocalSpan = maxW - minW;
+
+  const nodeReward = validItems.map((curr) => {
+    if (Number.isFinite(officialCount) && officialCount >= 6 && vocalSpan >= 20) {
+      const timePos = (curr.start - minW) / vocalSpan;
+      const remainingLines = Math.max(0, officialCount - 1 - curr.idx);
+      let remainingWhisperCount = 0;
+      for (const ws of whisperStarts) {
+        if (ws > curr.start + 0.1) remainingWhisperCount += 1;
+      }
+      if (timePos >= 0.88 && remainingLines >= 4 && remainingWhisperCount < remainingLines * 0.5) {
+        return 0.4;
+      }
+    }
+    return 1.0;
+  });
+
+  // 최장 유효 시퀀스를 찾되, 고유 whisper_id 매칭(+nodeReward)이 인접 중복 공유(+0.01)보다 우선되도록 점수를 부여하고
   // 점수가 같으면 인접 시간 점프 제곱합이 작은(급격한 점프가 적은) 시퀀스를 우선합니다.
-  const dpScore = new Array(n).fill(1);
+  const dpScore = nodeReward.slice();
   const dpJumpSq = new Array(n).fill(0);
   const dpParent = new Array(n).fill(-1);
   const SCORE_EPS = 1e-6;
@@ -89,7 +281,7 @@ function invalidateTimeReversals(alignment, whisperMap) {
 
       if (!canFollow) continue;
 
-      const stepScore = prev.wId === curr.wId ? 0.01 : 1;
+      const stepScore = prev.wId === curr.wId ? 0.01 : nodeReward[i];
       const candScore = dpScore[j] + stepScore;
       const gap = Math.max(0, curr.start - prev.start);
       const candJumpSq = dpJumpSq[j] + gap * gap;
@@ -604,7 +796,8 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
     const whisperMap = new Map();
     whisperLyrics.forEach(item => whisperMap.set(item.id, item));
 
-    const { invalidatedCount } = invalidateTimeReversals(alignment, whisperMap);
+    rehomeEarlyRepeatedBlocks(alignment, whisperMap, officialLines);
+    const { invalidatedCount } = invalidateTimeReversals(alignment, whisperMap, officialLines.length);
     const alignMapStats = {
       duplicateSplitCount: 0,
       nonContiguousIgnoredCount: 0,
@@ -694,6 +887,7 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
 
 module.exports = {
   alignAndInterpolateLyrics,
+  rehomeEarlyRepeatedBlocks,
   invalidateTimeReversals,
   buildOfficialTimeMap,
   interpolateMissingLines,
