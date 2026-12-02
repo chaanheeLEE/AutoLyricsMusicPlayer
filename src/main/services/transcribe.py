@@ -619,16 +619,16 @@ def main():
         emit({"type": "error", "message": "Missing required audio_path argument."})
         sys.exit(1)
 
-    align_official_lines = None
-    if args.align_lyrics_file:
-        with open(args.align_lyrics_file, "r", encoding="utf-8") as align_fh:
-            raw_align_lines = json.load(align_fh)
-        if isinstance(raw_align_lines, list):
-            cleaned_align = [str(line or "").strip() for line in raw_align_lines if str(line or "").strip()]
-            if cleaned_align:
-                align_official_lines = cleaned_align
-
     try:
+        align_official_lines = None
+        if args.align_lyrics_file:
+            with open(args.align_lyrics_file, "r", encoding="utf-8") as align_fh:
+                raw_align_lines = json.load(align_fh)
+            if isinstance(raw_align_lines, list):
+                cleaned_align = [str(line or "").strip() for line in raw_align_lines if str(line or "").strip()]
+                if cleaned_align:
+                    align_official_lines = cleaned_align
+
         cpu_threads = min(os.cpu_count() or 4, 8)
         prepared_vocal_audio = prepare_vocal_audio(args.audio_path, args.vocal_model, args.device)
         has_vocal_audio = prepared_vocal_audio is not None

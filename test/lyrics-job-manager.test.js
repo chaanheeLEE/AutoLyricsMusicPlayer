@@ -317,3 +317,60 @@ test("handleAnalyzeClick uses forced alignment when plain lyrics exist and skips
   assert.equal(h.persisted[0].metadata.source, "forced_align");
   assert.match(h.elements["#trackStatus"].textContent, /로컬 정밀 강제 정렬 완료 \(2줄 · 내장 가사 기준\)/);
 });
+
+test("forced alignment background completion after track switch saves forced_align cache without overwriting active UI", async () => {
+  const trackA = { cacheKey: "fa-a", title: "Forced Track A", duration: 180 };
+  const trackB = { cacheKey: "fa-b", title: "Track B", duration: 200 };
+  const h = createTestHarness(trackA);
+  h.state.embeddedLyricsLines = ["Line 1", "Line 2"];
+  h.state.plainLyricsSource = "txt_plain";
+
+  const deferredA = createDeferred();
+  h.setStartHandler(() => deferredA.promise);
+
+  const jobA = h.manager.handleAnalyzeClick({ isAuto: false });
+  assert.equal(h.state.isTranscribing, true);
+
+  // Simulate track switch to Track B (active job state cleared while backend promise settles later)
+  await h.manager.cancelActiveJob({ silent: true });
+  h.state.track = trackB;
+  h.state.lyrics = [];
+  h.state.lyricsSource = null;
+
+  deferredA.resolve({
+    ok: true,
+    lyrics: [
+      { id: "align_001", start: 5.0, end: 8.0, text: "Line 1" },
+      { id: "align_002", start: 9.0, end: 12.0, text: "Line 2" }
+    ]
+  });
+  await jobA;
+
+  assert.equal(h.state.track.cacheKey, "fa-b");
+  assert.equal(h.state.lyrics.length, 0);
+  assert.equal(h.state.lyricsSource, null);
+  assert.equal(h.persisted.length, 1);
+  assert.equal(h.persisted[0].track.cacheKey, "fa-a");
+  assert.equal(h.persisted[0].metadata.source, "forced_align");
+  assert.equal(h.persisted[0].plainLyricsSource, "txt_plain");
+});
+
+test("forced alignment cancelled mid-flight exits cleanly without persisting lyrics", async () => {
+  const h = createTestHarness({ cacheKey: "fa-cancel", title: "Cancel Track", duration: 180 });
+  h.state.embeddedLyricsLines = ["Alpha", "Beta"];
+  h.state.plainLyricsSource = "embedded_plain";
+
+  const deferred = createDeferred();
+  h.setStartHandler(() => deferred.promise);
+
+  const job = h.manager.handleAnalyzeClick({ isAuto: false });
+  await h.manager.cancelActiveJob({ silent: false });
+  deferred.resolve({ cancelled: true, ok: false });
+  await job;
+
+  assert.equal(h.state.isTranscribing, false);
+  assert.equal(h.state.lyrics.length, 0);
+  assert.equal(h.state.lyricsSource, null);
+  assert.equal(h.persisted.length, 0);
+  assert.equal(h.elements["#trackStatus"].textContent, "Analysis cancelled.");
+});

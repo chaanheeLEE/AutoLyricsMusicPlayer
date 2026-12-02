@@ -166,7 +166,6 @@ function rehomeEarlyRepeatedBlocks(alignment, whisperMap, officialLines) {
         } else if (idx > targetEnd) {
           if (s < afterStart) {
             afterStart = s;
-            break;
           }
         }
       }

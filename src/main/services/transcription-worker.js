@@ -1,6 +1,6 @@
 "use strict";
 
-const { spawn, execFileSync } = require("node:child_process");
+const { spawn, execFile, execFileSync } = require("node:child_process");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -175,6 +175,18 @@ async function convertAudio(inputPath, outputPath, stereo44k = false, onSpawn = 
   ], onSpawn);
 }
 
+function terminateChildProcess(proc) {
+  if (!proc || proc.killed) return;
+  if (process.platform === "win32" && proc.pid) {
+    try {
+      execFile("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { windowsHide: true }, () => {});
+    } catch { /* ignore */ }
+  }
+  try {
+    proc.kill("SIGTERM");
+  } catch { /* ignore */ }
+}
+
 /**
  * Start a transcription job.
  *
@@ -231,8 +243,8 @@ function startTranscription(track, options, onProgress) {
     try {
       await convertAudio(track.path, tmpWav, useVocalIsolation, (proc) => {
         activeProc = proc;
-        if (cancelled && proc && !proc.killed) {
-          proc.kill("SIGTERM");
+        if (cancelled) {
+          terminateChildProcess(proc);
         }
       });
     } catch (err) {
@@ -295,8 +307,8 @@ function startTranscription(track, options, onProgress) {
 
         const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
         activeProc = proc;
-        if (cancelled && !proc.killed) {
-          proc.kill("SIGTERM");
+        if (cancelled) {
+          terminateChildProcess(proc);
         }
 
         let stderrBuf = "";
@@ -356,8 +368,8 @@ function startTranscription(track, options, onProgress) {
           } else if (code === 0) {
             resolve();
           } else {
-            // Write stderr & lastPythonError to a log file in the workspace for easier debugging
-            const logPath = path.join(process.cwd(), "transcribe_error.log");
+            // Write stderr & lastPythonError to OS temp dir (safe in read-only Windows Program Files installs)
+            const logPath = path.join(os.tmpdir(), "alp_transcribe_error.log");
             fs.writeFile(logPath, `Exit Code: ${code}\n\nPython Error:\n${lastPythonError || "None"}\n\nStderr:\n${stderrBuf}\n`)
               .catch((writeErr) => console.error("Failed to write transcribe_error.log:", writeErr));
             
@@ -395,9 +407,7 @@ function startTranscription(track, options, onProgress) {
     promise,
     cancel() {
       cancelled = true;
-      if (activeProc && !activeProc.killed) {
-        activeProc.kill("SIGTERM");
-      }
+      terminateChildProcess(activeProc);
     },
   };
 }
