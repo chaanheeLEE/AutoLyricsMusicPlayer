@@ -7,6 +7,7 @@ const {
   buildSearchQueries,
   calculateBigramSimilarity,
   scoreLyricsCandidate,
+  matchesTrackMetadata,
   scrapeLyrics,
 } = require("../src/main/services/lyrics-scraper");
 const {
@@ -880,4 +881,33 @@ test("formatOfficialLinesForPrompt tags only repeated lines with occurrence coun
     "2. Unique middle",
     "3. Repeated chorus [반복 2/2]",
   ]);
+});
+
+test("scrapeLyrics forwards timeoutMs and filters mismatched candidates when strictMetadataMatch is enabled", async () => {
+  const seenOptions = [];
+  const track = { title: "Midnight Bloom", artist: "Luna Park", duration: 200 };
+  const sampleLyrics = ["Line 1", "Line 2", "Line 3", "Line 4", "Line 5"].join("\n");
+
+  const mismatchedOnly = await scrapeLyrics(track, [], null, {
+    timeoutMs: 4500,
+    strictMetadataMatch: true,
+    fetchExactFn: async (_q, opts) => {
+      seenOptions.push({ fn: "exact", timeoutMs: opts.timeoutMs });
+      return null;
+    },
+    fetchSearchFn: async (_q, opts) => {
+      seenOptions.push({ fn: "search", timeoutMs: opts.timeoutMs });
+      return [
+        { artistName: "Other Singer", trackName: "Different Title", duration: 200, plainLyrics: sampleLyrics },
+        { artistName: "Luna Park", trackName: "Midnight Bloom", duration: 240, plainLyrics: sampleLyrics },
+        { artistName: "Luna Park", trackName: "Midnight Bloom (Live)", duration: 204, plainLyrics: sampleLyrics }
+      ];
+    }
+  });
+
+  assert.equal(mismatchedOnly, sampleLyrics);
+  assert.ok(seenOptions.every((o) => o.timeoutMs === 4500));
+  assert.equal(matchesTrackMetadata(track, { artistName: "Other", trackName: "Midnight Bloom" }, 5), false);
+  assert.equal(matchesTrackMetadata(track, { artistName: "Luna Park", trackName: "Midnight Bloom" }, 20), false);
+  assert.equal(matchesTrackMetadata(track, { artistName: "Luna Park", trackName: "Midnight Bloom" }, 4), true);
 });

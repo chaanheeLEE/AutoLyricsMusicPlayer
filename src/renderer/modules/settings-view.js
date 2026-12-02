@@ -32,6 +32,7 @@ class SettingsView {
     this.settingLanguage = document.querySelector("#settingLanguage");
     this.settingGeminiKey = document.querySelector("#settingGeminiKey");
     this.settingAutoAnalyzeMode = document.querySelector("#settingAutoAnalyzeMode");
+    this.settingLrclibPreLookup = document.querySelector("#settingLrclibPreLookup");
     this.autoAnalyzeDesc = document.querySelector("#autoAnalyzeDesc");
     this.settingGeminiModelGroup = document.querySelector("#settingGeminiModelGroup");
     
@@ -259,17 +260,10 @@ class SettingsView {
 
   updateAutoAnalyzeDropdownState() {
     const hasApiKey = !!this.settingGeminiKey.value.trim();
-    const alignOption = this.settingAutoAnalyzeMode.querySelector('option[value="align"]');
-    if (alignOption) {
-      alignOption.disabled = !hasApiKey;
-      if (!hasApiKey && this.settingAutoAnalyzeMode.value === "align") {
-        this.settingAutoAnalyzeMode.value = "analyze";
-      }
-    }
     if (this.autoAnalyzeDesc) {
       this.autoAnalyzeDesc.textContent = hasApiKey
-        ? "가사(또는 싱크)가 없는 곡으로 전환하면 자동으로 AI 가사 분석을 시작합니다."
-        : "가사(또는 싱크)가 없는 곡으로 전환하면 자동 분석을 시작합니다. 아래에서 Gemini API Key를 입력하면 'AI 정합'까지 자동화할 수 있습니다.";
+        ? "곡 전환 시 보유·공식 평문 가사로 로컬 정밀 정렬을 우선 실행하고, 무가사 곡은 AI 전사(및 선택 시 Gemini 정합)를 수행합니다."
+        : "곡 전환 시 보유·공식 평문 가사로 로컬 정밀 정렬을 자동 실행합니다(API 키 불필요). 무가사 곡의 보조 Gemini 정합을 쓰려면 아래에 API 키를 입력하세요.";
     }
   }
 
@@ -295,6 +289,7 @@ class SettingsView {
       language: this.settingLanguage.value || null,
       geminiApiKey: this.settingGeminiKey.value || "",
       autoAnalyzeMode: this.settingAutoAnalyzeMode.value,
+      lrclibPreLookup: this.settingLrclibPreLookup ? this.settingLrclibPreLookup.value !== "off" : true,
       floatingFontSize: this.settingFloatingFontSize.value,
       floatingOpacity: this.settingFloatingOpacity.value,
       floatingBgColor: this.settingFloatingBgColor.value,
@@ -358,6 +353,9 @@ class SettingsView {
     this.settingLanguage.value = settings.language || "";
     this.settingGeminiKey.value = settings.geminiApiKey || "";
     this.settingAutoAnalyzeMode.value = settings.autoAnalyzeMode || "off";
+    if (this.settingLrclibPreLookup) {
+      this.settingLrclibPreLookup.value = settings.lrclibPreLookup !== false ? "on" : "off";
+    }
     this.updateSTTEngineUI();
 
     this.settingFloatingFontSize.value = settings.floatingFontSize || 18;
@@ -382,18 +380,6 @@ class SettingsView {
 
     // 모델 목록 및 CUDA / 보컬 분리 모델 상태 비동기 갱신
     this.modelPanel.refreshAll();
-  }
-
-  refreshModelList() {
-    return this.modelPanel.refreshModelList();
-  }
-
-  refreshCudaStatus() {
-    return this.modelPanel.refreshCudaStatus();
-  }
-
-  refreshVocalModelStatus() {
-    return this.modelPanel.refreshVocalModelStatus();
   }
 }
 

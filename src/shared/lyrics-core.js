@@ -250,6 +250,7 @@
     EMBEDDED_LRC: "embedded_lrc",
     EMBEDDED_PLAIN: "embedded_plain",
     TXT_PLAIN: "txt_plain",
+    USER_PLAIN: "user_plain",
     WHISPER: "whisper",
     FORCED_ALIGN: "forced_align",
     GEMINI: "gemini",
@@ -264,7 +265,11 @@
   }
 
   function isPlainOnlyLyricsSource(source) {
-    return source === LYRICS_SOURCE.EMBEDDED_PLAIN || source === LYRICS_SOURCE.TXT_PLAIN;
+    return (
+      source === LYRICS_SOURCE.EMBEDDED_PLAIN ||
+      source === LYRICS_SOURCE.TXT_PLAIN ||
+      source === LYRICS_SOURCE.USER_PLAIN
+    );
   }
 
   function isAiAnalyzedLyricsSource(source, hasLyrics = true) {
@@ -276,13 +281,17 @@
       source !== LYRICS_SOURCE.EXTERNAL_LRC &&
       source !== LYRICS_SOURCE.EMBEDDED_LRC &&
       source !== LYRICS_SOURCE.EMBEDDED_PLAIN &&
-      source !== LYRICS_SOURCE.TXT_PLAIN
+      source !== LYRICS_SOURCE.TXT_PLAIN &&
+      source !== LYRICS_SOURCE.USER_PLAIN
     );
   }
 
   function resolvePlainLyricsSourceLabel(source) {
     if (source === LYRICS_SOURCE.TXT_PLAIN) {
       return "로컬 텍스트(.txt) 가사";
+    }
+    if (source === LYRICS_SOURCE.USER_PLAIN) {
+      return "직접 입력 가사";
     }
     if (source === LYRICS_SOURCE.LRCLIB || source === LYRICS_SOURCE.LRCLIB_CACHED) {
       return "웹 공식 가사";
@@ -291,6 +300,217 @@
       return "내장 가사";
     }
     return "보존된 평문 가사";
+  }
+
+  function normalizePlainLyricsLines(rawOrLines) {
+    const rawLines = Array.isArray(rawOrLines)
+      ? rawOrLines
+      : (typeof rawOrLines === "string" ? rawOrLines.split(/\r?\n/) : []);
+    return rawLines
+      .map((line) => String(line || "").trim())
+      .filter(Boolean);
+  }
+
+  function buildPlainLyricsPlaceholderLines(lines) {
+    return normalizePlainLyricsLines(lines).map((text, idx) => ({
+      id: "plain_" + String(idx + 1).padStart(3, "0"),
+      start: 0,
+      end: 0,
+      text
+    }));
+  }
+
+  function evaluateForcedAlignmentQuality(lines) {
+    if (!Array.isArray(lines) || lines.length === 0) {
+      return {
+        totalCount: 0,
+        avgConfidence: 0,
+        lowConfidenceCount: 0,
+        lowConfidenceRatio: 0,
+        zeroConfidenceCount: 0,
+        zeroConfidenceRatio: 0,
+        isLowConfidence: false,
+        reason: null
+      };
+    }
+
+    const totalCount = lines.length;
+    let measuredCount = 0;
+    let sumConfidence = 0;
+    let lowConfidenceCount = 0;
+    let zeroConfidenceCount = 0;
+
+    for (const line of lines) {
+      const hasNumericConf =
+        line?.confidence !== undefined &&
+        line?.confidence !== null &&
+        Number.isFinite(Number(line.confidence));
+      if (!hasNumericConf) {
+        continue;
+      }
+      measuredCount += 1;
+      const conf = Math.min(1, Math.max(0, Number(line.confidence)));
+      sumConfidence += conf;
+      if (conf === 0) {
+        zeroConfidenceCount += 1;
+      }
+      if (conf < 0.25) {
+        lowConfidenceCount += 1;
+      }
+    }
+
+    if (measuredCount === 0) {
+      return {
+        totalCount,
+        avgConfidence: 0,
+        lowConfidenceCount: 0,
+        lowConfidenceRatio: 0,
+        zeroConfidenceCount: 0,
+        zeroConfidenceRatio: 0,
+        isLowConfidence: false,
+        reason: null
+      };
+    }
+
+    const avgConfidence = Number((sumConfidence / measuredCount).toFixed(3));
+    const lowConfidenceRatio = Number((lowConfidenceCount / measuredCount).toFixed(3));
+    const zeroConfidenceRatio = Number((zeroConfidenceCount / measuredCount).toFixed(3));
+
+    let reason = null;
+    if (zeroConfidenceRatio >= 0.2) {
+      reason = "unaligned_tail";
+    } else if (avgConfidence < 0.3) {
+      reason = "low_average_confidence";
+    } else if (lowConfidenceRatio >= 0.4) {
+      reason = "many_low_confidence_lines";
+    }
+
+    return {
+      totalCount,
+      avgConfidence,
+      lowConfidenceCount,
+      lowConfidenceRatio,
+      zeroConfidenceCount,
+      zeroConfidenceRatio,
+      isLowConfidence: Boolean(reason),
+      reason
+    };
+  }
+
+  function describeLyricsBadgeState({
+    hasTrack = false,
+    isTranscribing = false,
+    isFileMissing = false,
+    lyricsCount = 0,
+    lyricsSource = null,
+    plainLyricsCount = 0,
+    plainLyricsSource = null,
+    isLowConfidence = false
+  } = {}) {
+    if (!hasTrack) {
+      return { text: "대기 중", variant: "" };
+    }
+    if (isFileMissing) {
+      return { text: "파일 유실됨", variant: "error" };
+    }
+    if (isTranscribing) {
+      return { text: "AI 분석 중…", variant: "analyzing" };
+    }
+    if (lyricsCount > 0) {
+      if (lyricsSource === LYRICS_SOURCE.FORCED_ALIGN) {
+        return isLowConfidence
+          ? { text: `정밀 정렬 · 신뢰도 주의 (${lyricsCount}줄)`, variant: "warning" }
+          : { text: `로컬 정밀 정렬 (${lyricsCount}줄)`, variant: "ready" };
+      }
+      if (lyricsSource === LYRICS_SOURCE.GEMINI_ALIGN) {
+        return { text: `Gemini 정합 (${lyricsCount}줄)`, variant: "ready" };
+      }
+      if (lyricsSource === LYRICS_SOURCE.WHISPER) {
+        return { text: `Whisper 전사 (${lyricsCount}줄)`, variant: "ready" };
+      }
+      if (lyricsSource === LYRICS_SOURCE.GEMINI) {
+        return { text: `Gemini 전사 (${lyricsCount}줄)`, variant: "ready" };
+      }
+      if (lyricsSource === LYRICS_SOURCE.EMBEDDED_LRC) {
+        return { text: `내장 싱크 가사 (${lyricsCount}줄)`, variant: "ready" };
+      }
+      if (lyricsSource === LYRICS_SOURCE.LRC || lyricsSource === LYRICS_SOURCE.EXTERNAL_LRC) {
+        return { text: `외부 LRC 가사 (${lyricsCount}줄)`, variant: "ready" };
+      }
+      return { text: `가사 동기화됨 (${lyricsCount}줄)`, variant: "ready" };
+    }
+    if (plainLyricsCount > 0) {
+      const originLabel = resolvePlainLyricsSourceLabel(plainLyricsSource);
+      return { text: `${originLabel} (${plainLyricsCount}줄)`, variant: "" };
+    }
+    return { text: "가사 미생성", variant: "" };
+  }
+
+  function describeAnalysisButtonsState({
+    hasTrack = false,
+    isTranscribing = false,
+    sttEngine = "whisper",
+    hasGeminiKey = false,
+    lyricsCount = 0,
+    lyricsSource = null,
+    plainLyricsCount = 0,
+    alignSuggested = false
+  } = {}) {
+    const hasLyrics = lyricsCount > 0;
+    const hasPlainLyrics = plainLyricsCount > 0;
+    const isLocal = sttEngine !== "gemini";
+    const isAiAnalyzed = isAiAnalyzedLyricsSource(lyricsSource, hasLyrics);
+
+    const analyze = isLocal && hasPlainLyrics
+      ? {
+          label: isAiAnalyzed ? "가사 재정렬" : "가사 정밀 정렬",
+          title: isAiAnalyzed
+            ? "보유 중인 평문 가사로 로컬 정밀 정렬을 다시 실행합니다"
+            : "보유 중인 평문 가사에 맞춰 로컬에서 정밀 싱크를 생성합니다",
+          reanalyze: isAiAnalyzed
+        }
+      : {
+          label: isAiAnalyzed ? "AI 재분석" : "AI 가사 분석",
+          title: isAiAnalyzed
+            ? "현재 곡의 가사를 다시 AI로 분석합니다"
+            : "공식 가사 확인 후 로컬 정밀 정렬 또는 AI 음성 인식을 실행합니다",
+          reanalyze: isAiAnalyzed
+        };
+
+    const isGeminiAligned = hasLyrics && lyricsSource === LYRICS_SOURCE.GEMINI_ALIGN;
+    const isForcedAligned = hasLyrics && lyricsSource === LYRICS_SOURCE.FORCED_ALIGN;
+    const disabled = Boolean(isTranscribing || !hasTrack || !hasGeminiKey || !hasLyrics);
+    const suggested = Boolean(
+      !isTranscribing &&
+      hasTrack &&
+      hasGeminiKey &&
+      hasLyrics &&
+      !isGeminiAligned &&
+      !isForcedAligned &&
+      alignSuggested
+    );
+
+    let alignTitle;
+    if (!hasGeminiKey) {
+      alignTitle = "보조 기능: Gemini API Key가 필요합니다. 설정에서 입력해주세요.";
+    } else if (!hasLyrics) {
+      alignTitle = "정합할 가사가 없습니다. 먼저 가사 분석을 실행해주세요.";
+    } else if (isGeminiAligned) {
+      alignTitle = "Gemini AI로 공식 가사와 타임스탬프를 다시 정합합니다";
+    } else {
+      alignTitle = "보조 기능: Gemini AI로 공식 가사와 타임스탬프를 정밀 정합합니다";
+    }
+
+    return {
+      analyze,
+      align: {
+        label: isGeminiAligned ? "AI 재정합" : "AI 정합",
+        title: alignTitle,
+        disabled,
+        realign: isGeminiAligned,
+        suggested
+      }
+    };
   }
 
   const api = {
@@ -312,7 +532,12 @@
     isEmbeddedAudioSource,
     isPlainOnlyLyricsSource,
     isAiAnalyzedLyricsSource,
-    resolvePlainLyricsSourceLabel
+    resolvePlainLyricsSourceLabel,
+    normalizePlainLyricsLines,
+    buildPlainLyricsPlaceholderLines,
+    evaluateForcedAlignmentQuality,
+    describeLyricsBadgeState,
+    describeAnalysisButtonsState
   };
 
   if (typeof module !== "undefined" && module.exports) {

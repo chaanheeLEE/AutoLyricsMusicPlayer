@@ -97,6 +97,69 @@ function registerTrackIpc({ ipcMain, dialog, windowManager, cacheManager, mediaH
       return false;
     }
   });
+
+  ipcMain.handle(IPC_CHANNELS.TRACK_CHECK_EXISTS, async (_event, payload) => {
+    const { filePath } = parseTrackPayload(payload);
+    if (!filePath) {
+      return { exists: false, code: "MISSING_PATH" };
+    }
+    try {
+      await fs.stat(filePath);
+      return { exists: true };
+    } catch (err) {
+      return { exists: false, code: err?.code || "ENOENT" };
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TRACK_RELOCATE, async (_event, payload) => {
+    const mainWindow = windowManager.getMainWindow();
+    const oldTrack = payload && typeof payload === "object" ? payload : null;
+    const dialogOptions = {
+      title: "유실된 음원 파일 다시 찾기",
+      properties: ["openFile"],
+      filters: [
+        { name: "Audio", extensions: ["mp3", "wav", "flac", "m4a", "aac", "ogg", "opus"] },
+        { name: "All Files", extensions: ["*"] }
+      ]
+    };
+    if (oldTrack?.path) {
+      dialogOptions.defaultPath = path.dirname(oldTrack.path);
+    }
+
+    const result = await dialog.showOpenDialog(mainWindow, dialogOptions);
+    if (result.canceled || !result.filePaths?.length) {
+      return { ok: false, cancelled: true };
+    }
+
+    const newTrack = await createTrackObject(result.filePaths[0], { fs, cacheManager, mediaHelper });
+    if (!newTrack) {
+      return { ok: false, error: "stat_failed" };
+    }
+
+    if (oldTrack?.cacheKey && newTrack.cacheKey !== oldTrack.cacheKey) {
+      try {
+        const oldCache = await cacheManager.loadLyricsCache(oldTrack);
+        if (oldCache?.lyrics?.length > 0) {
+          const existingNewCache = await cacheManager.loadLyricsCache(newTrack);
+          if (!existingNewCache?.lyrics?.length) {
+            await cacheManager.saveLyricsCache({
+              track: newTrack,
+              lyrics: oldCache.lyrics,
+              syncOffset: oldCache.syncOffset || 0,
+              embeddedPlainLyrics: oldCache.embeddedPlainLyrics || null,
+              plainLyricsSource: oldCache.plainLyricsSource || null,
+              hasEmbeddedLyrics: oldCache.hasEmbeddedLyrics,
+              metadata: oldCache.metadata || { source: "local" }
+            });
+          }
+        }
+      } catch (err) {
+        console.warn("[Track] Failed to migrate cache on track relocate:", err.message);
+      }
+    }
+
+    return { ok: true, track: newTrack };
+  });
 }
 
 module.exports = {

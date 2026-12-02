@@ -68,11 +68,14 @@
                   <button id="mainCancelButton" class="edit-btn danger main-action-btn" type="button" disabled style="display: none;" title="진행 중인 AI 분석을 취소합니다">
                     분석 취소
                   </button>
-                  <button id="mainAlignButton" class="edit-btn accent main-action-btn" type="button" disabled title="Gemini AI로 공식 가사와 타임스탬프를 정밀 정합합니다">
+                  <button id="mainAlignButton" class="edit-btn accent main-action-btn" type="button" disabled title="보조 기능: Gemini AI로 공식 가사와 타임스탬프를 정밀 정합합니다">
                     AI 정합
                   </button>
                 </div>
-                <button id="mainVocalIsolationToggle" class="vocal-isolation-chip" type="button" style="display: none;" aria-pressed="false" title="로컬 Whisper 분석 전 반주에서 보컬을 분리합니다 (처리 시간 증가)">
+                <button id="mainPlainLyricsButton" class="edit-btn secondary plain-lyrics-action-btn" type="button" disabled title="평문 가사를 직접 붙여넣거나 수정해 로컬 정밀 정렬에 사용합니다">
+                  평문 가사 입력 / 수정
+                </button>
+                <button id="mainVocalIsolationToggle" class="vocal-isolation-chip" type="button" style="display: none;" aria-pressed="false" title="로컬 Whisper 일반 전사 전 반주에서 보컬을 분리합니다 (강제 정렬 시 자동 우회)">
                   <span class="vocal-chip-dot" aria-hidden="true"></span>
                   <span class="vocal-chip-label">보컬 분리: OFF</span>
                 </button>
@@ -83,7 +86,7 @@
                   <p id="mainProgressLabel" class="progress-label">준비 중…</p>
                 </div>
               </div>
-              <p id="trackStatus" style="display:none;">Add track(s) to start playback.</p>
+              <p id="trackStatus" class="track-status-message" aria-live="polite"></p>
             </div>
           </div>
 
@@ -91,11 +94,27 @@
         </section>
 
         <section class="lyrics-pane">
+          <div id="alignmentNoticeBanner" class="alignment-notice-banner" role="status" style="display: none;">
+            <div class="alignment-notice-main">
+              <span id="alignmentNoticeIcon" class="alignment-notice-icon" aria-hidden="true"></span>
+              <p id="alignmentNoticeText" class="alignment-notice-text"></p>
+            </div>
+            <div class="alignment-notice-actions">
+              <button id="noticeEditPlainBtn" class="edit-btn small secondary" type="button">평문 가사 수정</button>
+              <button id="noticeFallbackSttBtn" class="edit-btn small secondary" type="button">일반 AI 전사로 전환</button>
+              <button id="dismissAlignmentNoticeBtn" class="notice-dismiss-btn" type="button" title="알림 닫기" aria-label="알림 닫기">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"/>
+                  <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>
+          </div>
           <div class="lyrics-scroll-wrapper" style="position: relative; flex: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 0;">
             <div id="lyricsList" class="lyrics-list empty">
               <div class="empty-state">
-                <h3>No lyrics yet</h3>
-                <p>Open a track and press Analyze to generate synchronized lyrics.</p>
+                <h3>아직 가사가 없습니다</h3>
+                <p>곡을 열고 'AI 가사 분석'을 누르거나 평문 가사를 직접 입력해 싱크를 생성하세요.</p>
               </div>
             </div>
             <button id="resumeScrollBtn" class="resume-scroll-btn" type="button" title="현재 재생 중인 가사 위치로 자동 스크롤 재개">
@@ -208,7 +227,7 @@
             <details id="editAnalysisDetails" class="edit-analysis-details" open>
               <summary class="edit-section-summary">AI 가사 분석 및 정합 도구</summary>
               <div class="edit-analysis-body">
-                <p class="edit-section-desc">AI 음성 인식으로 가사 타임스탬프를 추출하거나 공식 가사와 정밀 정합합니다.</p>
+                <p class="edit-section-desc">보유한 평문 가사 또는 온라인 공식 가사로 로컬 정밀 정렬을 실행하거나 AI 음성 인식을 수행합니다.</p>
                 <div class="edit-btn-row">
                   <button id="analyzeButton" class="edit-btn primary" type="button" disabled style="flex: 1;">
                     AI 가사 분석
@@ -221,7 +240,11 @@
                   </button>
                 </div>
 
-                <button id="editVocalIsolationToggle" class="vocal-isolation-chip" type="button" style="display: none;" aria-pressed="false" title="로컬 Whisper 분석 전 반주에서 보컬을 분리합니다 (처리 시간 증가)">
+                <button id="editPlainLyricsButton" class="edit-btn secondary plain-lyrics-action-btn" type="button" disabled>
+                  평문 가사 입력 / 수정
+                </button>
+
+                <button id="editVocalIsolationToggle" class="vocal-isolation-chip" type="button" style="display: none;" aria-pressed="false" title="로컬 Whisper 일반 전사 전 반주에서 보컬을 분리합니다 (강제 정렬 시 자동 우회)">
                   <span class="vocal-chip-dot" aria-hidden="true"></span>
                   <span class="vocal-chip-label">보컬 분리: OFF</span>
                 </button>
@@ -543,13 +566,26 @@
             <div class="settings-item">
               <div class="settings-info">
                 <label for="settingAutoAnalyzeMode">곡 전환 시 자동 분석</label>
-                <p id="autoAnalyzeDesc">가사(또는 싱크)가 없는 곡으로 전환하면 자동으로 AI 가사 분석을 시작합니다.</p>
+                <p id="autoAnalyzeDesc">곡 전환 시 보유·공식 평문 가사로 로컬 정밀 정렬을 우선 실행하고, 무가사 곡은 AI 전사를 시작합니다.</p>
               </div>
               <div class="settings-control">
                 <select id="settingAutoAnalyzeMode" name="autoAnalyzeMode">
                   <option value="off">사용 안 함 (수동 분석)</option>
-                  <option value="analyze">1차 가사 분석만 자동 수행</option>
-                  <option value="align">1차 가사 분석 + AI 정합 자동 수행 (Gemini 필요)</option>
+                  <option value="analyze">자동 분석 (공식·평문 가사 우선 로컬 정밀 정렬, 미확보 시 AI 전사)</option>
+                  <option value="align">자동 분석 + 무가사 곡 Gemini 보조 정합 (API 키 보유 시)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="settings-item" id="settingLrclibPreLookupGroup">
+              <div class="settings-info">
+                <label for="settingLrclibPreLookup">온라인 공식 가사 자동 조회 (LRCLIB)</label>
+                <p>평문 가사가 없는 곡도 분석 전 LRCLIB에서 공식 가사를 찾아 로컬 정밀 정렬을 우선 시도합니다. 완전 오프라인 환경에서는 끄세요.</p>
+              </div>
+              <div class="settings-control">
+                <select id="settingLrclibPreLookup" name="lrclibPreLookup">
+                  <option value="on" selected>사용 (기본 · 권장)</option>
+                  <option value="off">사용 안 함 (오프라인 전용)</option>
                 </select>
               </div>
             </div>
@@ -627,7 +663,7 @@
             <div class="settings-item" id="vocalIsolationGroup">
               <div class="settings-info">
                 <label for="settingVocalIsolation">분석 전 보컬 분리 (실험적)</label>
-                <p id="vocalIsolationDesc">반주가 강한 곡에서 경량 ONNX 모델로 보컬을 분리한 뒤 Whisper로 분석합니다. (약 64 MB 추가 모델, 처리 시간 증가)</p>
+                <p id="vocalIsolationDesc">반주가 강한 곡의 일반 AI 전사(STT)에서 경량 ONNX 모델로 보컬을 분리합니다. 로컬 정밀 강제 정렬 시에는 속도 유지를 위해 자동 우회됩니다. (약 64 MB 추가 모델)</p>
               </div>
               <div class="settings-control cuda-pack-control">
                 <select id="settingVocalIsolation" name="vocalIsolation">
@@ -656,7 +692,7 @@
             <div class="settings-item">
               <div class="settings-info">
                 <label for="settingGeminiKey">Gemini API Key</label>
-                <p>클라우드 음성 인식(STT) 및 공식 가사 정합(AI 정합)에 필요합니다.</p>
+                <p>로컬 강제 정렬에는 API 키가 필요하지 않습니다. 클라우드 STT 또는 보조 AI 정합을 사용할 때만 입력하세요.</p>
               </div>
               <div class="settings-control">
                 <input type="password" id="settingGeminiKey" placeholder="API 키 입력" />
@@ -908,6 +944,34 @@
       </form>
     </dialog>
 
+    <!-- Plain Lyrics Direct Insert / Edit Modal -->
+    <dialog id="plainLyricsModal" class="settings-dialog embed-modal plain-lyrics-modal">
+      <div class="settings-form">
+        <h2>평문 가사 직접 입력 / 수정</h2>
+        <p class="embed-desc">앱 캐시에 평문 가사를 저장하고, 로컬 Whisper DTW 강제 정렬로 정확한 싱크를 생성합니다.</p>
+        <p id="plainLyricsSourceHint" class="plain-lyrics-source-hint"></p>
+
+        <div class="plain-lyrics-textarea-wrap">
+          <label for="plainLyricsTextarea">가사 내용 (한 줄에 한 문장 · LRC 시간 태그 붙여넣기 시 자동 제거)</label>
+          <textarea id="plainLyricsTextarea" rows="10" placeholder="여기에 가사 전문을 붙여넣거나 오타·누락된 줄을 수정하세요..."></textarea>
+          <div class="plain-lyrics-meta-row">
+            <span id="plainLyricsLineCount" class="edit-subtext">유효 가사 0줄</span>
+          </div>
+        </div>
+
+        <label class="plain-embed-checkbox">
+          <input id="plainLyricsAlsoEmbed" type="checkbox" />
+          <span>음원 파일 태그에도 함께 내장 (Embed)</span>
+        </label>
+
+        <div class="settings-footer">
+          <button id="closePlainLyricsBtn" type="button" class="edit-btn secondary">취소</button>
+          <button id="savePlainLyricsOnlyBtn" type="button" class="edit-btn secondary">평문만 저장</button>
+          <button id="saveAndAlignPlainLyricsBtn" type="button" class="edit-btn primary">저장 후 바로 정밀 정렬</button>
+        </div>
+      </div>
+    </dialog>
+
     <!-- Track Metadata Detail Modal -->
     <dialog id="trackInfoModal" class="settings-dialog track-info-modal">
       <div class="settings-form settings-modal-layout">
@@ -943,20 +1007,35 @@
           </div>
           <h2>ALP에 오신 것을 환영합니다</h2>
           <p class="onboarding-desc">
-            음원의 보컬을 분석해 실시간 싱크 가사를 생성할 기본 <strong>AI 모델</strong>을 선택하세요.<br />
+            공식·평문 가사 기반 <strong>초정밀 로컬 강제 정렬(API 키 불필요)</strong>과 무가사 곡 AI 받아쓰기에 사용할 기본 <strong>AI 모델</strong>을 선택하세요.<br />
             선택한 설정은 언제든 상단 <strong>환경 설정</strong>에서 변경할 수 있습니다.
           </p>
         </div>
 
         <div class="onboarding-options">
-          <label class="onboarding-card selected" data-model="base">
-            <input type="radio" name="onboardingModelChoice" value="base" checked />
+          <label class="onboarding-card selected" data-model="small">
+            <input type="radio" name="onboardingModelChoice" value="small" checked />
+            <div class="onboarding-card-body">
+              <div class="onboarding-card-title-row">
+                <strong>Whisper Small</strong>
+                <span class="model-badge badge-recommend">권장 · 고정밀</span>
+              </div>
+              <p class="onboarding-card-detail">공식·평문 가사 기반 로컬 정밀 정렬(평균 오차 0.27초)과 일반 전사 모두 가장 균형 잡힌 추천 모델입니다.</p>
+              <div class="onboarding-card-foot">
+                <span>다운로드 용량: <strong>약 480 MB</strong></span>
+                <span class="onboarding-status-tag" id="onboardingTagSmall">상태 확인 중...</span>
+              </div>
+            </div>
+          </label>
+
+          <label class="onboarding-card" data-model="base">
+            <input type="radio" name="onboardingModelChoice" value="base" />
             <div class="onboarding-card-body">
               <div class="onboarding-card-title-row">
                 <strong>Whisper Base</strong>
-                <span class="model-badge badge-default">기본값 · 경량</span>
+                <span class="model-badge badge-default">경량</span>
               </div>
-              <p class="onboarding-card-detail">가벼운 용량으로 모든 PC에서 부담 없이 빠르게 가사 추출을 시작할 수 있는 표준 모델입니다.</p>
+              <p class="onboarding-card-detail">저장 공간이 제한적이거나 저사양 PC에서 가볍고 빠르게 시작하고 싶을 때 적합합니다.</p>
               <div class="onboarding-card-foot">
                 <span>다운로드 용량: <strong>약 145 MB</strong></span>
                 <span class="onboarding-status-tag" id="onboardingTagBase">상태 확인 중...</span>
@@ -970,7 +1049,7 @@
               <div class="onboarding-card-title-row">
                 <strong>Whisper Large-v3 Turbo</strong>
               </div>
-              <p class="onboarding-card-detail">높은 가사 인식 정확도와 빠른 연산 속도를 제공하는 대용량 모델입니다.</p>
+              <p class="onboarding-card-detail">가사가 없는 곡의 AI 받아쓰기 정확도를 극대화하고 싶을 때 선택하는 대용량 모델입니다.</p>
               <div class="onboarding-card-foot">
                 <span>다운로드 용량: <strong>약 1.6 GB</strong></span>
                 <span class="onboarding-status-tag" id="onboardingTagTurbo">상태 확인 중...</span>
@@ -1021,6 +1100,7 @@
     <script src="./modules/settings-view.js"></script>
     <script src="./modules/lyrics-job-manager.js"></script>
     <script src="./modules/embed-manager.js"></script>
+    <script src="./modules/plain-lyrics-modal.js"></script>
     <script src="./modules/onboarding-manager.js"></script>
     <script src="./modules/shell-controls.js"></script>
     <script src="./modules/track-controller.js"></script>

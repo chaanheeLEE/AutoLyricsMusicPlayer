@@ -9,6 +9,8 @@ const IPC_CHANNELS = Object.freeze({
   TRACK_GET_ALBUM_ART: "track:get-album-art",
   TRACK_GET_METADATA: "track:get-metadata",
   TRACK_PREFETCH: "track:prefetch",
+  TRACK_CHECK_EXISTS: "track:check-exists",
+  TRACK_RELOCATE: "track:relocate",
 
   // Lyrics Cache / Export / Embed
   LYRICS_CACHE_LOAD: "lyrics-cache:load",

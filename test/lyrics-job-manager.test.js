@@ -8,7 +8,8 @@ const {
   formatAlignFallbackMessage,
   buildOpeningPromptHint,
   resolveAdaptiveBeamSize,
-  resolvePersistedPlainLyrics
+  resolvePersistedPlainLyrics,
+  resolveSyncPlan
 } = require("../src/renderer/modules/lyrics-job-manager");
 
 function createDeferred() {
@@ -60,8 +61,11 @@ function createTestHarness(track = { cacheKey: "k1", title: "Song 1", duration: 
       sttEngine: "whisper",
       model: "base",
       geminiApiKey: "api-key",
-      autoAnalyzeMode: "off"
-    }
+      autoAnalyzeMode: "off",
+      lrclibPreLookup: true
+    },
+    lastAlignmentQuality: null,
+    lrclibMissedTrackKey: null
   };
 
   const persisted = [];
@@ -174,6 +178,18 @@ test("pure job helpers normalize devices, filter jobIds, format progress/errors,
     { lines: ["x", "y"], source: "lrclib_cached" }
   );
   assert.deepEqual(resolvePersistedPlainLyrics(null, null, null), { lines: null, source: null });
+
+  assert.equal(resolveSyncPlan({ settings: { sttEngine: "gemini" } }).mode, "gemini");
+  assert.equal(resolveSyncPlan({ settings: { sttEngine: "whisper" }, embeddedLyricsLines: ["a"], skipForcedAlign: true }).mode, "whisper");
+  assert.equal(resolveSyncPlan({ settings: { sttEngine: "whisper" }, embeddedLyricsLines: ["a", "b"] }).mode, "forced_align");
+  assert.deepEqual(
+    resolveSyncPlan({ settings: { sttEngine: "whisper", lrclibPreLookup: false } }),
+    { mode: "whisper_or_prelookup", alignLyricsLines: [], plainLyricsSource: null, allowLrclibPreLookup: false }
+  );
+  assert.equal(
+    resolveSyncPlan({ settings: { sttEngine: "whisper", lrclibPreLookup: true } }).allowLrclibPreLookup,
+    true
+  );
 });
 
 test("handleAnalyzeClick completes manual transcription, saves cache, and suggests AI alignment", async () => {
@@ -373,4 +389,68 @@ test("forced alignment cancelled mid-flight exits cleanly without persisting lyr
   assert.equal(h.state.lyricsSource, null);
   assert.equal(h.persisted.length, 0);
   assert.equal(h.elements["#trackStatus"].textContent, "Analysis cancelled.");
+});
+
+test("LRCLIB pre-lookup forced_align hit caches lrclib_cached plain lyrics, warns on low confidence, and skips Gemini align", async () => {
+  const h = createTestHarness({ cacheKey: "trk-pre", title: "Pre Lookup Song", duration: 190 });
+  h.state.settings.autoAnalyzeMode = "align";
+  const forcedLines = [
+    { id: "align_001", start: 5, end: 8, text: "Line 1", confidence: 0.7 },
+    { id: "align_002", start: 9, end: 12, text: "Line 2", confidence: 0.0 },
+    { id: "align_003", start: 13, end: 16, text: "Line 3", confidence: 0.0 },
+    { id: "align_004", start: 17, end: 20, text: "Line 4", confidence: 0.8 }
+  ];
+
+  h.setStartHandler(async () => ({
+    ok: true,
+    source: "forced_align",
+    officialLyricsLines: ["Line 1", "Line 2", "Line 3", "Line 4"],
+    plainLyricsSource: "lrclib_cached",
+    lyrics: forcedLines
+  }));
+
+  await h.manager.handleAnalyzeClick({ isAuto: true, expectedTrackKey: "trk-pre" });
+
+  assert.equal(h.startCalls[0].options.lrclibPreLookup, true);
+  assert.equal(h.alignCalls.length, 0);
+  assert.equal(h.state.lyricsSource, "forced_align");
+  assert.equal(h.state.plainLyricsSource, "lrclib_cached");
+  assert.deepEqual(h.state.embeddedLyricsLines, ["Line 1", "Line 2", "Line 3", "Line 4"]);
+  assert.equal(h.state.lastAlignmentQuality.isLowConfidence, true);
+  assert.match(h.elements["#trackStatus"].textContent, /신뢰도 낮음/);
+  assert.equal(h.persisted[0].plainLyricsSource, "lrclib_cached");
+});
+
+test("skipForcedAlign bypasses saved plain lyrics for normal Whisper STT, and lrclibMissed flag updates state", async () => {
+  const h = createTestHarness({ cacheKey: "trk-miss", title: "Miss Song", duration: 180 });
+  h.setStartHandler(async () => ({
+    ok: true,
+    source: "whisper",
+    lrclibMissed: true,
+    lyrics: [{ id: "line_001", start: 1, end: 3, text: "Heard lyrics" }]
+  }));
+
+  await h.manager.handleAnalyzeClick({ isAuto: false });
+  assert.equal(h.state.lrclibMissedTrackKey, "trk-miss");
+  assert.equal(h.state.lyricsSource, "whisper");
+
+  // Switch to Whisper directly via skipForcedAlign even when embedded plain lyrics exist
+  h.state.embeddedLyricsLines = ["Mismatched Line 1", "Mismatched Line 2"];
+  h.state.plainLyricsSource = "user_plain";
+  h.state.settings.autoAnalyzeMode = "align";
+  h.setStartHandler(async () => ({
+    ok: true,
+    source: "whisper",
+    lrclibMissed: false,
+    lyrics: [{ id: "line_001", start: 1, end: 4, text: "Direct Whisper" }]
+  }));
+
+  await h.manager.handleAnalyzeClick({ skipForcedAlign: true });
+  assert.equal(h.startCalls[1].options.skipForcedAlign, true);
+  assert.equal(h.startCalls[1].options.lrclibPreLookup, false);
+  assert.equal(h.startCalls[1].options.alignLyricsLines, undefined);
+  assert.equal(h.alignCalls.length, 0);
+  assert.equal(h.state.lyricsSource, "whisper");
+  assert.equal(h.state.lrclibMissedTrackKey, null);
+  assert.match(h.elements["#trackStatus"].textContent, /일반 AI 전사 완료/);
 });

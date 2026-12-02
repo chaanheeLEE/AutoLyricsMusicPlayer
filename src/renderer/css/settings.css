@@ -977,3 +977,65 @@
   color: var(--text-secondary);
   text-align: right;
 }
+
+/* Plain Lyrics Modal */
+.plain-lyrics-modal {
+  max-width: 600px;
+  width: 92vw;
+}
+
+.plain-lyrics-source-hint {
+  margin: 0 0 10px;
+  font-size: 0.76rem;
+  color: var(--accent);
+}
+
+.plain-lyrics-source-hint:empty {
+  display: none;
+}
+
+.plain-lyrics-textarea-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.plain-lyrics-textarea-wrap label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.plain-lyrics-textarea-wrap textarea {
+  width: 100%;
+  min-height: 210px;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-app);
+  color: var(--text-primary);
+  line-height: 1.5;
+  font-size: 0.84rem;
+}
+
+.plain-lyrics-meta-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.plain-embed-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  margin-bottom: 14px;
+}
+
+.plain-embed-checkbox input[type="checkbox"] {
+  accent-color: var(--accent);
+  cursor: pointer;
+}

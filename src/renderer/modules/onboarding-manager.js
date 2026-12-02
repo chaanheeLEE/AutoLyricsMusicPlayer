@@ -14,6 +14,7 @@ class OnboardingManager {
     this.progressBar = document.querySelector("#onboardingProgressBar");
     this.cards = document.querySelectorAll(".onboarding-card");
 
+    this.tagSmall = document.querySelector("#onboardingTagSmall");
     this.tagTurbo = document.querySelector("#onboardingTagTurbo");
     this.tagBase = document.querySelector("#onboardingTagBase");
 
@@ -56,6 +57,10 @@ class OnboardingManager {
       const result = await window.lyricsPlayer.listModels();
       if (!result?.models) return;
       for (const m of result.models) {
+        if (m.id === "small" && this.tagSmall) {
+          this.tagSmall.textContent = m.downloaded ? "설치됨" : "미설치";
+          this.tagSmall.style.color = m.downloaded ? "var(--accent)" : "var(--text-secondary)";
+        }
         if (m.id === "large-v3-turbo" && this.tagTurbo) {
           this.tagTurbo.textContent = m.downloaded ? "설치됨" : "미설치";
           this.tagTurbo.style.color = m.downloaded ? "var(--accent)" : "var(--text-secondary)";
@@ -72,7 +77,7 @@ class OnboardingManager {
 
   _getSelectedModelId() {
     const checked = document.querySelector("input[name=onboardingModelChoice]:checked");
-    return checked?.value || "base";
+    return checked?.value || "small";
   }
 
   async _onConfirm() {

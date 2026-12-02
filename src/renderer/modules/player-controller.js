@@ -98,6 +98,12 @@ class PlayerController {
       this.callbacks.onEnded();
     });
 
+    this.audio.addEventListener("error", () => {
+      if (this.state.track?.path && typeof this.callbacks.onAudioError === "function") {
+        this.callbacks.onAudioError(this.state.track);
+      }
+    });
+
     this.audio.volume = Number(this.volumeBar.value);
     this.updateVolumeFill();
     this.updateVolumeIcon();
