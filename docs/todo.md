@@ -88,6 +88,9 @@
   - **과잉 방어·불필요한 추상화 단순화**: 단일 호출처뿐인 1~3줄 래퍼 함수, 불필요한 옵션 재포장(pass-through), 선행 조건으로 이미 보장된 중복 null/타입 가드 축소
   - **주석·로그·CSS 노이즈 정리**: 코드를 그대로 직역한 자명한 주석·코드와 어긋난 낡은 주석·디버그 로그 제거, UI 개편 과정에 남은 미사용 CSS 셀렉터·중복 규칙 정리
   - **소배치 검증 방식 적용**: 일괄 대수정 대신 모듈 단위(분석 파이프라인 → 렌더러 UI → 스타일/테스트)로 나눠 정리하며 매 배치마다 `npm run check`·`npm test`로 회귀 검증(이후 `v1.3.0`·`v1.4.0` 모듈 분리 완료 체크리스트로도 재사용)
+- [ ] **[P2] 렌더러 진입점(`app.js`) 통합 스모크 테스트 및 미선언 참조 정적 검사 (`src/renderer/app.js`, `test/`, `package.json`)**:
+  - Node `vm` 기반 가상 브라우저 컨텍스트로 실제 `app.js`를 부팅해 초기화 IIFE → `setControlsEnabled` → 트랙 선택·`loadCachedLyrics` → `#floatingButton` 활성화 및 토글 경로를 검증하는 통합 스모크 테스트 추가
+  - 렌더러 전역 스크립트 전반의 미선언 식별자 참조(`ReferenceError`, 리팩토링 후 남은 삭제된 DOM 변수 등)를 `npm run check` 단계에서 사전 차단하는 정적 검사(`no-undef` 린트 등) 도입
 - [ ] **[P2] 대기열·라이브러리 뷰 모듈 분리 (`src/renderer/modules/playlist-manager.js`, 약 526줄)**:
   - `v1.3.0` `library`/`queue` 데이터 모델 분리 작업과 연계해 우측 대기열 드로어(`Up next`), 라이브러리 테이블 뷰(다중 선택 포함), 곡 상세 정보 모달(`#trackInfoModal`)을 개별 모듈로 분리
 - [ ] **[P3] Gemini 서비스(`gemini-service.js`, 약 533줄)·대형 스타일시트(`settings.css` 약 845줄, `layout.css` 약 774줄) 구조화**:
