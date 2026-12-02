@@ -39,6 +39,7 @@ def parse_args(argv=None):
     parser.add_argument("--beam_size", type=int, default=5)
     parser.add_argument("--line_gap", type=float, default=1.2, help="Silence gap in seconds to split lyric lines")
     parser.add_argument("--vocal_model", default=None, help="Optional ONNX MDX-Net vocal separation model path")
+    parser.add_argument("--align_lyrics_file", default=None, help="Optional JSON file path containing official plain lyric lines for forced alignment")
     return parser.parse_args(argv)
 
 
@@ -571,6 +572,36 @@ def run_transcription(target_model, audio_input, resolved_device, args, has_voca
     return output_lines, info_obj
 
 
+def run_forced_alignment(target_model, audio_input, resolved_device, args, official_lines, has_vocal_audio=False, emit_fn=emit):
+    """평문 공식 가사를 오디오에 직접 강제 정렬합니다."""
+    services_dir = os.path.dirname(os.path.abspath(__file__))
+    if services_dir not in sys.path:
+        sys.path.insert(0, services_dir)
+
+    from forced_aligner import forced_align_lyrics
+
+    device_label = "GPU" if resolved_device == "cuda" else "CPU"
+    progress_start = 0.6 if has_vocal_audio else 0.1
+    emit_fn({
+        "type": "progress",
+        "stage": "aligning",
+        "percent": progress_start,
+        "deviceLabel": device_label,
+    })
+
+    lines, detected_lang = forced_align_lyrics(
+        target_model,
+        audio_input,
+        official_lines,
+        language=args.language,
+        progress_start=progress_start,
+        progress_end=0.98,
+        device_label=device_label,
+        emit_fn=emit_fn,
+    )
+    return lines, detected_lang
+
+
 def main():
     args = parse_args()
     configure_windows_cuda_dlls()
@@ -587,6 +618,15 @@ def main():
     if not args.audio_path:
         emit({"type": "error", "message": "Missing required audio_path argument."})
         sys.exit(1)
+
+    align_official_lines = None
+    if args.align_lyrics_file:
+        with open(args.align_lyrics_file, "r", encoding="utf-8") as align_fh:
+            raw_align_lines = json.load(align_fh)
+        if isinstance(raw_align_lines, list):
+            cleaned_align = [str(line or "").strip() for line in raw_align_lines if str(line or "").strip()]
+            if cleaned_align:
+                align_official_lines = cleaned_align
 
     try:
         cpu_threads = min(os.cpu_count() or 4, 8)
@@ -611,8 +651,16 @@ def main():
         )
 
         # 런타임 실행 중 예외 처리 (lazy loading으로 인한 cublas/cudnn 지연 에러 등 방어)
+        detected_language = args.language or "unknown"
         try:
-            lines, info = run_transcription(model, audio_input, resolved_device, args, has_vocal_audio=has_vocal_audio)
+            if align_official_lines:
+                lines, detected_language = run_forced_alignment(
+                    model, audio_input, resolved_device, args, align_official_lines, has_vocal_audio=has_vocal_audio
+                )
+            else:
+                lines, info = run_transcription(model, audio_input, resolved_device, args, has_vocal_audio=has_vocal_audio)
+                if info and getattr(info, "language", None):
+                    detected_language = info.language
         except Exception as run_exc:
             err_str = str(run_exc).lower()
             if resolved_device == "cuda" and (
@@ -634,14 +682,21 @@ def main():
                 resolved_device = "cpu"
                 model = create_whisper_model(WhisperModel, args.model, "cpu", "int8", cpu_threads)
                 emit({"type": "info", "message": "Using CPU for transcription (recovered from GPU error)."})
-                lines, info = run_transcription(model, audio_input, resolved_device, args, has_vocal_audio=has_vocal_audio)
+                if align_official_lines:
+                    lines, detected_language = run_forced_alignment(
+                        model, audio_input, resolved_device, args, align_official_lines, has_vocal_audio=has_vocal_audio
+                    )
+                else:
+                    lines, info = run_transcription(model, audio_input, resolved_device, args, has_vocal_audio=has_vocal_audio)
+                    if info and getattr(info, "language", None):
+                        detected_language = info.language
             else:
                 raise run_exc
 
         for line in lines:
             emit(line)
 
-        emit({"type": "done", "count": len(lines), "language": info.language if info else (args.language or "unknown")})
+        emit({"type": "done", "count": len(lines), "language": detected_language})
 
     except FileNotFoundError as exc:
         if not os.path.exists(args.audio_path):

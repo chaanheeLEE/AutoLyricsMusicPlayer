@@ -635,6 +635,7 @@ async function runBenchmarkSuite(flags) {
   const model = String(flags.model || "base");
   const device = String(flags.device || "auto");
   const useAlign = Boolean(flags.align);
+  const useForcedAlign = Boolean(flags["forced-align"]);
   const vocalModelPath = typeof flags["vocal-model"] === "string" ? flags["vocal-model"] : null;
   const vocalIsolation = Boolean(vocalModelPath || flags.vocal);
   const rawLineGap = flags["line-gap"] !== undefined ? Number(flags["line-gap"]) : NaN;
@@ -666,7 +667,9 @@ async function runBenchmarkSuite(flags) {
   for (let i = 0; i < entries.length; i += 1) {
     const [base, audioFile] = entries[i];
     const refFile = refMap.get(base);
-    console.error(`[eval-sync] [${i + 1}/${entries.length}] Transcribing ${base} (model=${model}, device=${device})...`);
+    console.error(
+      `[eval-sync] [${i + 1}/${entries.length}] ${useForcedAlign ? "Forced aligning" : "Transcribing"} ${base} (model=${model}, device=${device})...`
+    );
 
     const refDoc = loadLyricsDocument(refFile);
     let officialLines = refDoc.lyrics.map((l) => l.text);
@@ -674,14 +677,16 @@ async function runBenchmarkSuite(flags) {
     let trackDuration = null;
     let initialPrompt = null;
 
-    if (useAlign) {
+    if (useAlign || useForcedAlign) {
       const probed = await probeAudioEmbeddedAndDuration(audioFile);
       trackDuration = probed.duration;
       if (probed.embeddedLines && probed.embeddedLines.length > 0) {
         officialLines = probed.embeddedLines;
         plainLyricsSource = probed.plainLyricsSource || "embedded_plain";
       }
-      initialPrompt = buildOpeningPromptHint(officialLines);
+      if (useAlign) {
+        initialPrompt = buildOpeningPromptHint(officialLines);
+      }
     }
 
     const tStart = Date.now();
@@ -694,6 +699,7 @@ async function runBenchmarkSuite(flags) {
       initialPrompt,
       beamSize,
       ...(lineGap !== null ? { lineGap } : {}),
+      ...(useForcedAlign ? { alignLyricsLines: officialLines } : {}),
     };
 
     const job = startTranscription({ path: audioFile, fileName: path.basename(audioFile) }, workerOpts);
@@ -742,6 +748,7 @@ async function runBenchmarkSuite(flags) {
     model,
     device,
     vocalIsolation,
+    forcedAlign: useForcedAlign,
     lineGap,
     beamSize,
     useAlign,

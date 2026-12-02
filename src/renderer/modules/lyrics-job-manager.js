@@ -8,6 +8,7 @@
     converting: "오디오 변환 중…",
     isolating_vocals: "보컬 분리 중…",
     transcribing: "AI 가사 분석 중…",
+    aligning: "정밀 강제 정렬 중…",
     gemini_uploading: "Gemini에 음원 업로드 중…",
     gemini_transcribing: "Gemini 가사 분석 중…",
     align_scraping: "공식 가사 검색 중…",
@@ -402,6 +403,14 @@
         this._setTrackStatus("Analyzing…");
       }
 
+      const cleanPlainLines = Array.isArray(targetEmbeddedLyrics)
+        ? targetEmbeddedLyrics.map((line) => String(line || "").trim()).filter(Boolean)
+        : [];
+      const useForcedAlign = Boolean(options.sttEngine !== "gemini" && cleanPlainLines.length > 0);
+      if (useForcedAlign) {
+        options.alignLyricsLines = cleanPlainLines;
+      }
+
       options.initialPrompt = buildOpeningPromptHint(targetEmbeddedLyrics);
       options.beamSize = resolveAdaptiveBeamSize({
         explicitBeamSize: options.beamSize,
@@ -411,7 +420,9 @@
         hasPlainLyrics: Boolean(targetEmbeddedLyrics && targetEmbeddedLyrics.length > 0)
       });
 
-      const sttSource = options.sttEngine === "gemini" ? "gemini" : "whisper";
+      const sttSource = options.sttEngine === "gemini"
+        ? "gemini"
+        : (useForcedAlign ? "forced_align" : "whisper");
       const result = await this.api?.startTranscription?.(targetTrack, options);
 
       // 작업 중 다른 곡으로 전환되었거나 취소된 경우: 현재 화면 상태를 건드리지 않고 원곡 캐시만 안전 저장
@@ -453,6 +464,16 @@
 
         if (this.callbacks.updateDeleteCacheButtonState) {
           this.callbacks.updateDeleteCacheButtonState();
+        }
+
+        if (useForcedAlign) {
+          this.state.alignSuggestedTrackKey = null;
+          const sourceLabel = this.lyricsCore?.resolvePlainLyricsSourceLabel
+            ? this.lyricsCore.resolvePlainLyricsSourceLabel(targetPlainLyricsSource)
+            : "보존된 평문 가사";
+          this._setTrackStatus(`로컬 정밀 강제 정렬 완료 (${result.lyrics.length}줄 · ${sourceLabel} 기준)`);
+          this._finishJobIfCurrent(jobId);
+          return;
         }
 
         if (isAuto && targetSettings.autoAnalyzeMode === "align") {

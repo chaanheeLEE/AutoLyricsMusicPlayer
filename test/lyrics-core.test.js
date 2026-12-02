@@ -126,6 +126,8 @@ test("lyricsSource helpers classify embedded, plain-only, and AI-analyzed source
 
   // AI sources trigger "AI 재분석"
   assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.WHISPER, true), true);
+  assert.equal(LYRICS_SOURCE.FORCED_ALIGN, "forced_align");
+  assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.FORCED_ALIGN, true), true);
   assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.GEMINI, true), true);
   assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.GEMINI_ALIGN, true), true);
 

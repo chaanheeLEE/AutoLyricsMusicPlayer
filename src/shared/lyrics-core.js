@@ -251,6 +251,7 @@
     EMBEDDED_PLAIN: "embedded_plain",
     TXT_PLAIN: "txt_plain",
     WHISPER: "whisper",
+    FORCED_ALIGN: "forced_align",
     GEMINI: "gemini",
     GEMINI_ALIGN: "gemini_align",
     LRCLIB: "lrclib",

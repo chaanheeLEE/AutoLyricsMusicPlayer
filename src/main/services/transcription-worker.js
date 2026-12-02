@@ -192,11 +192,17 @@ function startTranscription(track, options, onProgress) {
   const beamSize = options?.beamSize !== undefined ? options.beamSize : 2;
   const lineGap = Number(options?.lineGap);
   const vocalModelPath = options?.vocalModelPath || null;
+  const alignLyricsLines = Array.isArray(options?.alignLyricsLines)
+    ? options.alignLyricsLines.map((line) => String(line || "").trim()).filter(Boolean)
+    : [];
   const useVocalIsolation = Boolean(
     options?.vocalIsolation && vocalModelPath && existsSync(vocalModelPath)
   );
   const tmpId = crypto.randomBytes(6).toString("hex");
   const tmpWav = path.join(os.tmpdir(), `alp_${tmpId}.wav`);
+  const tmpAlignFile = alignLyricsLines.length > 0
+    ? path.join(os.tmpdir(), `alp_align_${tmpId}.json`)
+    : null;
 
   let cancelled = false;
   let activeProc = null;
@@ -209,6 +215,9 @@ function startTranscription(track, options, onProgress) {
 
   async function cleanup() {
     try { await fs.unlink(tmpWav); } catch { /* ignore */ }
+    if (tmpAlignFile) {
+      try { await fs.unlink(tmpAlignFile); } catch { /* ignore */ }
+    }
   }
 
   const promise = (async () => {
@@ -248,6 +257,10 @@ function startTranscription(track, options, onProgress) {
     const lines = [];
 
     try {
+      if (tmpAlignFile) {
+        await fs.writeFile(tmpAlignFile, JSON.stringify(alignLyricsLines), "utf8");
+      }
+
       await new Promise((resolve, reject) => {
         const packedTranscribe = process.resourcesPath
           ? path.join(process.resourcesPath, "bin", "transcribe.exe")
@@ -278,6 +291,7 @@ function startTranscription(track, options, onProgress) {
         if (beamSize) args.push("--beam_size", String(beamSize));
         if (Number.isFinite(lineGap) && lineGap > 0) args.push("--line_gap", String(lineGap));
         if (useVocalIsolation) args.push("--vocal_model", vocalModelPath);
+        if (tmpAlignFile) args.push("--align_lyrics_file", tmpAlignFile);
 
         const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
         activeProc = proc;

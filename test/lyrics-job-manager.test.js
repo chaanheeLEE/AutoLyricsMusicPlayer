@@ -293,3 +293,27 @@ test("switching track mid-job saves stale result safely to original track withou
   assert.equal(h.persisted.length, 2);
   assert.equal(h.persisted[1].track.cacheKey, "track-b");
 });
+
+test("handleAnalyzeClick uses forced alignment when plain lyrics exist and skips Gemini alignment", async () => {
+  const h = createTestHarness({ cacheKey: "trk-fa", title: "Forced Align Song", duration: 180 });
+  h.state.embeddedLyricsLines = ["First plain line", "Second plain line"];
+  h.state.plainLyricsSource = "embedded_plain";
+  h.state.settings.autoAnalyzeMode = "align";
+  h.state.settings.geminiApiKey = "dummy-key";
+
+  const forcedLyrics = [
+    { id: "align_001", start: 12.1, end: 15.2, text: "First plain line" },
+    { id: "align_002", start: 15.4, end: 19.0, text: "Second plain line" },
+  ];
+  h.setStartHandler(async () => ({ ok: true, lyrics: forcedLyrics }));
+
+  await h.manager.handleAnalyzeClick({ isAuto: true, expectedTrackKey: "trk-fa" });
+
+  assert.deepEqual(h.startCalls[0].options.alignLyricsLines, ["First plain line", "Second plain line"]);
+  assert.equal(h.alignCalls.length, 0);
+  assert.equal(h.state.lyricsSource, "forced_align");
+  assert.equal(h.state.alignSuggestedTrackKey, null);
+  assert.equal(h.persisted.length, 1);
+  assert.equal(h.persisted[0].metadata.source, "forced_align");
+  assert.match(h.elements["#trackStatus"].textContent, /로컬 정밀 강제 정렬 완료 \(2줄 · 내장 가사 기준\)/);
+});

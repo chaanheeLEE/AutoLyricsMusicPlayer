@@ -1,0 +1,461 @@
+"""
+Zero-dependency Forced Alignment engine built on faster-whisper's CTranslate2
+cross-attention DTW (`WhisperModel.model.align`).
+"""
+import re
+import numpy as np
+
+
+def detect_language_from_lyrics(lines):
+    """Detect dominant language code from official lyric script."""
+    joined = " ".join(str(line or "") for line in (lines or []))
+    if re.search(r"[\uac00-\ud7af\u1100-\u11ff]", joined):
+        return "ko"
+    if re.search(r"[\u3040-\u309f\u30a0-\u30ff]", joined):
+        return "ja"
+    if re.search(r"[\u4e00-\u9fff]", joined):
+        return "zh"
+    return "en"
+
+
+def extract_dense_line_bounds(tok_starts, tok_ends, tok_probs, line_text):
+    """
+    Extract [start_rel, end_rel] for one aligned lyric line while trimming stretched
+    instrumental/silence bleed tokens using the dense interior token cluster.
+    """
+    tok_count = len(tok_starts)
+    if tok_count == 0:
+        return {
+            "start_rel": 0.0,
+            "end_rel": 0.0,
+            "prob": 0.0,
+            "active_span": 0.0,
+            "is_valid": False,
+        }
+
+    tok_durs = [max(0.0, float(e) - float(s)) for s, e in zip(tok_starts, tok_ends)]
+    if tok_count >= 3:
+        interior = sorted(d for d in tok_durs[1:-1] if d > 0.0)
+        med_dur = interior[len(interior) // 2] if interior else 0.22
+    else:
+        positive = sorted(d for d in tok_durs if d > 0.0)
+        med_dur = positive[len(positive) // 2] if positive else 0.22
+    med_dur = max(0.08, min(0.50, med_dur))
+
+    stretch_thresh = max(1.6, med_dur * 5.0)
+    stretched_indices = [idx for idx, dur in enumerate(tok_durs) if dur > stretch_thresh]
+
+    line_start_rel = float(tok_starts[0])
+    line_end_rel = float(tok_ends[-1])
+
+    if stretched_indices:
+        runs = []
+        run_start = None
+        for idx, dur in enumerate(tok_durs):
+            if dur <= stretch_thresh:
+                if run_start is None:
+                    run_start = idx
+            else:
+                if run_start is not None:
+                    runs.append((run_start, idx - 1))
+                    run_start = None
+        if run_start is not None:
+            runs.append((run_start, tok_count - 1))
+
+        if runs:
+            def run_score(bounds):
+                r_s, r_e = bounds
+                voiced = sum(1 for k in range(r_s, r_e + 1) if tok_durs[k] >= 0.03)
+                r_len = r_e - r_s + 1
+                mean_p = float(np.mean(tok_probs[r_s : r_e + 1])) if tok_probs else 0.0
+                return (voiced, r_len, mean_p)
+
+            c_start, c_end = max(runs, key=run_score)
+            line_start_rel = max(
+                float(tok_starts[0]),
+                float(tok_starts[c_start]) - min(1.8, c_start * med_dur),
+            )
+            line_end_rel = min(
+                float(tok_ends[-1]),
+                float(tok_ends[c_end]) + min(1.8, (tok_count - 1 - c_end) * med_dur),
+            )
+        else:
+            if tok_durs[0] > max(1.0, med_dur * 3.0):
+                line_start_rel = max(float(tok_starts[0]), float(tok_ends[0]) - min(0.8, med_dur * 1.5))
+            if tok_durs[-1] > max(1.5, med_dur * 4.0):
+                line_end_rel = min(float(tok_ends[-1]), float(tok_starts[-1]) + min(1.0, med_dur * 2.0))
+    else:
+        if tok_durs[0] > max(1.0, med_dur * 3.0):
+            line_start_rel = max(float(tok_starts[0]), float(tok_ends[0]) - min(0.8, med_dur * 1.5))
+        if tok_durs[-1] > max(1.5, med_dur * 4.0):
+            line_end_rel = min(float(tok_ends[-1]), float(tok_starts[-1]) + min(1.0, med_dur * 2.0))
+
+    if line_end_rel < line_start_rel:
+        line_end_rel = line_start_rel
+
+    active_span = float(line_end_rel - line_start_rel)
+    nonzero_ratio = sum(1 for dur in tok_durs if dur >= 0.03) / max(1, tok_count)
+    char_count = len(re.sub(r"\s+", "", str(line_text or "")))
+    min_plausible_span = max(0.45, min(1.8, char_count * 0.045))
+    mean_prob = float(np.mean(tok_probs)) if tok_probs else 0.0
+    is_valid = (
+        active_span >= min_plausible_span
+        and nonzero_ratio >= 0.35
+        and (mean_prob >= 0.14 or (mean_prob >= 0.09 and active_span >= min_plausible_span * 1.4))
+    )
+
+    return {
+        "start_rel": line_start_rel,
+        "end_rel": line_end_rel,
+        "prob": mean_prob,
+        "active_span": active_span,
+        "is_valid": is_valid,
+    }
+
+
+def align_token_batch(
+    whisper_model,
+    tokenizer,
+    features,
+    seek_sec,
+    content_frames,
+    line_token_lists,
+    line_texts,
+    max_batch_tokens=120,
+):
+    """Encode a 30s window at seek_sec and DTW-align up to max_batch_tokens of upcoming lines."""
+    from faster_whisper.audio import pad_or_trim
+
+    frames_per_second = float(whisper_model.frames_per_second)
+    time_per_frame = float(whisper_model.feature_extractor.time_per_frame)
+    nb_max_frames = int(whisper_model.feature_extractor.nb_max_frames)
+    tokens_per_second = float(whisper_model.tokens_per_second)
+
+    seek_frame = max(0, min(content_frames - 1, int(round(seek_sec * frames_per_second))))
+    segment_size = min(nb_max_frames, content_frames - seek_frame)
+    chunk_dur = float(segment_size * time_per_frame)
+
+    mel_slice = features[:, seek_frame : seek_frame + segment_size]
+    mel_padded = pad_or_trim(mel_slice)
+    encoder_output = whisper_model.encode(mel_padded)
+
+    batch_tokens = []
+    spans = []
+    for toks, text in zip(line_token_lists, line_texts):
+        if not toks:
+            toks = tokenizer.encode(" ") or [tokenizer.eot - 1]
+        if batch_tokens and len(batch_tokens) + len(toks) > max_batch_tokens:
+            break
+        start_idx = len(batch_tokens)
+        batch_tokens.extend(toks)
+        spans.append((start_idx, len(batch_tokens), text))
+
+    results = whisper_model.model.align(
+        encoder_output,
+        tokenizer.sot_sequence,
+        [batch_tokens],
+        segment_size,
+        median_filter_width=7,
+    )
+    result = results[0]
+    alignments = result.alignments
+    text_token_probs = result.text_token_probs
+
+    if not alignments:
+        return chunk_dur, [
+            {"start_rel": 0.0, "end_rel": 0.0, "prob": 0.0, "active_span": 0.0, "is_valid": False}
+            for _ in spans
+        ]
+
+    text_indices = np.array([pair[0] for pair in alignments], dtype=np.int64)
+    time_indices = np.array([pair[1] for pair in alignments], dtype=np.float64)
+    jumps = np.pad(np.diff(text_indices), (1, 0), constant_values=1).astype(bool)
+    jump_times = time_indices[jumps] / tokens_per_second
+
+    aligned_lines = []
+    for tok_s, tok_e, line_text in spans:
+        tok_starts = []
+        tok_ends = []
+        tok_probs = []
+        for idx in range(tok_s, tok_e):
+            t_s = float(jump_times[idx]) if idx < len(jump_times) else float(jump_times[-1])
+            t_e = float(jump_times[idx + 1]) if (idx + 1) < len(jump_times) else float(min(chunk_dur, t_s + 0.22))
+            if t_e < t_s:
+                t_e = t_s
+            p = float(text_token_probs[idx]) if idx < len(text_token_probs) else 0.0
+            tok_starts.append(t_s)
+            tok_ends.append(t_e)
+            tok_probs.append(p)
+
+        aligned_lines.append(extract_dense_line_bounds(tok_starts, tok_ends, tok_probs, line_text))
+
+    return chunk_dur, aligned_lines
+
+
+def refine_long_interlude_boundaries(
+    whisper_model,
+    tokenizer,
+    features,
+    content_frames,
+    duration,
+    all_line_tokens,
+    clean_lines,
+    results,
+    gap_threshold=10.0,
+    low_conf_threshold=0.45,
+):
+    """Re-probe weak lines stranded before long instrumental gaps from the end of the gap backwards."""
+    for i in range(len(results) - 2, -1, -1):
+        curr = results[i]
+        nxt = results[i + 1]
+        if curr is None or nxt is None:
+            continue
+        if (nxt["start"] - curr["end"]) < gap_threshold:
+            continue
+        if curr["confidence"] >= low_conf_threshold:
+            continue
+
+        prev_end = results[i - 1]["end"] if (i > 0 and results[i - 1] is not None) else 0.0
+        probe_seek = max(prev_end, nxt["start"] - 12.0)
+        if probe_seek >= nxt["start"] - 1.5 or probe_seek >= duration - 2.0:
+            continue
+
+        _, probe_batch = align_token_batch(
+            whisper_model,
+            tokenizer,
+            features,
+            probe_seek,
+            content_frames,
+            all_line_tokens[i : i + 3],
+            clean_lines[i : i + 3],
+        )
+        if not probe_batch:
+            continue
+
+        p0 = probe_batch[0]
+        cand_start = probe_seek + p0["start_rel"]
+        cand_end = probe_seek + max(p0["end_rel"], p0["start_rel"] + 0.4)
+        if (
+            p0["is_valid"]
+            and p0["prob"] > curr["confidence"] + 0.12
+            and cand_start >= prev_end - 0.3
+            and cand_start < nxt["start"] - 0.3
+            and (nxt["start"] - cand_end) < 6.0
+        ):
+            curr["start"] = round(max(prev_end, cand_start), 3)
+            curr["end"] = round(min(nxt["start"], max(cand_end, curr["start"] + 0.4)), 3)
+            curr["confidence"] = round(p0["prob"], 3)
+
+
+def forced_align_lyrics(
+    whisper_model,
+    audio_input,
+    official_lines,
+    language=None,
+    progress_start=0.1,
+    progress_end=0.98,
+    device_label=None,
+    emit_fn=None,
+):
+    """Run sliding-window DTW Forced Alignment over official_lines on 16kHz audio or audio file path."""
+    from faster_whisper.audio import decode_audio
+    from faster_whisper.tokenizer import Tokenizer
+
+    clean_lines = [str(line or "").strip() for line in (official_lines or []) if str(line or "").strip()]
+    resolved_language = language or detect_language_from_lyrics(clean_lines)
+    if not clean_lines:
+        return [], resolved_language
+
+    if isinstance(audio_input, np.ndarray):
+        audio_16k = audio_input.astype(np.float32, copy=False)
+    else:
+        audio_16k = decode_audio(str(audio_input), sampling_rate=16000).astype(np.float32, copy=False)
+
+    duration = float(len(audio_16k) / 16000.0)
+    if duration <= 0.0:
+        return [], resolved_language
+
+    features = whisper_model.feature_extractor(audio_16k)
+    content_frames = int(features.shape[-1] - 1)
+    if content_frames <= 1:
+        return [], resolved_language
+
+    tokenizer = Tokenizer(
+        whisper_model.hf_tokenizer,
+        whisper_model.model.is_multilingual,
+        task="transcribe",
+        language=resolved_language,
+    )
+
+    all_line_tokens = [tokenizer.encode(" " + line) for line in clean_lines]
+    total_lines = len(clean_lines)
+    results = [None] * total_lines
+    line_cursor = 0
+    seek_sec = 0.0
+    recentered_cursor = -1
+    probed_cursor = -1
+    last_emitted_pct = progress_start
+    max_iters = max(80, total_lines * 8)
+
+    for _ in range(max_iters):
+        if line_cursor >= total_lines or seek_sec >= duration - 0.5:
+            break
+
+        upcoming_tokens = all_line_tokens[line_cursor:]
+        upcoming_texts = clean_lines[line_cursor:]
+        chunk_dur, aligned_batch = align_token_batch(
+            whisper_model, tokenizer, features, seek_sec, content_frames, upcoming_tokens, upcoming_texts
+        )
+        if not aligned_batch or chunk_dur <= 0.5:
+            break
+
+        s0_rel = aligned_batch[0]["start_rel"]
+        near_audio_end = (seek_sec + chunk_dur) >= (duration - 0.8)
+
+        # 1. Skip collapsed/silent instrumental chunks without consuming lines
+        if (not aligned_batch[0]["is_valid"]) or s0_rel >= chunk_dur - 1.5:
+            if seek_sec + 8.0 < duration - 1.0:
+                step = (
+                    max(6.0, s0_rel - 2.0)
+                    if (aligned_batch[0]["prob"] >= 0.14 and s0_rel >= chunk_dur - 2.0)
+                    else 8.0
+                )
+                seek_sec = min(duration - 1.5, seek_sec + step)
+                continue
+            break
+
+        # 2. Giant-gap re-center verification probe (prevents intro/interlude line-0 drag-back)
+        if (
+            len(aligned_batch) >= 2
+            and aligned_batch[0]["is_valid"]
+            and aligned_batch[1]["is_valid"]
+            and (aligned_batch[1]["start_rel"] - aligned_batch[0]["end_rel"]) >= 5.0
+            and probed_cursor != line_cursor
+        ):
+            probed_cursor = line_cursor
+            probe_seek = max(seek_sec + 2.0, seek_sec + aligned_batch[1]["start_rel"] - 8.5)
+            if probe_seek < duration - 4.0:
+                _probe_dur, probe_batch = align_token_batch(
+                    whisper_model, tokenizer, features, probe_seek, content_frames, upcoming_tokens, upcoming_texts
+                )
+                if (
+                    probe_batch
+                    and probe_batch[0]["is_valid"]
+                    and (len(probe_batch) < 2 or (probe_batch[1]["start_rel"] - probe_batch[0]["end_rel"]) < 4.5)
+                    and probe_batch[0]["prob"] >= max(0.16, aligned_batch[0]["prob"] * 0.65)
+                ):
+                    seek_sec = probe_seek
+                    recentered_cursor = line_cursor
+                    continue
+
+        # 3. Re-center verse cleanly inside the 30s window
+        if s0_rel > 10.0 and recentered_cursor != line_cursor and (seek_sec + s0_rel - 2.0) < (duration - 4.0):
+            recentered_cursor = line_cursor
+            seek_sec = max(0.0, seek_sec + s0_rel - 2.0)
+            continue
+
+        # 4. Accept consecutive valid lines ending cleanly within this chunk
+        accepted = []
+        for m, item in enumerate(aligned_batch):
+            if not item["is_valid"]:
+                break
+            global_idx = line_cursor + m
+            is_final_song_line = (global_idx == total_lines - 1)
+            finishes_cleanly = (item["end_rel"] < chunk_dur - 1.5) or is_final_song_line or near_audio_end
+            if not finishes_cleanly:
+                break
+            if m > 0:
+                gap_from_prev = item["start_rel"] - accepted[-1]["end_rel"]
+                if gap_from_prev >= 5.0:
+                    break
+            accepted.append(item)
+
+        if not accepted:
+            if recentered_cursor == line_cursor or near_audio_end:
+                if aligned_batch[0]["is_valid"]:
+                    accepted = [aligned_batch[0]]
+                else:
+                    break
+            else:
+                recentered_cursor = line_cursor
+                seek_sec = min(duration - 1.5, seek_sec + max(5.0, min(14.0, chunk_dur * 0.45)))
+                continue
+
+        for m, item in enumerate(accepted):
+            g_idx = line_cursor + m
+            start_abs = seek_sec + item["start_rel"]
+            end_abs = seek_sec + max(item["end_rel"], item["start_rel"] + 0.4)
+            results[g_idx] = {
+                "type": "segment",
+                "id": f"align_{g_idx + 1:03d}",
+                "start": round(max(0.0, min(duration - 0.2, start_abs)), 3),
+                "end": round(max(0.2, min(duration, end_abs)), 3),
+                "text": clean_lines[g_idx],
+                "confidence": round(item["prob"], 3),
+            }
+
+        last_end_abs = results[line_cursor + len(accepted) - 1]["end"]
+        line_cursor += len(accepted)
+        seek_sec = max(seek_sec + 0.5, last_end_abs - 0.5)
+
+        if emit_fn is not None and total_lines > 0:
+            ratio = max(0.0, min(1.0, line_cursor / total_lines))
+            mapped_pct = progress_start + (progress_end - progress_start) * ratio
+            if mapped_pct - last_emitted_pct >= 0.03 or line_cursor >= total_lines:
+                last_emitted_pct = mapped_pct
+                progress_payload = {
+                    "type": "progress",
+                    "stage": "aligning",
+                    "percent": round(mapped_pct, 3),
+                }
+                if device_label:
+                    progress_payload["deviceLabel"] = device_label
+                emit_fn(progress_payload)
+
+    refine_long_interlude_boundaries(
+        whisper_model,
+        tokenizer,
+        features,
+        content_frames,
+        duration,
+        all_line_tokens,
+        clean_lines,
+        results,
+    )
+
+    # Monotonic enforcement & proportional fallback for any unaligned tail
+    prev_end = 0.0
+    i = 0
+    while i < total_lines:
+        if results[i] is not None:
+            s = max(prev_end, results[i]["start"])
+            if s > duration - 0.2:
+                s = max(0.0, duration - 0.4)
+            e = max(s + 0.4, min(duration, results[i]["end"]))
+            results[i]["start"] = round(s, 3)
+            results[i]["end"] = round(e, 3)
+            prev_end = results[i]["end"]
+            i += 1
+        else:
+            start_none = i
+            while i < total_lines and results[i] is None:
+                i += 1
+            count = i - start_none
+            span_end = min(duration, prev_end + count * 3.0)
+            step_dur = max(0.4, (span_end - prev_end) / count)
+            cursor = prev_end
+            for k in range(start_none, i):
+                s = round(min(duration - 0.4, cursor), 3)
+                e = round(min(duration, s + step_dur), 3)
+                results[k] = {
+                    "type": "segment",
+                    "id": f"align_{k + 1:03d}",
+                    "start": s,
+                    "end": max(s + 0.4, e),
+                    "text": clean_lines[k],
+                    "confidence": 0.0,
+                }
+                cursor = results[k]["end"]
+            prev_end = cursor
+
+    return results, resolved_language
