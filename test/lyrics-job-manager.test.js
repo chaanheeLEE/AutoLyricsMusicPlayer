@@ -205,7 +205,7 @@ test("handleAnalyzeClick completes manual transcription, saves cache, and sugges
   assert.equal(h.state.isTranscribing, false);
   assert.equal(h.persisted.length, 1);
   assert.equal(h.persisted[0].metadata.source, "whisper");
-  assert.match(h.elements["#trackStatus"].textContent, /1차 분석 완료 \(1줄\)/);
+  assert.match(h.elements["#trackStatus"].textContent, /AI 전사 완료 \(1줄\)/);
 });
 
 test("auto-analyze chains into AI alignment, sets beamSize 2, and preserves lrclib_cached source", async () => {
@@ -233,7 +233,7 @@ test("auto-analyze chains into AI alignment, sets beamSize 2, and preserves lrcl
   assert.equal(h.state.plainLyricsSource, "lrclib_cached");
   assert.equal(h.persisted.length, 2);
   assert.equal(h.persisted[1].plainLyricsSource, "lrclib_cached");
-  assert.match(h.elements["#trackStatus"].textContent, /웹 공식 가사 기준/);
+  assert.match(h.elements["#trackStatus"].textContent, /온라인 공식 가사 기준/);
 });
 
 test("alignment fallback preserves whisper lyrics, suggests retry, and caches newly scraped plain lyrics", async () => {
@@ -282,7 +282,7 @@ test("switching track mid-job saves stale result safely to original track withou
 
   // Stale progress/error for jobIdA is ignored
   h.emitProgress({ type: "error", jobId: jobIdA, message: "stale A error" });
-  assert.equal(h.elements["#trackStatus"].textContent, "Analyzing…");
+  assert.equal(h.elements["#trackStatus"].textContent, "공식 가사 확인 및 싱크 생성 중…");
 
   // Stale completion for Track A saves to Track A cache, does NOT overwrite active Track B UI/job
   deferredA.resolve({
@@ -331,7 +331,7 @@ test("handleAnalyzeClick uses forced alignment when plain lyrics exist and skips
   assert.equal(h.state.alignSuggestedTrackKey, null);
   assert.equal(h.persisted.length, 1);
   assert.equal(h.persisted[0].metadata.source, "forced_align");
-  assert.match(h.elements["#trackStatus"].textContent, /로컬 정밀 강제 정렬 완료 \(2줄 · 내장 가사 기준\)/);
+  assert.match(h.elements["#trackStatus"].textContent, /가사 싱크 완료 \(2줄 · 내장 가사 기준\)/);
 });
 
 test("forced alignment background completion after track switch saves forced_align cache without overwriting active UI", async () => {
@@ -417,7 +417,7 @@ test("LRCLIB pre-lookup forced_align hit caches lrclib_cached plain lyrics, warn
   assert.equal(h.state.plainLyricsSource, "lrclib_cached");
   assert.deepEqual(h.state.embeddedLyricsLines, ["Line 1", "Line 2", "Line 3", "Line 4"]);
   assert.equal(h.state.lastAlignmentQuality.isLowConfidence, true);
-  assert.match(h.elements["#trackStatus"].textContent, /신뢰도 낮음/);
+  assert.match(h.elements["#trackStatus"].textContent, /정확도 확인 필요/);
   assert.equal(h.persisted[0].plainLyricsSource, "lrclib_cached");
 });
 
@@ -452,5 +452,5 @@ test("skipForcedAlign bypasses saved plain lyrics for normal Whisper STT, and lr
   assert.equal(h.alignCalls.length, 0);
   assert.equal(h.state.lyricsSource, "whisper");
   assert.equal(h.state.lrclibMissedTrackKey, null);
-  assert.match(h.elements["#trackStatus"].textContent, /일반 AI 전사 완료/);
+  assert.match(h.elements["#trackStatus"].textContent, /AI 전사 완료/);
 });

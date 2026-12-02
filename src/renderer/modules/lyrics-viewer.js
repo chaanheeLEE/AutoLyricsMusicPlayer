@@ -108,18 +108,18 @@ class LyricsViewer {
       if (this.state.embeddedLyricsLines && this.state.embeddedLyricsLines.length > 0) {
         const plainOriginLabel = window.lyricsCore?.resolvePlainLyricsSourceLabel
           ? window.lyricsCore.resolvePlainLyricsSourceLabel(this.state.plainLyricsSource)
-          : "평문 가사";
+          : "가사 텍스트";
         this.lyricsList.innerHTML = `
           <div class="empty-state">
             <h3>${window.lyricsCore.escapeHtml(plainOriginLabel)} 감지됨 (${this.state.embeddedLyricsLines.length}줄)</h3>
-            <p>'가사 정밀 정렬' 버튼을 누르면 이 가사에 맞춰<br>로컬에서 바로 정밀 싱크를 생성합니다.</p>
+            <p>'가사 싱크 맞추기' 버튼을 누르면 이 가사에 맞춰<br>바로 싱크를 생성합니다.</p>
           </div>
         `;
       } else {
         this.lyricsList.innerHTML = `
           <div class="empty-state">
             <h3>아직 가사가 없습니다</h3>
-            <p>곡을 열고 'AI 가사 분석'을 누르거나<br>'평문 가사 입력 / 수정'으로 가사를 붙여넣어 싱크를 생성하세요.</p>
+            <p>곡을 열고 '가사 자동 생성'을 누르거나<br>'가사 입력'으로 텍스트를 붙여넣어 싱크를 생성하세요.</p>
           </div>
         `;
       }
@@ -389,7 +389,7 @@ class LyricsViewer {
     if (this.state.lyrics.length === 0) {
       this.editLyricsList.innerHTML = `
         <div class="empty-state" style="padding: 40px 20px; text-align: center; color: var(--muted);">
-          <p>등록된 가사가 없습니다.<br>우측 AI 가사 분석 도구를 실행하거나 평문 가사를 입력해 가사를 생성하세요.</p>
+          <p>등록된 가사가 없습니다.<br>우측 가사 생성 도구를 실행하거나 가사 텍스트를 입력해 가사를 생성하세요.</p>
         </div>
       `;
       this.clearSelectedLineUI();

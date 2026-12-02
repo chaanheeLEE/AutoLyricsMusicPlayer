@@ -291,15 +291,15 @@
       return "로컬 텍스트(.txt) 가사";
     }
     if (source === LYRICS_SOURCE.USER_PLAIN) {
-      return "직접 입력 가사";
+      return "직접 입력한 가사";
     }
     if (source === LYRICS_SOURCE.LRCLIB || source === LYRICS_SOURCE.LRCLIB_CACHED) {
-      return "웹 공식 가사";
+      return "온라인 공식 가사";
     }
     if (source === LYRICS_SOURCE.EMBEDDED_PLAIN || source === "embedded") {
       return "내장 가사";
     }
-    return "보존된 평문 가사";
+    return "저장된 가사 텍스트";
   }
 
   function normalizePlainLyricsLines(rawOrLines) {
@@ -414,22 +414,19 @@
       return { text: "파일 유실됨", variant: "error" };
     }
     if (isTranscribing) {
-      return { text: "AI 분석 중…", variant: "analyzing" };
+      return { text: "가사 처리 중…", variant: "analyzing" };
     }
     if (lyricsCount > 0) {
       if (lyricsSource === LYRICS_SOURCE.FORCED_ALIGN) {
         return isLowConfidence
-          ? { text: `정밀 정렬 · 신뢰도 주의 (${lyricsCount}줄)`, variant: "warning" }
-          : { text: `로컬 정밀 정렬 (${lyricsCount}줄)`, variant: "ready" };
+          ? { text: `싱크 확인 필요 (${lyricsCount}줄)`, variant: "warning" }
+          : { text: `싱크 완료 (${lyricsCount}줄)`, variant: "ready" };
       }
       if (lyricsSource === LYRICS_SOURCE.GEMINI_ALIGN) {
-        return { text: `Gemini 정합 (${lyricsCount}줄)`, variant: "ready" };
+        return { text: `AI 보정 완료 (${lyricsCount}줄)`, variant: "ready" };
       }
-      if (lyricsSource === LYRICS_SOURCE.WHISPER) {
-        return { text: `Whisper 전사 (${lyricsCount}줄)`, variant: "ready" };
-      }
-      if (lyricsSource === LYRICS_SOURCE.GEMINI) {
-        return { text: `Gemini 전사 (${lyricsCount}줄)`, variant: "ready" };
+      if (lyricsSource === LYRICS_SOURCE.WHISPER || lyricsSource === LYRICS_SOURCE.GEMINI) {
+        return { text: `AI 전사 (${lyricsCount}줄)`, variant: "ready" };
       }
       if (lyricsSource === LYRICS_SOURCE.EMBEDDED_LRC) {
         return { text: `내장 싱크 가사 (${lyricsCount}줄)`, variant: "ready" };
@@ -437,13 +434,13 @@
       if (lyricsSource === LYRICS_SOURCE.LRC || lyricsSource === LYRICS_SOURCE.EXTERNAL_LRC) {
         return { text: `외부 LRC 가사 (${lyricsCount}줄)`, variant: "ready" };
       }
-      return { text: `가사 동기화됨 (${lyricsCount}줄)`, variant: "ready" };
+      return { text: `싱크 완료 (${lyricsCount}줄)`, variant: "ready" };
     }
     if (plainLyricsCount > 0) {
       const originLabel = resolvePlainLyricsSourceLabel(plainLyricsSource);
       return { text: `${originLabel} (${plainLyricsCount}줄)`, variant: "" };
     }
-    return { text: "가사 미생성", variant: "" };
+    return { text: "가사 없음", variant: "" };
   }
 
   function describeAnalysisButtonsState({
@@ -463,17 +460,17 @@
 
     const analyze = isLocal && hasPlainLyrics
       ? {
-          label: isAiAnalyzed ? "가사 재정렬" : "가사 정밀 정렬",
+          label: isAiAnalyzed ? "싱크 다시 맞추기" : "가사 싱크 맞추기",
           title: isAiAnalyzed
-            ? "보유 중인 평문 가사로 로컬 정밀 정렬을 다시 실행합니다"
-            : "보유 중인 평문 가사에 맞춰 로컬에서 정밀 싱크를 생성합니다",
+            ? "확보된 가사 텍스트로 로컬에서 싱크를 다시 맞춥니다"
+            : "확보된 가사 텍스트에 맞춰 로컬에서 싱크를 생성합니다",
           reanalyze: isAiAnalyzed
         }
       : {
-          label: isAiAnalyzed ? "AI 재분석" : "AI 가사 분석",
+          label: isAiAnalyzed ? "가사 다시 생성" : "가사 자동 생성",
           title: isAiAnalyzed
-            ? "현재 곡의 가사를 다시 AI로 분석합니다"
-            : "공식 가사 확인 후 로컬 정밀 정렬 또는 AI 음성 인식을 실행합니다",
+            ? "현재 곡의 가사를 다시 생성합니다"
+            : "공식 가사 확인 후 싱크 맞추기 또는 AI 전사를 실행합니다",
           reanalyze: isAiAnalyzed
         };
 
@@ -492,19 +489,19 @@
 
     let alignTitle;
     if (!hasGeminiKey) {
-      alignTitle = "보조 기능: Gemini API Key가 필요합니다. 설정에서 입력해주세요.";
+      alignTitle = "보조 기능: 설정에서 클라우드 AI API 키를 입력해주세요.";
     } else if (!hasLyrics) {
-      alignTitle = "정합할 가사가 없습니다. 먼저 가사 분석을 실행해주세요.";
+      alignTitle = "보정할 가사가 없습니다. 먼저 가사를 생성해주세요.";
     } else if (isGeminiAligned) {
-      alignTitle = "Gemini AI로 공식 가사와 타임스탬프를 다시 정합합니다";
+      alignTitle = "공식 가사와 타임스탬프를 AI로 다시 보정합니다";
     } else {
-      alignTitle = "보조 기능: Gemini AI로 공식 가사와 타임스탬프를 정밀 정합합니다";
+      alignTitle = "보조 기능: 공식 가사와 타임스탬프를 AI로 보정합니다";
     }
 
     return {
       analyze,
       align: {
-        label: isGeminiAligned ? "AI 재정합" : "AI 정합",
+        label: isGeminiAligned ? "AI 가사 다시 보정" : "AI 가사 보정",
         title: alignTitle,
         disabled,
         realign: isGeminiAligned,
@@ -525,11 +522,12 @@
   } = {}) {
     if (!hasTrack) {
       return {
-        action: "analyze",
-        label: "가사 자동 생성",
-        title: "곡을 선택하면 가사를 생성할 수 있습니다",
+        action: "none",
+        label: "",
+        title: "",
         tone: "ghost",
         disabled: true,
+        showPrimaryBtn: false,
         showInlinePlainBtn: false,
         showMoreBtn: false,
         quietMoreBtn: true
@@ -539,10 +537,11 @@
     if (isTranscribing) {
       return {
         action: "cancel",
-        label: "분석 취소",
-        title: "진행 중인 AI 분석을 취소합니다",
+        label: "작업 취소",
+        title: "진행 중인 가사 생성 작업을 취소합니다",
         tone: "danger",
         disabled: false,
+        showPrimaryBtn: true,
         showInlinePlainBtn: false,
         showMoreBtn: false,
         quietMoreBtn: false
@@ -556,6 +555,7 @@
         title: "이동되거나 이름이 변경된 원본 음원 파일을 다시 연결합니다",
         tone: "danger",
         disabled: false,
+        showPrimaryBtn: true,
         showInlinePlainBtn: false,
         showMoreBtn: true,
         quietMoreBtn: false
@@ -566,10 +566,11 @@
       if (sttEngine !== "gemini") {
         return {
           action: "analyze",
-          label: "가사 정밀 정렬",
-          title: "보유 중인 평문 가사에 맞춰 로컬에서 정밀 싱크를 생성합니다",
+          label: "가사 싱크 맞추기",
+          title: "확보된 가사 텍스트에 맞춰 로컬에서 싱크를 생성합니다",
           tone: "primary",
           disabled: false,
+          showPrimaryBtn: true,
           showInlinePlainBtn: false,
           showMoreBtn: true,
           quietMoreBtn: false
@@ -577,10 +578,11 @@
       }
       return {
         action: "analyze",
-        label: "AI 가사 분석",
-        title: "Gemini AI로 가사를 분석합니다",
+        label: "AI 전사",
+        title: "클라우드 AI로 노래를 전사해 가사를 생성합니다",
         tone: "primary",
         disabled: false,
+        showPrimaryBtn: true,
         showInlinePlainBtn: false,
         showMoreBtn: true,
         quietMoreBtn: false
@@ -591,9 +593,10 @@
       return {
         action: "analyze",
         label: "가사 자동 생성",
-        title: "공식 가사 확인 후 로컬 정밀 정렬 또는 AI 음성 인식을 실행합니다",
+        title: "공식 가사를 찾아 싱크를 맞추거나 AI 전사로 가사를 생성합니다",
         tone: "primary",
         disabled: false,
+        showPrimaryBtn: true,
         showInlinePlainBtn: true,
         showMoreBtn: true,
         quietMoreBtn: false
@@ -603,10 +606,11 @@
     if (lyricsCount > 0 && lyricsSource === LYRICS_SOURCE.FORCED_ALIGN && isLowConfidence) {
       return {
         action: "plain_modal",
-        label: "평문 가사 수정",
-        title: "정렬 신뢰도가 낮습니다. 평문 가사를 확인·수정하고 다시 정렬합니다",
+        label: "가사 텍스트 수정",
+        title: "싱크 정확도가 낮습니다. 가사 텍스트를 확인·수정하고 다시 맞춥니다",
         tone: "warning",
         disabled: false,
+        showPrimaryBtn: true,
         showInlinePlainBtn: false,
         showMoreBtn: true,
         quietMoreBtn: false
@@ -616,10 +620,11 @@
     if (lyricsCount > 0 && lyricsSource === LYRICS_SOURCE.WHISPER && plainLyricsCount === 0) {
       return {
         action: "plain_modal",
-        label: "평문 가사로 정밀 정렬",
-        title: "평문 가사를 입력해 로컬 정밀 정렬로 싱크 정확도를 높입니다",
+        label: "가사 입력해 싱크 맞추기",
+        title: "가사 텍스트를 입력해 싱크 정확도를 높입니다",
         tone: "subtle",
         disabled: false,
+        showPrimaryBtn: true,
         showInlinePlainBtn: false,
         showMoreBtn: true,
         quietMoreBtn: false
@@ -627,11 +632,12 @@
     }
 
     return {
-      action: "edit",
-      label: "가사 편집",
-      title: "가사 편집 화면으로 이동합니다",
+      action: "none",
+      label: "",
+      title: "",
       tone: "ghost",
       disabled: false,
+      showPrimaryBtn: false,
       showInlinePlainBtn: false,
       showMoreBtn: true,
       quietMoreBtn: true

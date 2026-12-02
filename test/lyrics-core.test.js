@@ -140,12 +140,12 @@ test("lyricsSource helpers classify embedded, plain-only, and AI-analyzed source
   assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.GEMINI_ALIGN, true), true);
 
   assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.TXT_PLAIN), "로컬 텍스트(.txt) 가사");
-  assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.USER_PLAIN), "직접 입력 가사");
-  assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.LRCLIB_CACHED), "웹 공식 가사");
-  assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.LRCLIB), "웹 공식 가사");
+  assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.USER_PLAIN), "직접 입력한 가사");
+  assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.LRCLIB_CACHED), "온라인 공식 가사");
+  assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.LRCLIB), "온라인 공식 가사");
   assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.EMBEDDED_PLAIN), "내장 가사");
   assert.equal(resolvePlainLyricsSourceLabel("embedded"), "내장 가사");
-  assert.equal(resolvePlainLyricsSourceLabel(null), "보존된 평문 가사");
+  assert.equal(resolvePlainLyricsSourceLabel(null), "저장된 가사 텍스트");
 });
 
 test("normalizePlainLyricsLines and buildPlainLyricsPlaceholderLines clean blank lines cleanly", () => {
@@ -227,26 +227,26 @@ test("describeLyricsBadgeState distinguishes sync sources, low confidence warnin
     describeLyricsBadgeState({ hasTrack: true, isFileMissing: true, lyricsCount: 5 }),
     { text: "파일 유실됨", variant: "error" }
   );
-  assert.deepEqual(describeLyricsBadgeState({ hasTrack: true, isTranscribing: true }), { text: "AI 분석 중…", variant: "analyzing" });
+  assert.deepEqual(describeLyricsBadgeState({ hasTrack: true, isTranscribing: true }), { text: "가사 처리 중…", variant: "analyzing" });
   assert.deepEqual(
     describeLyricsBadgeState({ hasTrack: true, lyricsCount: 12, lyricsSource: LYRICS_SOURCE.FORCED_ALIGN, isLowConfidence: false }),
-    { text: "로컬 정밀 정렬 (12줄)", variant: "ready" }
+    { text: "싱크 완료 (12줄)", variant: "ready" }
   );
   assert.deepEqual(
     describeLyricsBadgeState({ hasTrack: true, lyricsCount: 12, lyricsSource: LYRICS_SOURCE.FORCED_ALIGN, isLowConfidence: true }),
-    { text: "정밀 정렬 · 신뢰도 주의 (12줄)", variant: "warning" }
+    { text: "싱크 확인 필요 (12줄)", variant: "warning" }
   );
   assert.deepEqual(
     describeLyricsBadgeState({ hasTrack: true, lyricsCount: 10, lyricsSource: LYRICS_SOURCE.GEMINI_ALIGN }),
-    { text: "Gemini 정합 (10줄)", variant: "ready" }
+    { text: "AI 보정 완료 (10줄)", variant: "ready" }
   );
   assert.deepEqual(
     describeLyricsBadgeState({ hasTrack: true, lyricsCount: 10, lyricsSource: LYRICS_SOURCE.WHISPER }),
-    { text: "Whisper 전사 (10줄)", variant: "ready" }
+    { text: "AI 전사 (10줄)", variant: "ready" }
   );
   assert.deepEqual(
     describeLyricsBadgeState({ hasTrack: true, lyricsCount: 10, lyricsSource: LYRICS_SOURCE.GEMINI }),
-    { text: "Gemini 전사 (10줄)", variant: "ready" }
+    { text: "AI 전사 (10줄)", variant: "ready" }
   );
   assert.deepEqual(
     describeLyricsBadgeState({ hasTrack: true, lyricsCount: 10, lyricsSource: LYRICS_SOURCE.EMBEDDED_LRC }),
@@ -258,12 +258,12 @@ test("describeLyricsBadgeState distinguishes sync sources, low confidence warnin
   );
   assert.deepEqual(
     describeLyricsBadgeState({ hasTrack: true, plainLyricsCount: 8, plainLyricsSource: LYRICS_SOURCE.USER_PLAIN }),
-    { text: "직접 입력 가사 (8줄)", variant: "" }
+    { text: "직접 입력한 가사 (8줄)", variant: "" }
   );
-  assert.deepEqual(describeLyricsBadgeState({ hasTrack: true }), { text: "가사 미생성", variant: "" });
+  assert.deepEqual(describeLyricsBadgeState({ hasTrack: true }), { text: "가사 없음", variant: "" });
 });
 
-test("describeAnalysisButtonsState labels forced align clearly and fixes align_ prefix bug on Gemini Align button", () => {
+test("describeAnalysisButtonsState labels sync and align actions clearly", () => {
   const plainLocal = describeAnalysisButtonsState({
     hasTrack: true,
     sttEngine: "whisper",
@@ -271,11 +271,11 @@ test("describeAnalysisButtonsState labels forced align clearly and fixes align_ 
     lyricsCount: 0,
     plainLyricsCount: 10
   });
-  assert.equal(plainLocal.analyze.label, "가사 정밀 정렬");
+  assert.equal(plainLocal.analyze.label, "가사 싱크 맞추기");
   assert.equal(plainLocal.analyze.reanalyze, false);
   assert.equal(plainLocal.align.disabled, true);
 
-  // Forced-align output uses id "align_001", which previously tricked the old prefix check into showing "AI 재정합".
+  // Forced-align output uses id "align_001", which previously tricked the old prefix check into showing "AI 가사 다시 보정".
   const forcedAligned = describeAnalysisButtonsState({
     hasTrack: true,
     sttEngine: "whisper",
@@ -285,9 +285,9 @@ test("describeAnalysisButtonsState labels forced align clearly and fixes align_ 
     plainLyricsCount: 10,
     alignSuggested: true
   });
-  assert.equal(forcedAligned.analyze.label, "가사 재정렬");
+  assert.equal(forcedAligned.analyze.label, "싱크 다시 맞추기");
   assert.equal(forcedAligned.analyze.reanalyze, true);
-  assert.equal(forcedAligned.align.label, "AI 정합");
+  assert.equal(forcedAligned.align.label, "AI 가사 보정");
   assert.equal(forcedAligned.align.realign, false);
   assert.equal(forcedAligned.align.suggested, false);
 
@@ -298,7 +298,7 @@ test("describeAnalysisButtonsState labels forced align clearly and fixes align_ 
     lyricsCount: 10,
     lyricsSource: LYRICS_SOURCE.GEMINI_ALIGN
   });
-  assert.equal(geminiAligned.align.label, "AI 재정합");
+  assert.equal(geminiAligned.align.label, "AI 가사 다시 보정");
   assert.equal(geminiAligned.align.realign, true);
 
   const whisperSuggested = describeAnalysisButtonsState({
@@ -315,31 +315,42 @@ test("describeAnalysisButtonsState labels forced align clearly and fixes align_ 
 
 test("describeMainCtaState selects the highest-leverage next action per track state", () => {
   assert.deepEqual(describeMainCtaState({ hasTrack: false }), {
-    action: "analyze",
-    label: "가사 자동 생성",
-    title: "곡을 선택하면 가사를 생성할 수 있습니다",
+    action: "none",
+    label: "",
+    title: "",
     tone: "ghost",
     disabled: true,
+    showPrimaryBtn: false,
     showInlinePlainBtn: false,
     showMoreBtn: false,
     quietMoreBtn: true
   });
 
-  assert.equal(describeMainCtaState({ hasTrack: true, isTranscribing: true }).action, "cancel");
-  assert.equal(describeMainCtaState({ hasTrack: true, isFileMissing: true }).tone, "danger");
+  const transcribing = describeMainCtaState({ hasTrack: true, isTranscribing: true });
+  assert.equal(transcribing.action, "cancel");
+  assert.equal(transcribing.label, "작업 취소");
+  assert.equal(transcribing.showPrimaryBtn, true);
+
+  const missingFile = describeMainCtaState({ hasTrack: true, isFileMissing: true });
+  assert.equal(missingFile.tone, "danger");
+  assert.equal(missingFile.showPrimaryBtn, true);
 
   const emptyTrack = describeMainCtaState({ hasTrack: true, lyricsCount: 0, plainLyricsCount: 0 });
   assert.equal(emptyTrack.action, "analyze");
+  assert.equal(emptyTrack.label, "가사 자동 생성");
   assert.equal(emptyTrack.tone, "primary");
+  assert.equal(emptyTrack.showPrimaryBtn, true);
   assert.equal(emptyTrack.showInlinePlainBtn, true);
 
   const plainReady = describeMainCtaState({ hasTrack: true, lyricsCount: 0, plainLyricsCount: 12 });
-  assert.equal(plainReady.label, "가사 정밀 정렬");
+  assert.equal(plainReady.label, "가사 싱크 맞추기");
   assert.equal(plainReady.tone, "primary");
+  assert.equal(plainReady.showPrimaryBtn, true);
   assert.equal(plainReady.showInlinePlainBtn, false);
 
   const plainGemini = describeMainCtaState({ hasTrack: true, sttEngine: "gemini", lyricsCount: 0, plainLyricsCount: 12 });
-  assert.equal(plainGemini.label, "AI 가사 분석");
+  assert.equal(plainGemini.label, "AI 전사");
+  assert.equal(plainGemini.showPrimaryBtn, true);
 
   const lowConf = describeMainCtaState({
     hasTrack: true,
@@ -348,7 +359,9 @@ test("describeMainCtaState selects the highest-leverage next action per track st
     isLowConfidence: true
   });
   assert.equal(lowConf.action, "plain_modal");
+  assert.equal(lowConf.label, "가사 텍스트 수정");
   assert.equal(lowConf.tone, "warning");
+  assert.equal(lowConf.showPrimaryBtn, true);
 
   const whisperOnly = describeMainCtaState({
     hasTrack: true,
@@ -357,8 +370,9 @@ test("describeMainCtaState selects the highest-leverage next action per track st
     plainLyricsCount: 0
   });
   assert.equal(whisperOnly.action, "plain_modal");
-  assert.equal(whisperOnly.label, "평문 가사로 정밀 정렬");
+  assert.equal(whisperOnly.label, "가사 입력해 싱크 맞추기");
   assert.equal(whisperOnly.tone, "subtle");
+  assert.equal(whisperOnly.showPrimaryBtn, true);
 
   const syncedHealthy = describeMainCtaState({
     hasTrack: true,
@@ -366,7 +380,8 @@ test("describeMainCtaState selects the highest-leverage next action per track st
     lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
     isLowConfidence: false
   });
-  assert.equal(syncedHealthy.action, "edit");
-  assert.equal(syncedHealthy.tone, "ghost");
+  assert.equal(syncedHealthy.action, "none");
+  assert.equal(syncedHealthy.showPrimaryBtn, false);
+  assert.equal(syncedHealthy.showMoreBtn, true);
   assert.equal(syncedHealthy.quietMoreBtn, true);
 });

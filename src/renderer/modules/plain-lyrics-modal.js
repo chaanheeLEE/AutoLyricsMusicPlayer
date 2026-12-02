@@ -97,9 +97,9 @@
       if (this.sourceHint) {
         if (existingLines.length > 0) {
           const sourceLabel = this.lyricsCore.resolvePlainLyricsSourceLabel(this.state.plainLyricsSource);
-          this.sourceHint.textContent = `현재 보존된 가사 출처: ${sourceLabel} (${existingLines.length}줄)`;
+          this.sourceHint.textContent = `현재 저장된 가사 출처: ${sourceLabel} (${existingLines.length}줄)`;
         } else {
-          this.sourceHint.textContent = "아직 저장된 평문 가사가 없습니다. 가사 전문을 붙여넣어 주세요.";
+          this.sourceHint.textContent = "아직 저장된 가사 텍스트가 없습니다. 가사 전문을 붙여넣어 주세요.";
         }
       }
 
@@ -119,7 +119,7 @@
 
       const lines = stripLrcTimestampsToPlainLines(this.textarea?.value || "");
       if (lines.length === 0) {
-        this.alertFn("저장할 평문 가사를 한 줄 이상 입력해 주세요.");
+        this.alertFn("저장할 가사 텍스트를 한 줄 이상 입력해 주세요.");
         this.textarea?.focus?.();
         return false;
       }
@@ -144,10 +144,10 @@
             nextPlainSource = LYRICS_SOURCE.EMBEDDED_PLAIN;
             embedSucceeded = true;
           } else {
-            this.alertFn(`음원 태그 내장 실패 (${embedRes?.error || "알 수 없는 오류"}). 앱 캐시에는 평문 가사를 저장합니다.`);
+            this.alertFn(`음원 태그 내장 실패 (${embedRes?.error || "알 수 없는 오류"}). 앱 캐시에는 가사 텍스트를 저장합니다.`);
           }
         } catch (err) {
-          this.alertFn(`음원 태그 내장 오류 (${err.message}). 앱 캐시에는 평문 가사를 저장합니다.`);
+          this.alertFn(`음원 태그 내장 오류 (${err.message}). 앱 캐시에는 가사 텍스트를 저장합니다.`);
         }
       }
 
@@ -206,7 +206,7 @@
       if (runForcedAlign) {
         await this.callbacks.runForcedAlignment?.(targetTrack.cacheKey);
       } else {
-        this.callbacks.setTrackStatusText?.(`평문 가사 ${lines.length}줄 저장 완료 · '가사 정밀 정렬'을 누르면 바로 싱크를 생성합니다.`);
+        this.callbacks.setTrackStatusText?.(`가사 텍스트 ${lines.length}줄 저장 완료 · '가사 싱크 맞추기'를 누르면 바로 싱크를 생성합니다.`);
       }
       return true;
     }

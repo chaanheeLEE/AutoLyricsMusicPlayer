@@ -262,8 +262,8 @@ class SettingsView {
     const hasApiKey = !!this.settingGeminiKey.value.trim();
     if (this.autoAnalyzeDesc) {
       this.autoAnalyzeDesc.textContent = hasApiKey
-        ? "곡 전환 시 보유·공식 평문 가사로 로컬 정밀 정렬을 우선 실행하고, 무가사 곡은 AI 전사(및 선택 시 Gemini 정합)를 수행합니다."
-        : "곡 전환 시 보유·공식 평문 가사로 로컬 정밀 정렬을 자동 실행합니다(API 키 불필요). 무가사 곡의 보조 Gemini 정합을 쓰려면 아래에 API 키를 입력하세요.";
+        ? "곡 전환 시 보유·공식 가사 텍스트로 로컬 싱크 맞추기를 우선 실행하고, 가사가 없는 곡은 AI 전사(및 선택 시 AI 가사 보정)를 수행합니다."
+        : "곡 전환 시 보유·공식 가사 텍스트로 로컬 싱크 맞추기를 자동 실행합니다(API 키 불필요). 보조 AI 가사 보정을 쓰려면 아래에 API 키를 입력하세요.";
     }
   }
 

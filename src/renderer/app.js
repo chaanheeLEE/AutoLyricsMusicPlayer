@@ -11,6 +11,7 @@ const albumArtPlaceholder = document.querySelector("#albumArtPlaceholder");
 const analyzeButton = document.querySelector("#analyzeButton");
 const cancelButton = document.querySelector("#cancelButton");
 const alignButton = document.querySelector("#alignButton");
+const mainAnalysisActions = document.querySelector("#mainAnalysisActions");
 const mainPrimaryCtaBtn = document.querySelector("#mainPrimaryCtaBtn");
 const mainPlainLyricsButton = document.querySelector("#mainPlainLyricsButton");
 const mainCancelButton = document.querySelector("#mainCancelButton");
@@ -22,7 +23,7 @@ const menuReanalyzeBtn = document.querySelector("#menuReanalyzeBtn");
 const menuFallbackSttBtn = document.querySelector("#menuFallbackSttBtn");
 const mainAlignButton = document.querySelector("#mainAlignButton");
 const menuVocalDivider = document.querySelector("#menuVocalDivider");
-const menuEditLyricsBtn = document.querySelector("#menuEditLyricsBtn");
+const menuCacheDivider = document.querySelector("#menuCacheDivider");
 const menuDeleteCacheBtn = document.querySelector("#menuDeleteCacheBtn");
 const mainVocalIsolationToggle = document.querySelector("#mainVocalIsolationToggle");
 const editVocalIsolationToggle = document.querySelector("#editVocalIsolationToggle");
@@ -241,15 +242,15 @@ function updateAlignmentNotice() {
     }
     if (alignmentNoticeText) {
       alignmentNoticeText.textContent =
-        "강제 정렬 신뢰도가 낮습니다. 음원과 가사 버전이 다르거나 오타·누락이 있을 수 있습니다.";
+        "가사 싱크 정확도가 낮습니다. 음원과 가사 버전이 다르거나 오타·누락이 있을 수 있습니다.";
     }
     if (noticeEditPlainBtn) {
-      noticeEditPlainBtn.textContent = "평문 가사 수정";
+      noticeEditPlainBtn.textContent = "가사 텍스트 수정";
       noticeEditPlainBtn.style.display = "";
       noticeEditPlainBtn.disabled = false;
     }
     if (noticeFallbackSttBtn) {
-      noticeFallbackSttBtn.textContent = "일반 AI 전사로 전환";
+      noticeFallbackSttBtn.textContent = "AI 전사로 전환";
       noticeFallbackSttBtn.style.display = "";
       noticeFallbackSttBtn.disabled = false;
     }
@@ -266,10 +267,10 @@ function updateAlignmentNotice() {
     }
     if (alignmentNoticeText) {
       alignmentNoticeText.textContent =
-        "온라인 공식 가사를 찾지 못해 일반 AI 전사(Whisper)로 가사를 생성했습니다. 가사 전문을 입력하면 더 정밀하게 맞출 수 있습니다.";
+        "온라인 공식 가사를 찾지 못해 AI 전사로 가사를 생성했습니다. 가사 텍스트를 입력하면 싱크를 더 정확하게 맞출 수 있습니다.";
     }
     if (noticeEditPlainBtn) {
-      noticeEditPlainBtn.textContent = "평문 가사 직접 입력";
+      noticeEditPlainBtn.textContent = "가사 텍스트 직접 입력";
       noticeEditPlainBtn.style.display = "";
       noticeEditPlainBtn.disabled = false;
     }
@@ -580,6 +581,9 @@ function updateDeleteCacheButtonState() {
   if (deleteCacheButton) {
     deleteCacheButton.style.display = hasCacheToClear ? "" : "none";
   }
+  if (menuCacheDivider) {
+    menuCacheDivider.style.display = hasCacheToClear ? "" : "none";
+  }
   if (menuDeleteCacheBtn) {
     menuDeleteCacheBtn.style.display = hasCacheToClear ? "" : "none";
   }
@@ -636,12 +640,10 @@ if (mainPrimaryCtaBtn) {
       case "plain_modal":
         plainLyricsModal.open();
         break;
-      case "edit":
-        lyricsViewer.toggleEditMode(true);
-        break;
       case "analyze":
-      default:
         lyricsJobManager.handleAnalyzeClick();
+        break;
+      default:
         break;
     }
   });
@@ -682,9 +684,6 @@ if (menuFallbackSttBtn) {
     lyricsJobManager.handleAnalyzeClick({ isAuto: false, skipForcedAlign: true });
   });
 }
-if (menuEditLyricsBtn) {
-  menuEditLyricsBtn.addEventListener("click", () => lyricsViewer.toggleEditMode(true));
-}
 if (menuDeleteCacheBtn) {
   menuDeleteCacheBtn.addEventListener("click", handleDeleteCurrentTrackCache);
 }
@@ -724,12 +723,17 @@ function updateAnalyzeButtonState() {
 
   if (state.isTranscribing) {
     closeMainAiMoreMenu();
+    if (mainAnalysisActions) mainAnalysisActions.style.display = "";
     if (mainPrimaryCtaBtn) mainPrimaryCtaBtn.style.display = "none";
     if (mainPlainLyricsButton) mainPlainLyricsButton.style.display = "none";
     if (mainAiMoreWrap) mainAiMoreWrap.style.display = "none";
   } else {
+    const showActionsRow = Boolean(cta.showPrimaryBtn || cta.showInlinePlainBtn);
+    if (mainAnalysisActions) {
+      mainAnalysisActions.style.display = showActionsRow ? "" : "none";
+    }
     if (mainPrimaryCtaBtn) {
-      mainPrimaryCtaBtn.style.display = "";
+      mainPrimaryCtaBtn.style.display = cta.showPrimaryBtn ? "" : "none";
       mainPrimaryCtaBtn.className = `edit-btn main-action-btn cta-${cta.tone}`;
       mainPrimaryCtaBtn.textContent = cta.label;
       mainPrimaryCtaBtn.title = cta.title;
@@ -760,9 +764,6 @@ function updateAnalyzeButtonState() {
   if (menuPlainLyricsBtn) {
     menuPlainLyricsBtn.disabled = !state.track || Boolean(state.isTranscribing);
   }
-  if (menuEditLyricsBtn) {
-    menuEditLyricsBtn.disabled = !state.track || Boolean(state.isTranscribing);
-  }
 }
 
 function updateAlignButtonState() {
@@ -777,7 +778,7 @@ function updateAlignButtonState() {
   if (mainAlignButton) {
     mainAlignButton.disabled = align.disabled;
     mainAlignButton.title = align.title;
-    mainAlignButton.textContent = align.realign ? "Gemini AI 재정합" : "Gemini AI 정합";
+    mainAlignButton.textContent = align.label;
   }
 }
 

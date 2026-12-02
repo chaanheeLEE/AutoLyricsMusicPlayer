@@ -91,7 +91,7 @@ class EmbedManager {
 
     if (selectedSource === "current") {
       if (!this.state.lyrics || this.state.lyrics.length === 0) {
-        alert("현재 화면에 분석/생성된 가사가 없습니다. 먼저 'AI 가사 분석'으로 가사를 생성하거나 '외부 가사 직접 입력' 옵션을 선택해 주세요.");
+        alert("현재 화면에 생성된 가사가 없습니다. 먼저 '가사 자동 생성'으로 가사를 생성하거나 '외부 가사 직접 입력' 옵션을 선택해 주세요.");
         return;
       }
       targetLyrics = this.state.lyrics;
@@ -138,7 +138,7 @@ class EmbedManager {
         }
 
         if (this.trackStatus) {
-          this.trackStatus.textContent = "음원 파일에 가사 내장 완료! '가사 정밀 정렬'을 누르면 내장된 가사로 로컬에서 바로 정밀 싱크를 생성합니다.";
+          this.trackStatus.textContent = "음원 파일에 가사 내장 완료! '가사 싱크 맞추기'를 누르면 내장된 가사로 바로 싱크를 생성합니다.";
         }
         alert("음원 파일 메타데이터에 가사가 성공적으로 내장되었습니다.");
       } else {

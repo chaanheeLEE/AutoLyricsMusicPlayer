@@ -136,7 +136,19 @@ input {
   background: rgba(255, 255, 255, 0.06);
 }
 
-.nav-btn.accent-pill,
+.nav-btn.accent-pill {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-hover));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.nav-btn.accent-pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 19%, var(--surface-hover));
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border-subtle));
+  color: var(--accent-hover);
+}
+
 .nav-btn.primary {
   background: var(--accent);
   color: var(--surface-app);
@@ -144,7 +156,6 @@ input {
   font-weight: 700;
 }
 
-.nav-btn.accent-pill:hover:not(:disabled),
 .nav-btn.primary:hover:not(:disabled) {
   background: var(--accent-hover);
   color: var(--surface-app);
@@ -483,6 +494,17 @@ h2 {
   margin-top: 2px;
 }
 
+.track-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  max-width: 240px;
+  margin-top: 6px;
+  min-height: 26px;
+}
+
 .track-status-badge {
   display: inline-flex;
   align-items: center;
@@ -494,7 +516,8 @@ h2 {
   background: transparent;
   border: none;
   color: var(--text-secondary);
-  margin-top: 6px;
+  margin-top: 0;
+  min-width: 0;
 }
 
 .track-status-badge::before {
@@ -785,8 +808,8 @@ h2 {
 }
 
 .ai-more-btn {
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);

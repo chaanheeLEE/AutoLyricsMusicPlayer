@@ -7,26 +7,26 @@
     loading_model: "모델 불러오는 중…",
     converting: "오디오 변환 중…",
     isolating_vocals: "보컬 분리 중…",
-    transcribing: "AI 가사 분석 중…",
-    aligning: "정밀 강제 정렬 중…",
-    gemini_uploading: "Gemini에 음원 업로드 중…",
-    gemini_transcribing: "Gemini 가사 분석 중…",
+    transcribing: "AI 전사 중…",
+    aligning: "가사 싱크 맞추는 중…",
+    gemini_uploading: "클라우드 AI에 음원 업로드 중…",
+    gemini_transcribing: "클라우드 AI 전사 중…",
     align_scraping: "공식 가사 검색 중…",
-    align_gemini: "AI 정밀 가사 정합 중…",
-    align_gemini_fallback: "AI 서버 혼잡 · 예비 모델로 정합 재시도 중…",
+    align_gemini: "AI 가사 보정 중…",
+    align_gemini_fallback: "AI 서버 혼잡 · 예비 모델로 보정 재시도 중…",
     saving: "저장 중…",
     cancelled: "취소됨",
   });
 
   const ALIGN_FALLBACK_MESSAGES = Object.freeze({
-    scrape_timeout: "AI 정합 실패 (공식 가사 검색 시간 초과) · 'AI 정합'으로 다시 시도할 수 있습니다",
-    scrape_not_found: "AI 정합 실패 (일치하는 공식 가사 미발견) · 'AI 정합'으로 다시 시도할 수 있습니다",
-    empty_official_lyrics: "AI 정합 실패 (일치하는 공식 가사 미발견) · 'AI 정합'으로 다시 시도할 수 있습니다",
-    gemini_timeout: "AI 정합 실패 (Gemini 응답 시간 초과) · 'AI 정합'으로 다시 시도할 수 있습니다",
-    gemini_overloaded: "AI 정합 실패 (서버 혼잡 · 503) · 잠시 후 'AI 정합'으로 다시 시도하세요",
-    gemini_rate_limited: "AI 정합 실패 (요청 한도 초과 · 429) · 잠시 후 'AI 정합'으로 다시 시도하세요",
-    gemini_api_error: "AI 정합 실패 (Gemini API 오류) · 'AI 정합'으로 다시 시도할 수 있습니다",
-    no_valid_matches: "AI 정합 실패 (가사 싱크 매칭 불가) · 'AI 정합'으로 다시 시도할 수 있습니다",
+    scrape_timeout: "AI 가사 보정 실패 (공식 가사 검색 시간 초과) · 'AI 가사 보정'으로 다시 시도할 수 있습니다",
+    scrape_not_found: "AI 가사 보정 실패 (일치하는 공식 가사 미발견) · 'AI 가사 보정'으로 다시 시도할 수 있습니다",
+    empty_official_lyrics: "AI 가사 보정 실패 (일치하는 공식 가사 미발견) · 'AI 가사 보정'으로 다시 시도할 수 있습니다",
+    gemini_timeout: "AI 가사 보정 실패 (AI 응답 시간 초과) · 'AI 가사 보정'으로 다시 시도할 수 있습니다",
+    gemini_overloaded: "AI 가사 보정 실패 (서버 혼잡 · 503) · 잠시 후 'AI 가사 보정'으로 다시 시도하세요",
+    gemini_rate_limited: "AI 가사 보정 실패 (요청 한도 초과 · 429) · 잠시 후 'AI 가사 보정'으로 다시 시도하세요",
+    gemini_api_error: "AI 가사 보정 실패 (클라우드 AI API 오류) · 'AI 가사 보정'으로 다시 시도할 수 있습니다",
+    no_valid_matches: "AI 가사 보정 실패 (가사 싱크 매칭 불가) · 'AI 가사 보정'으로 다시 시도할 수 있습니다",
   });
 
   function normalizeDeviceLabel(rawLabel) {
@@ -459,14 +459,14 @@
       };
 
       if (plan.mode === "gemini") {
-        this.showProgress("Gemini에 음원 업로드 중…", 0.1);
-        this._setTrackStatus("Uploading & Analyzing…");
+        this.showProgress("클라우드 AI에 음원 업로드 중…", 0.1);
+        this._setTrackStatus("클라우드 AI 전사 준비 중…");
       } else if (plan.allowLrclibPreLookup) {
         this.showProgress("공식 가사 검색 중…", 0.05);
-        this._setTrackStatus("Analyzing…");
+        this._setTrackStatus("공식 가사 확인 및 싱크 생성 중…");
       } else {
         this.showProgress("오디오 변환 중…", 0);
-        this._setTrackStatus("Analyzing…");
+        this._setTrackStatus("가사 싱크 생성 중…");
       }
 
       const hasExplicitPlainLines = plan.alignLyricsLines.length > 0;
@@ -557,12 +557,12 @@
         if (resolvedSource === "forced_align") {
           this.state.alignSuggestedTrackKey = null;
           if (alignmentQuality?.isLowConfidence) {
-            this._setTrackStatus(`로컬 정밀 강제 정렬 완료 (${result.lyrics.length}줄 · 신뢰도 낮음 — 평문 가사 수정 또는 일반 AI 전사 전환 권장)`);
+            this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · 정확도 확인 필요 — 가사 텍스트 수정 또는 AI 전사 전환 권장)`);
           } else {
             const sourceLabel = this.lyricsCore?.resolvePlainLyricsSourceLabel
               ? this.lyricsCore.resolvePlainLyricsSourceLabel(persistedPlain.source)
-              : "보존된 평문 가사";
-            this._setTrackStatus(`로컬 정밀 강제 정렬 완료 (${result.lyrics.length}줄 · ${sourceLabel} 기준)`);
+              : "저장된 가사 텍스트";
+            this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · ${sourceLabel} 기준)`);
           }
           this._finishJobIfCurrent(jobId);
           return;
@@ -570,7 +570,7 @@
 
         if (skipForcedAlign) {
           this.state.alignSuggestedTrackKey = null;
-          this._setTrackStatus(`일반 AI 전사 완료 (${result.lyrics.length}줄).`);
+          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄).`);
           this._finishJobIfCurrent(jobId);
           return;
         }
@@ -589,17 +589,17 @@
             return;
           }
           this.state.alignSuggestedTrackKey = null;
-          this._setTrackStatus(`1차 분석 완료 (${result.lyrics.length}줄) · Gemini API Key 미설정으로 AI 정합 건너뜀`);
+          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · API 키 미설정으로 AI 가사 보정 건너뜀`);
           this._finishJobIfCurrent(jobId);
           return;
         }
 
         if ((targetSettings.geminiApiKey || "").trim().length > 0) {
           this.state.alignSuggestedTrackKey = originalTrackKey;
-          this._setTrackStatus(`1차 분석 완료 (${result.lyrics.length}줄) · 'AI 정합'으로 공식 가사에 맞출 수 있습니다.`);
+          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · 'AI 가사 보정'으로 공식 가사에 맞출 수 있습니다.`);
         } else {
           this.state.alignSuggestedTrackKey = null;
-          this._setTrackStatus(`1차 분석 완료 (${result.lyrics.length}줄).`);
+          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄).`);
         }
         this._finishJobIfCurrent(jobId);
         return;
@@ -649,7 +649,7 @@
 
       const apiKey = this.state.settings.geminiApiKey || "";
       if (!apiKey.trim()) {
-        this._setTrackStatus("Gemini API Key is required for AI Alignment. Please configure it in settings.");
+        this._setTrackStatus("AI 가사 보정을 사용하려면 설정에서 클라우드 AI API 키를 입력해주세요.");
         this.settingsView?.open?.();
         return;
       }
@@ -690,11 +690,11 @@
       this.state.isTranscribing = true;
       this.state.alignSuggestedTrackKey = null;
       this._setTranscribingUI(true);
-      this.showProgress("AI 정밀 가사 정합 준비 중…", 0.2);
+      this.showProgress("AI 가사 보정 준비 중…", 0.2);
       this._setTrackStatus(
         fromAutoAnalyze
-          ? "1차 분석 완료 · AI 정밀 가사 정합 중…"
-          : "AI 정밀 가사 정합 중…"
+          ? "AI 전사 완료 · AI 가사 보정 중…"
+          : "AI 가사 보정 중…"
       );
 
       try {
@@ -759,7 +759,7 @@
             const sourceLabel = this.lyricsCore?.resolvePlainLyricsSourceLabel
               ? this.lyricsCore.resolvePlainLyricsSourceLabel(result.lyricsSource)
               : (result.lyricsSource === "embedded" ? "내장 가사" : "웹 가사");
-            this._setTrackStatus(`AI 가사 정합 완료 (${result.lyrics.length}줄 · ${sourceLabel} 기준)`);
+            this._setTrackStatus(`AI 가사 보정 완료 (${result.lyrics.length}줄 · ${sourceLabel} 기준)`);
             await (this.callbacks.persistLyricsImmediately
               ? this.callbacks.persistLyricsImmediately({
                   track: targetTrack,
@@ -780,13 +780,13 @@
         } else {
           console.error("[JobManager] Alignment failed:", result?.error);
           this.state.alignSuggestedTrackKey = originalTrackKey;
-          this._setTrackStatus(`AI Alignment failed: ${result?.error || "unknown error"}`);
+          this._setTrackStatus(`AI 가사 보정 실패: ${result?.error || "알 수 없는 오류"}`);
         }
       } catch (error) {
         console.error("[JobManager] Alignment exception:", error);
         if (this._isCurrentJob(jobId, originalTrackKey)) {
           this.state.alignSuggestedTrackKey = originalTrackKey;
-          this._setTrackStatus(`AI Alignment failed: ${error.message}`);
+          this._setTrackStatus(`AI 가사 보정 실패: ${error.message}`);
         }
       } finally {
         this._finishJobIfCurrent(jobId);

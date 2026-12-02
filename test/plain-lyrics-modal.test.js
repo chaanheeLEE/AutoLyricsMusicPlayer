@@ -110,7 +110,7 @@ test("PlainLyricsModal.open pre-fills existing plain lyrics and always keeps emb
   assert.equal(h.elements["#plainLyricsTextarea"].value, "Existing 1\nExisting 2");
   assert.equal(h.elements["#plainLyricsAlsoEmbed"].checked, false);
   assert.equal(h.elements["#plainLyricsLineCount"].textContent, "유효 가사 2줄");
-  assert.match(h.elements["#plainLyricsSourceHint"].textContent, /웹 공식 가사 \(2줄\)/);
+  assert.match(h.elements["#plainLyricsSourceHint"].textContent, /온라인 공식 가사 \(2줄\)/);
 });
 
 test("PlainLyricsModal.handleSave saves user_plain to app cache without modifying audio tags by default", async () => {

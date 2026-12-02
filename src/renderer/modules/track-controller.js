@@ -475,7 +475,7 @@
         this.lyricsViewer?.setOffset?.(0);
         const plainOriginLabel = resolvePlainLyricsSourceLabel(this.state.plainLyricsSource);
         this.callbacks.setTrackStatusText?.(
-          `${plainOriginLabel} ${this.state.embeddedLyricsLines.length}줄 감지됨 · '가사 정밀 정렬'로 로컬에서 바로 싱크를 생성할 수 있습니다.`
+          `${plainOriginLabel} ${this.state.embeddedLyricsLines.length}줄 감지됨 · '가사 싱크 맞추기'로 바로 싱크를 생성할 수 있습니다.`
         );
 
         const shouldAutoAnalyze =
@@ -498,7 +498,7 @@
         this.state.lyrics = [];
         this.state.lyricsSource = null;
         this.lyricsViewer?.setOffset?.(0);
-        this.callbacks.setTrackStatusText?.("저장된 가사가 없습니다. 'AI 가사 분석' 또는 '평문 가사 입력'을 사용하세요.");
+        this.callbacks.setTrackStatusText?.("저장된 가사가 없습니다. '가사 자동 생성' 또는 '가사 입력'을 사용하세요.");
 
         if (!isMissing && this.state.settings.autoAnalyzeMode !== "off" && !this.state.isTranscribing) {
           this.scheduleAutoAnalyze(selectionSeq, track, cancelPromise);
