@@ -1,8 +1,7 @@
 # Dependency directories
 node_modules/
-jspm_packages/
 
-# Build outputs
+# Build & packaging outputs
 dist/
 build/
 out/
@@ -10,37 +9,31 @@ bin/
 temp_nvidia_dlls/
 release-notes.md
 *.spec
-# Python caching
+coverage/
+
+# Python caching & virtual environments
 __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
 .venv/
 venv/
-ENV/
-env/
 
-# Electron/Chromium logs and user data
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Logs & local runtime data
 *.log
 npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# Local cache data
 lyrics-cache/
 benchmark/
 
-# System files
+# OS & editor files
 .DS_Store
 Thumbs.db
-
-# IDEs and editors
+desktop.ini
 .idea/
 .vscode/
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
 *.swp
-prompt/
-todo.txt

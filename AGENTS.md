@@ -46,7 +46,7 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
   1. `npm run check` (전체 JS 구문 검사 + `scripts/check-renderer-globals.js` 0 오류)
   2. `npm test` (`node --test` 전체 통과)
   3. `node scripts/release-notes.js check`
-  4. `npm run todo:check` (`docs/todo.md`·`updated.md`·`CHANGELOG.md` 변경 시)
+  4. `npm run todo:check` (`docs/todo.md`·`docs/updated.md`·`CHANGELOG.md` 변경 시)
   5. Python(`src/main/services/*.py`) 수정 시 `python -m py_compile <파일경로>`
   - 새 JS 모듈을 추가하면 `package.json`의 `check` 스크립트에 반드시 등록하십시오.
 - **릴리즈·빌드·바이너리 PR 전 필수 로컬 빌드 (`release.yml` 대응)**:
@@ -63,9 +63,9 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
   - [docs/todo.md](docs/todo.md): 버전 로드맵(`v1.3.0`~`v1.5.0`) 및 백로그
   - [docs/sync-benchmark.md](docs/sync-benchmark.md): 6트랙 동기화 정확도 정량 벤치마크
   - [docs/music-player-ui-ux-plan.md](docs/music-player-ui-ux-plan.md): UI·UX 설계 기준
-  - [CHANGELOG.md](CHANGELOG.md) / [updated.md](updated.md): 릴리즈 이력 및 다음 릴리즈 노트 초안
-- **로컬 프롬프트 라이브러리 (`prompt/`, `.gitignore` 대상 — 로컬 워크스페이스에 있을 때 작업 성격에 맞춰 자유롭게 참고)**:
-  - `prompt/README.md`: 전체 흐름 및 호출 가이드
-  - `prompt/feature-spec.md` (기획/명세), `prompt/bug-triage.md` (4계층 버그 진단·회귀 테스트), `prompt/refactor.md` (단계적 분리)
-  - `prompt/slop-audit.md` (AI 슬롭 감사·정리), `prompt/ux-copy-audit.md` (UI 문구·상태 점검), `prompt/sync-benchmark.md` (벤치마크 실험)
-  - `prompt/code-review.md` (시니어 코드 리뷰), `prompt/release-preflight.md` (릴리즈 전 최종 점검), `prompt/role.md` (최소 패치 규칙)
+  - [CHANGELOG.md](CHANGELOG.md) / [docs/updated.md](docs/updated.md): 릴리즈 이력 및 다음 릴리즈 노트 초안
+- **작업별 프롬프트 라이브러리 (`prompt/`)**:
+  - [prompt/README.md](prompt/README.md): 전체 흐름 및 호출 가이드
+  - [prompt/feature-spec.md](prompt/feature-spec.md) (기획/명세), [prompt/bug-triage.md](prompt/bug-triage.md) (4계층 버그 진단·회귀 테스트), [prompt/refactor.md](prompt/refactor.md) (단계적 분리)
+  - [prompt/slop-audit.md](prompt/slop-audit.md) (AI 슬롭 감사·정리), [prompt/ux-copy-audit.md](prompt/ux-copy-audit.md) (UI 문구·상태 점검), [prompt/sync-benchmark.md](prompt/sync-benchmark.md) (벤치마크 실험)
+  - [prompt/code-review.md](prompt/code-review.md) (시니어 코드 리뷰), [prompt/release-preflight.md](prompt/release-preflight.md) (릴리즈 전 최종 점검), [prompt/role.md](prompt/role.md) (최소 패치 규칙)

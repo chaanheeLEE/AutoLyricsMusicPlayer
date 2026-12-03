@@ -1,0 +1,37 @@
+# ALP UI 문구·상태 전이 일관성 점검 템플릿 (`ux-copy-audit`)
+
+새 기능 추가나 파이프라인·화면 개편 뒤, **표준 UI 용어 5종 이탈, 구버전 2단계 안내 문구, 한/영 혼재 메시지, 버튼·배지·온보딩 상태 불일치**를 한 번에 점검·정비할 때 사용합니다.
+
+---
+
+## 복붙용 프롬프트
+
+```text
+@AGENTS.md 의 표준 UI 용어 5종(가사 자동 생성 / 가사 싱크 맞추기 / AI 전사 / AI 가사 보정 / 가사 텍스트) 및 화면 위계 규칙 기준으로
+Renderer UI 문구와 상태 전이 일관성을 전수 점검해줘.
+
+점검 대상:
+- src/shared/lyrics-core.js (describeLyricsBadgeState, describeAnalysisButtonsState, describeMainCtaState)
+- src/renderer/index.html (메인·편집 뷰·더보기 메뉴·설정·온보딩·모달)
+- src/renderer/app.js
+- src/renderer/modules/track-controller.js
+- src/renderer/modules/lyrics-job-manager.js
+- src/renderer/modules/lyrics-viewer.js
+- src/renderer/modules/plain-lyrics-modal.js
+- src/renderer/modules/embed-manager.js
+- src/renderer/modules/onboarding-manager.js
+- src/renderer/modules/settings-view.js
+
+코드를 바로 수정하지 말고 아래 3가지를 먼저 정리해서 보여줘.
+
+1. 트랙 상태별 UI 매트릭스 표
+   - 상태: [곡 미선택 / 가사 없음 / 가사 텍스트 보유 / 처리 중 / 싱크 완료 / 싱크 확인 필요 / AI 전사 완료 / AI 보정 완료 / 파일 유실]
+   - 각 상태에서의: 상태 배지(#trackStatusBadge), 하단 상태 문구(#trackStatus), 메인 CTA(#mainPrimaryCtaBtn), 인라인/더보기 메뉴 동작
+2. 불일치 및 구버전 잔재 목록 (파일·라인 명시)
+   - 메인·편집·더보기·배지에 혼용된 비표준 용어('강제 정렬', '정밀 정렬', '정합', '평문', '받아쓰기', 불필요한 'Gemini' 직접 표기)
+   - 한국어 UI 맥락에 어색하게 섞인 영어 상태/오류 문구
+   - lyricsSource 판별 로직과 실제 출처(forced_align / gemini_align / whisper / user_plain 등)가 어긋나는 지점
+   - '가사 편집' 단일 진입점(우측 상단 #navEditLyricsBtn)이나 저채도·단색 SVG 원칙에 어긋나는 요소
+3. 최소 수정안 제안
+   - 표준 용어에 맞춘 통일안 + 수정할 파일 목록 + 갱신해야 할 테스트 단언
+```

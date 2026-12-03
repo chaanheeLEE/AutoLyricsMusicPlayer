@@ -54,7 +54,7 @@ function buildEmptyUpdatedTemplate() {
   return [
     "# Updated — Auto Lyrics Player (ALP)",
     "",
-    "다음 릴리즈에 반영될 완료 업데이트 내역을 작성합니다. (이전 버전 이력은 [CHANGELOG.md](./CHANGELOG.md) 참고)",
+    "다음 릴리즈에 반영될 완료 업데이트 내역을 작성합니다. (이전 버전 이력은 [CHANGELOG.md](../CHANGELOG.md) 참고)",
     "",
     "---",
     "",
@@ -171,7 +171,7 @@ function readPackageVersion(cwd) {
 }
 
 function readUpdatedFile(cwd) {
-  const updatedPath = path.join(cwd, "updated.md");
+  const updatedPath = path.join(cwd, "docs", "updated.md");
   if (!fs.existsSync(updatedPath)) return "";
   return fs.readFileSync(updatedPath, "utf8");
 }
@@ -195,7 +195,7 @@ function resolveWorkspaceReleaseNotes(cwd, versionOverride = null) {
   if (updatedNotes) {
     return {
       notes: updatedNotes,
-      source: "updated.md",
+      source: "docs/updated.md",
       fromUpdated: true,
       versionTag,
     };
@@ -246,8 +246,8 @@ function runCli() {
     appendGithubOutput("has_notes", String(hasNotes));
     console.log(
       hasNotes
-        ? `Extracted release notes (${notes.length} chars) from ${fromUpdated ? "updated.md" : `CHANGELOG.md (${versionTag})`}.`
-        : `No release notes found in updated.md or CHANGELOG.md (${versionTag}); falling back to auto-generated notes.`
+        ? `Extracted release notes (${notes.length} chars) from ${fromUpdated ? "docs/updated.md" : `CHANGELOG.md (${versionTag})`}.`
+        : `No release notes found in docs/updated.md or CHANGELOG.md (${versionTag}); falling back to auto-generated notes.`
     );
     return;
   }
@@ -262,8 +262,8 @@ function runCli() {
       console.log(`Release notes ready in ${source} (${lineCount} lines, ${notes.length} chars).`);
       appendStepSummary(`### Release Notes Preview (\`${versionTag}\` · ${source})\n\n${notes}\n`);
     } else {
-      console.log("Warning: No release notes found in updated.md or CHANGELOG.md yet. Release will use GitHub auto-generated notes if merged now.");
-      appendStepSummary(`### Release Notes Preview (\`${versionTag}\`)\n\n> **Note:** \`updated.md\` 및 \`CHANGELOG.md (${versionTag})\`에 작성된 릴리즈 노트가 없습니다. 머지 시 GitHub 자동 생성 노트로 폴백됩니다.\n`);
+      console.log("Warning: No release notes found in docs/updated.md or CHANGELOG.md yet. Release will use GitHub auto-generated notes if merged now.");
+      appendStepSummary(`### Release Notes Preview (\`${versionTag}\`)\n\n> **Note:** \`docs/updated.md\` 및 \`CHANGELOG.md (${versionTag})\`에 작성된 릴리즈 노트가 없습니다. 머지 시 GitHub 자동 생성 노트로 폴백됩니다.\n`);
     }
     return;
   }
@@ -271,7 +271,7 @@ function runCli() {
   if (cmd === "archive") {
     const rawVersion = parseArgValue(args, "--version") || readPackageVersion(cwd);
     const versionTag = rawVersion && rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
-    const updatedPath = path.join(cwd, "updated.md");
+    const updatedPath = path.join(cwd, "docs", "updated.md");
     const changelogPath = path.join(cwd, "CHANGELOG.md");
 
     const notes = extractReleaseNotes(readUpdatedFile(cwd));
@@ -283,11 +283,12 @@ function runCli() {
       fs.writeFileSync(changelogPath, nextChangelog, "utf8");
       console.log(`Archived ${versionTag} release notes into CHANGELOG.md.`);
     } else {
-      console.log(`No release notes found in updated.md for ${versionTag}; skipped CHANGELOG.md update.`);
+      console.log(`No release notes found in docs/updated.md for ${versionTag}; skipped CHANGELOG.md update.`);
     }
 
+    fs.mkdirSync(path.dirname(updatedPath), { recursive: true });
     fs.writeFileSync(updatedPath, buildEmptyUpdatedTemplate(), "utf8");
-    console.log("Reset updated.md to empty template.");
+    console.log("Reset docs/updated.md to empty template.");
     return;
   }
 
