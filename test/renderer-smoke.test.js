@@ -7,6 +7,10 @@ const {
   analyzeScript,
   checkRendererGlobals
 } = require("../scripts/check-renderer-globals");
+const {
+  ONBOARDING_MODEL_PRESETS,
+  describeOnboardingSelection
+} = require("../src/renderer/modules/onboarding-manager");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
 
@@ -439,4 +443,33 @@ test("static no-undef checker passes cleanly on renderer and catches undeclared 
     }
   `);
   assert.deepEqual(validComplex.undeclared, []);
+});
+
+test("describeOnboardingSelection maps presets, install state, cloud notice, and CTA labels consistently", () => {
+  assert.deepEqual(Object.keys(ONBOARDING_MODEL_PRESETS), ["small", "base", "large-v3-turbo", "gemini"]);
+
+  const recUnknown = describeOnboardingSelection("small", {});
+  assert.equal(recUnknown.title, "Whisper Small");
+  assert.equal(recUnknown.statusText, "상태 확인 중…");
+  assert.equal(recUnknown.confirmLabel, "추천 모델 설치 후 시작");
+  assert.equal(recUnknown.showCloudNotice, false);
+
+  const recMissing = describeOnboardingSelection("small", { small: false });
+  assert.equal(recMissing.statusText, "미설치");
+  assert.equal(recMissing.confirmLabel, "추천 모델 설치 후 시작");
+
+  const recInstalled = describeOnboardingSelection("small", { small: true });
+  assert.equal(recInstalled.statusText, "설치됨");
+  assert.equal(recInstalled.confirmLabel, "이 설정으로 시작");
+
+  const baseMissing = describeOnboardingSelection("base", { base: false });
+  assert.equal(baseMissing.confirmLabel, "선택한 모델 설치 후 시작");
+
+  const turboInstalled = describeOnboardingSelection("large-v3-turbo", { "large-v3-turbo": true });
+  assert.equal(turboInstalled.confirmLabel, "이 설정으로 시작");
+
+  const cloud = describeOnboardingSelection("gemini", {});
+  assert.equal(cloud.statusText, "설치 불필요");
+  assert.equal(cloud.showCloudNotice, true);
+  assert.equal(cloud.confirmLabel, "클라우드 모드로 시작");
 });

@@ -1023,78 +1023,53 @@
             </svg>
             <span>ALP SETUP</span>
           </div>
-          <h2>ALP에 오신 것을 환영합니다</h2>
+          <h2>가사 자동 생성을 준비할까요?</h2>
           <p class="onboarding-desc">
-            공식·입력 가사 기반 <strong>로컬 가사 싱크 맞추기(API 키 불필요)</strong>와 가사 없는 곡의 <strong>AI 전사</strong>에 사용할 기본 <strong>AI 모델</strong>을 선택하세요.<br />
-            선택한 설정은 언제든 상단 <strong>환경 설정</strong>에서 변경할 수 있습니다.
+            노래에 맞춰 가사 싱크를 맞추고 AI 전사를 실행할 기본 엔진을 설치합니다. (무료 · PC 로컬 실행)
           </p>
         </div>
 
         <div class="onboarding-options">
-          <label class="onboarding-card selected" data-model="small">
-            <input type="radio" name="onboardingModelChoice" value="small" checked />
+          <div class="onboarding-summary-card">
             <div class="onboarding-card-body">
               <div class="onboarding-card-title-row">
-                <strong>Whisper Small</strong>
-                <span class="model-badge badge-recommend">권장 · 고정밀</span>
+                <strong id="onboardingSelectedTitle">Whisper Small</strong>
+                <span id="onboardingSelectedBadge" class="model-badge badge-recommend">권장</span>
               </div>
-              <p class="onboarding-card-detail">공식·입력 가사 기반 로컬 싱크 맞추기(평균 오차 0.27초)와 AI 전사 모두 가장 균형 잡힌 추천 모델입니다.</p>
+              <p id="onboardingSelectedDesc" class="onboarding-card-detail">
+                대부분의 PC에 가장 알맞은 기본 모델입니다. (가사 싱크 맞추기 · AI 전사 지원)
+              </p>
               <div class="onboarding-card-foot">
-                <span>다운로드 용량: <strong>약 480 MB</strong></span>
-                <span class="onboarding-status-tag" id="onboardingTagSmall">상태 확인 중...</span>
+                <span>필요 용량: <strong id="onboardingSelectedSize">약 480 MB</strong></span>
+                <span class="onboarding-status-tag" id="onboardingStatusTag">상태 확인 중…</span>
               </div>
+              <p id="onboardingCloudNotice" class="onboarding-cloud-notice" style="display: none;">
+                시작 후 설정에서 클라우드 AI API 키를 입력해야 합니다.
+              </p>
             </div>
-          </label>
+          </div>
 
-          <label class="onboarding-card" data-model="base">
-            <input type="radio" name="onboardingModelChoice" value="base" />
-            <div class="onboarding-card-body">
-              <div class="onboarding-card-title-row">
-                <strong>Whisper Base</strong>
-                <span class="model-badge badge-default">경량</span>
-              </div>
-              <p class="onboarding-card-detail">저장 공간이 제한적이거나 저사양 PC에서 가볍고 빠르게 시작하고 싶을 때 적합합니다.</p>
-              <div class="onboarding-card-foot">
-                <span>다운로드 용량: <strong>약 145 MB</strong></span>
-                <span class="onboarding-status-tag" id="onboardingTagBase">상태 확인 중...</span>
-              </div>
+          <details id="onboardingAdvancedDetails" class="onboarding-advanced">
+            <summary>다른 모델 선택 (고급)</summary>
+            <div class="onboarding-advanced-body">
+              <select id="onboardingModelSelect" class="onboarding-model-select" aria-label="기본 AI 모델 선택">
+                <option value="small" selected>Whisper Small — 권장 · 균형 (약 480 MB)</option>
+                <option value="base">Whisper Base — 경량 · 최소 용량 (약 145 MB)</option>
+                <option value="large-v3-turbo">Whisper Large-v3 Turbo — 대용량 · 높은 AI 전사 정확도 (약 1.6 GB)</option>
+                <option value="gemini">클라우드 AI 직접 연결 — 설치 없음 (API 키 필요)</option>
+              </select>
             </div>
-          </label>
+          </details>
 
-          <label class="onboarding-card" data-model="large-v3-turbo">
-            <input type="radio" name="onboardingModelChoice" value="large-v3-turbo" />
-            <div class="onboarding-card-body">
-              <div class="onboarding-card-title-row">
-                <strong>Whisper Large-v3 Turbo</strong>
-              </div>
-              <p class="onboarding-card-detail">가사가 없는 곡의 AI 전사 정확도를 극대화하고 싶을 때 선택하는 대용량 모델입니다.</p>
-              <div class="onboarding-card-foot">
-                <span>다운로드 용량: <strong>약 1.6 GB</strong></span>
-                <span class="onboarding-status-tag" id="onboardingTagTurbo">상태 확인 중...</span>
-              </div>
-            </div>
-          </label>
-
-          <label class="onboarding-card" data-model="gemini">
-            <input type="radio" name="onboardingModelChoice" value="gemini" />
-            <div class="onboarding-card-body">
-              <div class="onboarding-card-title-row">
-                <strong>Gemini API</strong>
-                <span class="model-badge badge-cloud">클라우드 · 무설치</span>
-              </div>
-              <p class="onboarding-card-detail">로컬 모델 다운로드 없이 Google Cloud AI로 오디오를 직접 분석합니다. (API 키 필요)</p>
-              <div class="onboarding-card-foot">
-                <span>다운로드 용량: <strong>없음 (0 MB)</strong></span>
-                <span class="onboarding-status-tag">즉시 사용 가능</span>
-              </div>
-            </div>
-          </label>
+          <p class="onboarding-footnote">
+            설치하지 않아도 음악 재생과 기존 가사(.lrc · 내장 가사) 감상은 바로 사용할 수 있으며, 언제든 환경 설정에서 변경할 수 있습니다.
+          </p>
         </div>
 
         <!-- 다운로드 진행 표시 바 -->
         <div id="onboardingProgressBox" class="onboarding-progress-box" style="display: none;">
           <div class="onboarding-progress-status-row">
-            <span id="onboardingProgressMsg">모델 다운로드 준비 중...</span>
+            <span id="onboardingProgressMsg">모델 다운로드 준비 중…</span>
             <span id="onboardingProgressPct">0%</span>
           </div>
           <div class="onboarding-progress-track">
@@ -1104,8 +1079,8 @@
         </div>
 
         <div class="onboarding-footer">
-          <button id="onboardingSkipBtn" type="button" class="edit-btn secondary">나중에 설정 (기본값 유지)</button>
-          <button id="onboardingConfirmBtn" type="button" class="edit-btn primary">선택한 모델 적용 및 시작</button>
+          <button id="onboardingSkipBtn" type="button" class="edit-btn secondary">설치 없이 시작</button>
+          <button id="onboardingConfirmBtn" type="button" class="edit-btn primary">추천 모델 설치 후 시작</button>
         </div>
       </div>
     </dialog>
