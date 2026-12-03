@@ -1,0 +1,442 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  analyzeScript,
+  checkRendererGlobals
+} = require("../scripts/check-renderer-globals");
+
+const ROOT_DIR = path.resolve(__dirname, "..");
+
+function createVirtualElement(id = "", initial = {}) {
+  const attrs = new Map();
+  const classes = new Set();
+  const listeners = new Map();
+  const styleProps = new Map();
+  const childMap = new Map();
+
+  const style = new Proxy(
+    {
+      display: "",
+      width: "",
+      setProperty: (k, v) => styleProps.set(k, String(v)),
+      removeProperty: (k) => styleProps.delete(k),
+      getPropertyValue: (k) => styleProps.get(k) || ""
+    },
+    {
+      set(target, prop, value) {
+        target[prop] = value;
+        return true;
+      }
+    }
+  );
+
+  const el = {
+    id,
+    tagName: "DIV",
+    disabled: false,
+    checked: false,
+    hidden: false,
+    value: "",
+    max: "1000",
+    src: "",
+    textContent: "",
+    innerHTML: "",
+    title: "",
+    clientWidth: 240,
+    scrollWidth: 100,
+    options: [],
+    selectedIndex: 0,
+    dataset: {},
+    style,
+    className: "",
+    parentElement: null,
+    classList: {
+      add: (...names) => names.forEach((n) => classes.add(n)),
+      remove: (...names) => names.forEach((n) => classes.delete(n)),
+      toggle: (name, force) => {
+        if (force === undefined) {
+          if (classes.has(name)) {
+            classes.delete(name);
+            return false;
+          }
+          classes.add(name);
+          return true;
+        }
+        if (force) classes.add(name);
+        else classes.delete(name);
+        return Boolean(force);
+      },
+      contains: (name) => classes.has(name)
+    },
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+    addEventListener: (type, fn) => {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    removeEventListener: (type, fn) => {
+      const list = listeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx !== -1) list.splice(idx, 1);
+    },
+    dispatchEvent: (eventObj = {}) => {
+      const ev = {
+        type: eventObj.type || "click",
+        target: eventObj.target || el,
+        stopPropagation: () => {},
+        preventDefault: () => {},
+        ...eventObj
+      };
+      for (const fn of listeners.get(ev.type) || []) {
+        fn(ev);
+      }
+    },
+    click: () => el.dispatchEvent({ type: "click" }),
+    focus: () => {},
+    showModal: () => {},
+    close: () => {},
+    scrollIntoView: () => {},
+    querySelector: (sel) => childMap.get(sel) || null,
+    querySelectorAll: () => [],
+    appendChild: () => {},
+    closest: (sel) => {
+      if (sel.startsWith("#") && id === sel.slice(1)) return el;
+      if (el.parentElement) return el.parentElement.closest(sel);
+      return null;
+    },
+    _registerChild: (sel, child) => childMap.set(sel, child),
+    ...initial
+  };
+
+  return el;
+}
+
+function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedByKey = {} } = {}) {
+  const htmlPath = path.join(ROOT_DIR, "src", "renderer", "index.html");
+  const html = fs.readFileSync(htmlPath, "utf8");
+
+  // Parse all IDs and `<script src="...">` order directly from index.html
+  const idMatches = [...html.matchAll(/\bid=["']([A-Za-z0-9_-]+)["']/g)].map((m) => m[1]);
+  const elementsById = new Map();
+  for (const id of idMatches) {
+    elementsById.set(id, createVirtualElement(id));
+  }
+
+  // Known special element defaults matching index.html
+  const volumeBar = elementsById.get("volumeBar");
+  volumeBar.value = "0.85";
+  const seekBar = elementsById.get("seekBar");
+  seekBar.value = "0";
+  seekBar.max = "1000";
+
+  const audioEl = elementsById.get("audio");
+  Object.assign(audioEl, {
+    volume: 1,
+    currentTime: 0,
+    duration: 180,
+    playbackRate: 1,
+    paused: true,
+    src: "",
+    play: async () => {},
+    pause: () => {}
+  });
+
+  const trackTitle = elementsById.get("trackTitle");
+  trackTitle._registerChild("span", createVirtualElement("", { scrollWidth: 120 }));
+
+  for (const toggleId of ["mainVocalIsolationToggle", "editVocalIsolationToggle"]) {
+    elementsById.get(toggleId)?._registerChild(".vocal-chip-label", createVirtualElement());
+  }
+  elementsById.get("settingVocalIsolation")?._registerChild(
+    'option[value="on"]',
+    createVirtualElement("", { disabled: false, textContent: "사용" })
+  );
+
+  // Parent linkage for `#mainAiMoreWrap` outside-click checks
+  const moreWrap = elementsById.get("mainAiMoreWrap");
+  const moreBtn = elementsById.get("mainAiMoreBtn");
+  const moreMenu = elementsById.get("mainAiMoreMenu");
+  if (moreBtn) moreBtn.parentElement = moreWrap;
+  if (moreMenu) moreMenu.parentElement = moreWrap;
+
+  const docListeners = new Map();
+  const winListeners = new Map();
+
+  const doc = {
+    documentElement: createVirtualElement("html", { dataset: {} }),
+    activeElement: null,
+    querySelector: (selector) => {
+      if (selector.startsWith("#")) {
+        return elementsById.get(selector.slice(1)) || null;
+      }
+      return null;
+    },
+    querySelectorAll: () => [],
+    createElement: (tag) => createVirtualElement("", { tagName: String(tag || "div").toUpperCase() }),
+    addEventListener: (type, fn) => {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    }
+  };
+
+  const storageMap = new Map(Object.entries(localStorageSeed));
+  const localStorage = {
+    getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+    setItem: (k, v) => storageMap.set(k, String(v)),
+    removeItem: (k) => storageMap.delete(k)
+  };
+
+  const ipcCalls = {
+    loadCachedLyrics: [],
+    toggleFloating: [],
+    checkTrackExists: []
+  };
+
+  const settings = {
+    theme: "lyra",
+    model: "small",
+    whisperDevice: "auto",
+    geminiModel: "gemini-3.5-flash-lite",
+    language: null,
+    geminiApiKey: "",
+    autoAnalyzeMode: "off",
+    lrclibPreLookup: true,
+    vocalIsolation: false,
+    firstRunCompleted: true,
+    shortcuts: {},
+    ...settingsOverride
+  };
+
+  const lyricsPlayer = {
+    openTrack: async () => [],
+    getTrackAlbumArt: async () => null,
+    getTrackMetadata: async () => null,
+    prefetchTrack: async () => {},
+    checkTrackExists: async (filePath) => {
+      ipcCalls.checkTrackExists.push(filePath);
+      return true;
+    },
+    relocateTrack: async () => null,
+    loadCachedLyrics: async (track) => {
+      ipcCalls.loadCachedLyrics.push(track?.cacheKey || track?.path);
+      return cachedByKey[track?.cacheKey] ?? null;
+    },
+    saveCachedLyrics: async () => ({ ok: true }),
+    deleteTrackCache: async () => ({ ok: true }),
+    exportLyrics: async () => ({ ok: true }),
+    embedLyricsToFile: async () => ({ ok: true }),
+    toggleFloating: async (next) => {
+      ipcCalls.toggleFloating.push(Boolean(next));
+      return Boolean(next);
+    },
+    updateFloatingLine: () => {},
+    setFloatingLocked: () => {},
+    setIgnoreMouseEvents: () => {},
+    sendPlaybackCommand: () => {},
+    onFloatingClosed: () => {},
+    onFloatingLine: () => {},
+    onFloatingLocked: () => {},
+    onPlaybackCommand: () => {},
+    onApplyVisuals: () => {},
+    startTranscription: async () => ({ ok: false, cancelled: true }),
+    cancelTranscription: async () => {},
+    onTranscriptionProgress: () => {},
+    loadSettings: async () => ({ ...settings }),
+    saveSettings: async (next) => next,
+    clearCache: async () => ({ ok: true }),
+    getAppDataPath: async () => "C:\\temp\\alp-test",
+    alignLyrics: async () => ({ ok: false, cancelled: true }),
+    listModels: async () => ({
+      models: [{ id: "small", name: "Small", downloaded: true, diskSizeFormatted: "480 MB", size: "480 MB", desc: "Balanced" }],
+      totalDiskSizeFormatted: "480 MB"
+    }),
+    downloadModel: async () => {},
+    cancelModelDownload: async () => {},
+    deleteModel: async () => ({ ok: true }),
+    onModelDownloadProgress: () => {},
+    removeModelDownloadProgressListener: () => {},
+    checkCudaStatus: async () => ({ available: false, installed: false }),
+    downloadCudaPack: async () => {},
+    cancelCudaDownload: async () => {},
+    deleteCudaPack: async () => {},
+    onCudaDownloadProgress: () => {},
+    removeCudaDownloadProgressListener: () => {},
+    getVocalModelStatus: async () => ({ installed: false }),
+    downloadVocalModel: async () => {},
+    cancelVocalModelDownload: async () => {},
+    deleteVocalModel: async () => {},
+    onVocalModelDownloadProgress: () => {},
+    removeVocalModelDownloadProgressListener: () => {},
+    minimizeWindow: async () => {},
+    toggleMaximizeWindow: async () => {},
+    closeWindow: async () => {},
+    onWindowMaximizedChanged: () => {}
+  };
+
+  class FakeMediaMetadata {
+    constructor(data) {
+      Object.assign(this, data);
+    }
+  }
+
+  const windowObj = {
+    lyricsPlayer,
+    addEventListener: (type, fn) => {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    MediaMetadata: FakeMediaMetadata,
+    setTimeout,
+    clearTimeout,
+    console
+  };
+  windowObj.window = windowObj;
+  windowObj.document = doc;
+  windowObj.localStorage = localStorage;
+  windowObj.navigator = {
+    mediaSession: {
+      playbackState: "none",
+      metadata: null,
+      setActionHandler: () => {},
+      setPositionState: () => {}
+    }
+  };
+  windowObj.alert = () => {};
+  windowObj.confirm = () => true;
+  windowObj.prompt = () => "";
+  windowObj.getComputedStyle = () => ({ getPropertyValue: () => "" });
+
+  const context = vm.createContext(windowObj);
+
+  // Execute scripts in exact index.html order
+  const scriptSrcs = [...html.matchAll(/<script\s+[^>]*src=["']([^"']+)["'][^>]*>/gi)].map((m) => m[1]);
+  assert.ok(scriptSrcs.length >= 12);
+  for (const relSrc of scriptSrcs) {
+    const absPath = path.resolve(path.dirname(htmlPath), relSrc);
+    const code = fs.readFileSync(absPath, "utf8");
+    vm.runInContext(code, context, { filename: relSrc });
+  }
+
+  return { context, elementsById, doc, localStorage, ipcCalls };
+}
+
+test("renderer smoke: real app.js boots, restores volume & cached lyrics, activates floating button, and handles menu actions", async () => {
+  const playlist = [
+    {
+      cacheKey: "trk-synced",
+      path: "C:\\music\\song1.mp3",
+      url: "file:///C:/music/song1.mp3",
+      title: "First Track",
+      artist: "Tester",
+      duration: 180,
+      metadataLoaded: true,
+      albumArt: "data:image/png;base64,AA=="
+    },
+    {
+      cacheKey: "trk-empty",
+      path: "C:\\music\\song2.mp3",
+      url: "file:///C:/music/song2.mp3",
+      title: "Second Track",
+      artist: "Tester",
+      duration: 200,
+      metadataLoaded: true,
+      albumArt: "data:image/png;base64,BB=="
+    }
+  ];
+
+  const booted = bootRendererApp({
+    localStorageSeed: {
+      playlist: JSON.stringify(playlist),
+      playlist_index: "0",
+      player_volume: "0.42",
+      theme: "emerald"
+    },
+    cachedByKey: {
+      "trk-synced": {
+        lyrics: [
+          { id: "align_001", start: 1, end: 4, text: "First line", confidence: 0.9 },
+          { id: "align_002", start: 5, end: 8, text: "Second line", confidence: 0.85 }
+        ],
+        syncOffset: 0,
+        embeddedPlainLyrics: ["First line", "Second line"],
+        plainLyricsSource: "lrclib_cached",
+        metadata: { source: "forced_align" }
+      },
+      "trk-empty": null
+    }
+  });
+
+  // Allow startup async IIFE & initial selectPlaylistItem microtasks/timers to settle
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  const { context, elementsById, localStorage, ipcCalls } = booted;
+
+  // 1. Volume persisted from localStorage
+  assert.equal(elementsById.get("audio").volume, 0.42);
+  assert.equal(elementsById.get("volumeBar").value, "0.42");
+
+  // 2. Startup IIFE reached selectPlaylistItem & loadCachedLyrics (previously blocked by ReferenceError)
+  assert.deepEqual(ipcCalls.loadCachedLyrics, ["trk-synced"]);
+  assert.equal(elementsById.get("trackStatusBadge").textContent, "싱크 완료 (2줄)");
+  assert.equal(elementsById.get("mainAnalysisActions").style.display, "none");
+  assert.equal(elementsById.get("mainAiMoreWrap").style.display, "");
+
+  // 3. Floating button enabled and toggles cleanly
+  const floatingBtn = elementsById.get("floatingButton");
+  assert.equal(floatingBtn.disabled, false);
+  floatingBtn.click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(ipcCalls.toggleFloating, [true]);
+  assert.equal(localStorage.getItem("floating_visible"), "true");
+  assert.equal(floatingBtn.classList.contains("active"), true);
+
+  // 4. Switch to second track without lyrics -> CTA + inline input + More menu toggle work
+  await vm.runInContext("trackController.selectPlaylistItem(1, false);", context);
+  assert.deepEqual(ipcCalls.loadCachedLyrics, ["trk-synced", "trk-empty"]);
+  assert.equal(elementsById.get("trackStatusBadge").textContent, "가사 없음");
+  assert.equal(elementsById.get("mainAnalysisActions").style.display, "");
+  assert.equal(elementsById.get("mainPrimaryCtaBtn").textContent, "가사 자동 생성");
+  assert.equal(elementsById.get("mainPlainLyricsButton").style.display, "");
+  assert.equal(elementsById.get("mainAiMoreWrap").style.display, "");
+
+  elementsById.get("mainAiMoreBtn").click();
+  assert.equal(elementsById.get("mainAiMoreMenu").classList.contains("show"), true);
+});
+
+test("static no-undef checker passes cleanly on renderer and catches undeclared references without false positives", () => {
+  const realResult = checkRendererGlobals(ROOT_DIR);
+  assert.equal(realResult.checkedFiles.length >= 14, true);
+  assert.deepEqual(realResult.errors, []);
+
+  // Intentional regression matching the past mainAnalyzeButton ReferenceError
+  const regression = analyzeScript(`
+    const mainPrimaryCtaBtn = document.querySelector("#mainPrimaryCtaBtn");
+    function setControlsEnabled(enabled) {
+      if (mainPrimaryCtaBtn) mainPrimaryCtaBtn.disabled = !enabled;
+      if (mainAnalyzeButton) mainAnalyzeButton.disabled = !enabled;
+    }
+  `);
+  assert.equal(regression.undeclared.length, 2);
+  assert.equal(regression.undeclared[0].name, "mainAnalyzeButton");
+  assert.equal(regression.undeclared[0].line, 5);
+
+  // Valid JS constructs should never trigger false positives
+  const validComplex = analyzeScript(`
+    const obj = { secretKey: 1, shorthandMethod(a, b = a + 1) { return b; } };
+    const { secretKey: localAlias = 42, missing = Math.max(1, 2) } = obj;
+    if (typeof optionalMissingGlobal !== "undefined") {
+      console.log(localAlias, missing, obj.unknownProp?.deepKey);
+    }
+    const tpl = \`hello \${localAlias + missing}\`;
+    try {
+      [1, 2].forEach((n) => Math.abs(n));
+    } catch (err) {
+      console.error(err, tpl);
+    }
+  `);
+  assert.deepEqual(validComplex.undeclared, []);
+});
