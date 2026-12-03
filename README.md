@@ -7,12 +7,14 @@
 **ALP (Auto Lyrics Player)**는 내 PC에 저장된 음원을 감상하면서 AI로 실시간 동기화 가사를 자동 생성하고 맞춰 주는 **싱크 가사 뮤직 플레이어**입니다.
 
 > **[최신 Windows 설치 파일 다운로드 (GitHub Releases)](https://github.com/chaanheeLEE/AutoLyricsMusicPlayer/releases)** (`v1.2.0` 이상 · 별도 Python/FFmpeg 설치 불필요)
+>
+> `Windows 10/11 (64-bit)` · `MP3 / FLAC / WAV / M4A / OGG` · `기본 오프라인 로컬 처리 (음원 외부 미전송)`
 
 ---
 
 ## 3단계 빠른 시작
 
-1. **[GitHub Releases](https://github.com/chaanheeLEE/AutoLyricsMusicPlayer/releases)** 에서 최신 `AutoLyricsPlayer Setup <version>.exe`를 내려받아 설치합니다.
+1. **[GitHub Releases](https://github.com/chaanheeLEE/AutoLyricsMusicPlayer/releases)** 에서 최신 `AutoLyricsPlayer Setup <version>.exe`를 내려받아 설치합니다. (첫 실행 안내에서 **`추천 모델 설치 후 시작`** 으로 기본 `Whisper Small`을 바로 설치하거나, **`설치 없이 시작`** 으로 즉시 플레이어를 열 수 있습니다.)
 2. 앱을 실행하고 **`+ 음악 추가`** 로 MP3, FLAC, WAV, M4A 등 음원 파일을 엽니다.
 3. 가사가 없는 곡이라면 **`가사 자동 생성`** (또는 가사가 이미 있다면 **`가사 싱크 맞추기`**)을 누르세요. (`설정 > AI 및 음성 분석`에서 **곡 전환 시 자동 생성**을 켜 두면 재생만 해도 자동으로 가사 싱크를 맞춰 줍니다.)
 
@@ -26,7 +28,7 @@
 - **가사 텍스트 직접 입력·수정**: 온라인에서 가사를 찾지 못했거나 기존 가사에 오타·누락이 있을 때는 **`가사 입력`** 모달에서 원본 태그 수정 없이 바로 붙여넣고 싱크를 다시 맞출 수 있습니다.
 
 ### 2. 오프라인 & 클라우드 하이브리드 AI 전사
-- **가사 없는 곡 AI 전사**: 공식 가사가 없는 곡이나 라이브·인디 음원도 로컬 AI 엔진(`Whisper`)이 직접 음성을 받아써서 타임스탬프를 생성합니다.
+- **가사 없는 곡 AI 전사**: 공식 가사가 없는 곡이나 라이브·인디 음원도 로컬 AI 엔진(`Whisper`)이 직접 음성을 인식(AI 전사)해 타임스탬프를 생성합니다.
 - **보컬 분리로 인식률 보완**: 반주가 크거나 묵직한 곡에서는 **보컬 분리** 옵션을 켜 반주 노이즈를 줄인 뒤 AI 전사를 실행할 수 있습니다. (로컬 가사 싱크 맞추기 시에는 속도 유지를 위해 자동 우회됩니다.)
 - **자동 생성 & 다음 곡 미리 준비**: 수동 / 자동 생성 / 자동 생성+AI 가사 보정을 선택할 수 있고, 재생 목록 및 셔플 순서에 맞춰 다음 곡 가사도 백그라운드에서 미리 준비합니다.
 
@@ -35,18 +37,18 @@
 - **듀얼 다크 테마**: `Lyra Lavender`(기본)와 `Emerald Dark` 테마를 클릭 한 번으로 전환합니다.
 - **메인·플로팅 독립 글씨체**: 메인 감상 화면과 플로팅 가사창에 각각 다른 글꼴(고딕 · 명조 · 라운드 · 고정폭 4종 프리셋 또는 내 PC 시스템 폰트 직접 입력)을 적용할 수 있습니다.
 
-### 4. 가사 편집기 & 음원 파일에 영구 저장
-- **직관적인 싱크 조절**: `가사 편집` 탭에서 줄별 텍스트·시각을 고치거나 `-0.5s` / `-0.1s` / `+0.1s` / `+0.5s` 버튼으로 전체 싱크를 미세 조정할 수 있습니다.
-- **파일 내보내기 & 태그 내장 (Embed)**: 완성된 가사를 `.lrc` 또는 `.vtt` 자막 파일로 저장하거나, MP3·FLAC·M4A 음원 파일 내부에 직접 기록해 다른 기기/플레이어에서도 그대로 쓸 수 있습니다.
+### 4. 가사 편집기 & 실사용 안정성
+- **직관적인 싱크 조절**: 우측 상단 **`가사 편집`** 버튼으로 편집 화면을 열어 줄별 텍스트·시각을 고치거나 `-0.5s` / `-0.1s` / `+0.1s` / `+0.5s` 버튼으로 전체 싱크를 미세 조정할 수 있습니다. (편집 중에는 곡 종료 시 다음 곡으로 자동 전환되지 않으며, 수동 전환 시 편집 내용을 자동 저장합니다.)
+- **원본 파일명 기준 내보내기 & 태그 내장 (Embed)**: 완성된 가사를 원본 오디오 파일명 기준의 `.lrc` 또는 `.vtt` 자막 파일로 저장하거나, MP3·FLAC·M4A 음원 파일 내부에 직접 기록해 다른 기기/플레이어에서도 그대로 쓸 수 있습니다.
+- **원본 파일 유실 대응 & 상태 유지**: 음원 파일이 이동·변경된 경우 **`파일 다시 찾기`** 로 기존 가사 캐시를 보존한 채 경로만 재연결할 수 있으며, 볼륨 설정도 재실행 후 그대로 유지됩니다.
 
 ---
 
 ## 더 빠르고 정확하게 쓰는 팁 (선택 설정)
 
 - **클라우드 AI 전사 & 가사 보정 (`Gemini API Key`)**: `설정 > AI 및 음성 분석`에 Google AI Studio에서 발급받은 Gemini API 키를 입력하면, 클라우드 AI 전사 및 보조 **`AI 가사 보정`** 기능을 사용할 수 있습니다.
-- **NVIDIA GPU 가속 (`CUDA`)**: NVIDIA 그래픽카드가 있다면 같은 설정 탭에서 **CUDA 가속 팩**을 원클릭으로 설치해 로컬 AI 분석 속도를 크게 높일 수 있습니다.
+- **NVIDIA GPU 가속 (`CUDA`)**: NVIDIA 그래픽카드가 있다면 같은 설정 탭에서 **CUDA 가속 팩**을 원클릭으로 설치해 로컬 가사 싱크·AI 전사 속도를 크게 높일 수 있습니다.
 - **가벼운 기본 설치**: 대용량 AI 모델과 CUDA 팩은 설치 파일에 억지로 포함하지 않고, 필요할 때만 앱 안에서 다운로드·취소·삭제할 수 있도록 구성했습니다.
-- **원본 파일 유실 대응 & 상태 유지**: 음원 파일이 이동·변경된 경우 `[파일 다시 찾기]`로 기존 가사 캐시를 보존한 채 경로만 재연결할 수 있으며, 볼륨 설정도 자동 저장됩니다.
 
 ---
 
@@ -66,23 +68,24 @@ npm install
 npm start
 npm run dev
 
-# 3. 정적 구문 검사 및 단위·통합 테스트
+# 3. 정적 구문·렌더러 전역(no-undef) 검사 및 단위·통합 테스트
 npm run check
 npm test
 
-# 4. docs/todo.md 완료 항목 감사 및 정리
+# 4. 동기화 정확도 정량 벤치마크 & docs/todo.md 동기화 감사
+npm run eval:sync
 npm run todo:check
 npm run todo:sync
 
-# 5. 프로덕션 빌드 (바이너리 준비 + Windows NSIS 설치 파일 생성)
+# 5. 프로덕션 빌드 (Python 3.11 + requirements.txt 환경 필요 · Windows NSIS 설치 파일 생성)
 npm run build
 ```
 
 ### 기술 스택 및 핵심 구조
 - **Desktop / UI**: Electron, Vanilla JS / HTML / CSS (`contextIsolation: true`, `src/shared/lyrics-core.js` UMD 공유 유틸, 도메인별 Main IPC 모듈 `src/main/ipc/`)
-- **Local STT & Vocal Separation**: Python `faster-whisper` (`transcribe.py` / PyInstaller `--onefile`) + `UVR-MDX-NET-Voc_FT` ONNX (`onnxruntime-directml` GPU/CPU 가속 및 자동 폴백)
+- **Local Sync, STT & Vocal Separation**: Python `faster-whisper` (`transcribe.py` + `forced_aligner.py` DTW 로컬 싱크 및 긴 간주 역방향 보정 / PyInstaller `--onefile`) + `UVR-MDX-NET-Voc_FT` ONNX (`onnxruntime-directml` GPU/CPU 가속 및 자동 폴백)
 - **Cloud Alignment & Post-processing**: Google Gemini (`gemini-3.5-flash-lite` 기본 + `gemini-3.1-flash-lite` / `gemini-3.8-flash` 503·429 자동 폴백), LIS 기반 시간 역행·점프 이상치 제거 및 보간 (`src/main/helpers/lyrics-aligner.js`)
-- **Automated Verification**: Node.js 내장 테스트 러너(`node --test`) 기반 비동기 작업 격리·IPC 계약·정합 파이프라인·렌더러 부팅 스모크 테스트 및 무의존 `no-undef` 정적 검사(`scripts/check-renderer-globals.js`)
+- **Automated Verification**: Node.js 내장 테스트 러너(`node --test`) 기반 비동기 작업 격리·IPC 계약·정합 파이프라인·렌더러 부팅 스모크 테스트, 무의존 `no-undef` 정적 검사(`scripts/check-renderer-globals.js`), 동기화 벤치마크([docs/sync-benchmark.md](docs/sync-benchmark.md))
 
 </details>
 
