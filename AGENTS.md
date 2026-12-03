@@ -1,0 +1,71 @@
+# AGENTS.md — ALP (Auto Lyrics Player)
+
+Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyrics Player)** 작업을 위한 프로젝트 기준서입니다.
+
+---
+
+## 1. 프로젝트 정체성 및 불변 원칙
+- **브랜딩 vs 내부 식별자 분리**: 사용자 표시 이름은 **`ALP`**(`ALP — Auto Lyrics Player`)를 사용하고, `AppData\Roaming\auto-lyrics-player`(캐시·설정·Whisper 모델·CUDA 팩) 호환을 위해 `package.json`의 `"name": "auto-lyrics-player"`는 변경하지 마십시오.
+- **프라이버시 우선 (Local-First)**: 기본 엔진은 오프라인 로컬 Whisper + `forced_aligner.py`(DTW 강제 정렬, API 키 불필요)입니다. 사용자가 Gemini API를 선택하거나 보조 `AI 가사 보정`을 실행하기 전까지는 오디오/가사 데이터를 외부로 전송하지 마십시오.
+- **FFprobe 배제**: 바이너리 경량화를 위해 `ffprobe.exe`를 번들링하거나 호출하지 마십시오. 메타데이터·내장 가사 파싱은 `ffmpeg -f ffmetadata` 기반으로 처리합니다.
+- **재생 연속성 및 편집 보호**: 무거운 변환·전사·파일 I/O는 Main/워커 프로세스에서 비동기로 실행하며, 사용자 수동 편집 내용·`syncOffset`·볼륨(`player_volume`)을 임의로 덮어쓰지 않고 보존합니다.
+
+---
+
+## 2. 코드베이스 아키텍처 경계 (`v1.2.0`)
+- **`src/main/`**:
+  - `main.js`, `preload.js`(`contextIsolation: true` IPC 브리지)
+  - `core/`: `window-manager.js`, `ipc-router.js`
+  - `ipc/`: `channels.js` 및 도메인별 핸들러 (`track-ipc.js`, `lyrics-ipc.js`, `transcription-ipc.js`, `models-ipc.js`, `window-settings-ipc.js`)
+  - `helpers/`: `cache-manager.js`, `settings-manager.js`, `media-helper.js`, `download-helper.js`, `lyrics-aligner.js`
+  - `services/`: Python(`transcribe.py`, `forced_aligner.py`, `vocal_separator.py`), `transcription-worker.js`, `model-manager.js`, `cuda-manager.js`, `vocal-model-manager.js`, `gemini-service.js`, `gemini-prompts.js`, `lyrics-sources.js`, `lyrics-tagger.js`, `lyrics-scraper.js`
+- **`src/shared/lyrics-core.js`**: 순수 비즈니스 로직·출처 상수(`LYRICS_SOURCE`)·상태/버튼 기술자(`describeLyricsBadgeState`, `describeAnalysisButtonsState`, `describeMainCtaState`)·LRC/VTT 직렬화(`clampTime`, `adjustTimestamp`) 일원화 모듈. Renderer와 Node 테스트가 공유하므로 중복 구현하지 마십시오.
+- **`src/renderer/`**:
+  - `index.html`, `app.js`, `floating.html`, `floating.js`
+  - `modules/`: `player-controller.js`, `shell-controls.js`, `track-controller.js`, `playlist-manager.js`, `lyrics-viewer.js`, `lyrics-job-manager.js`, `plain-lyrics-modal.js`, `embed-manager.js`, `model-settings-panel.js`, `settings-view.js`, `onboarding-manager.js`
+  - `css/`: `variables.css` 의미 기반 토큰(`lyra` / `emerald` 듀얼 테마) 사용, 컴포넌트 CSS 색상 하드코딩 금지
+- **`scripts/`**: `check-renderer-globals.js`(무의존 `no-undef` 정적 검사), `release-notes.js`, `todo-sync.js`, `eval-sync.js`, `setup-binaries.js`, `copy-nvidia-dlls.py`
+
+---
+
+## 3. UI·UX 및 표준 용어 규칙
+- **확정 표준 UI 용어 5종** (메인·편집·더보기 메뉴·배지·배너·온보딩 일관 유지):
+  - 자동 실행: **`가사 자동 생성`** / 재실행: **`가사 다시 생성`**
+  - 로컬 싱크: **`가사 싱크 맞추기`** / 재실행: **`싱크 다시 맞추기`**
+  - 음성 인식: **`AI 전사`**
+  - 보조 보정: **`AI 가사 보정`** / 재실행: **`AI 가사 다시 보정`** *(메인·편집·더보기·배지에서 `Gemini` 직접 표기 및 `강제 정렬`/`정밀 정렬`/`정합`/`평문`/`받아쓰기` 혼용 지양)*
+  - 타임스탬프 없는 가사: **`가사 텍스트`** / 버튼: **`가사 입력`**, **`가사 텍스트 수정`**
+- **화면 위계**:
+  - `가사 편집` 진입점은 우측 상단 버튼(`#navEditLyricsBtn`) 1곳으로 단일화하며, 동기화 완료 상태의 앨범 하단은 상태 배지 + `···` 상단 행(`.track-status-row`)만 유지합니다.
+  - 컨트롤 아이콘은 `currentColor` 단색 SVG를 사용하고(컬러 이모지 지양), 네이티브 `<dialog>`/`<details>`와 저채도 상태 톤을 유지합니다.
+
+---
+
+## 4. 필수 검증, 로컬 빌드 및 Git/PR 워크플로우
+- **일반 수정 PR 전 필수 검증 (`pr-check.yml` 대응)**:
+  1. `npm run check` (전체 JS 구문 검사 + `scripts/check-renderer-globals.js` 0 오류)
+  2. `npm test` (`node --test` 전체 통과)
+  3. `node scripts/release-notes.js check`
+  4. `npm run todo:check` (`docs/todo.md`·`updated.md`·`CHANGELOG.md` 변경 시)
+  5. Python(`src/main/services/*.py`) 수정 시 `python -m py_compile <파일경로>`
+  - 새 JS 모듈을 추가하면 `package.json`의 `check` 스크립트에 반드시 등록하십시오.
+- **릴리즈·빌드·바이너리 PR 전 필수 로컬 빌드 (`release.yml` 대응)**:
+  - `package.json` 버전업 또는 빌드·바이너리·워크플로우(`package.json`, `scripts/setup-binaries.js`, `.github/workflows/*.yml`, `transcribe.py`, `forced_aligner.py` 등) 변경 시 **PR 전 반드시 로컬 `npm run build`를 실행해 `dist/AutoLyricsPlayer Setup <version>.exe` 생성(exit code 0)을 확인**하십시오.
+  - 버전 릴리즈 PR 전에는 **`README.md`의 버전 표기·주요 기능·UI 용어·개발자 명령어 최신화 여부**와, 눈에 띄는 UI 변경이 있을 경우 **`src/assets/app.png` 스크린샷 갱신 필요 여부**를 함께 점검해 안내하십시오.
+- **브랜치 및 릴리즈 규칙**:
+  - 모든 커밋은 `develop`에서 **Conventional Commits**(`feat`, `fix`, `refactor`, `docs`, `test`, `chore` 등) 형식으로 작성하고 `origin/develop`에 푸시한 뒤 `.github/PULL_REQUEST_TEMPLATE.md`에 맞춰 `main`으로 PR을 생성하십시오. (`main` 직접 푸시 및 수동 `v*` 태그 생성 금지 — 머지 시 `release.yml`이 자동 빌드·태그·GitHub Release를 발행합니다.)
+  - Windows 환경 명령은 PowerShell 5.1 문법(`;` 구분, POSIX 플래그 지양)으로 실행하십시오.
+
+---
+
+## 5. 문서 및 작업별 참고 지도
+- **저장소 공유 문서 (`docs/`, 루트)**:
+  - [docs/todo.md](docs/todo.md): 버전 로드맵(`v1.3.0`~`v1.5.0`) 및 백로그
+  - [docs/sync-benchmark.md](docs/sync-benchmark.md): 6트랙 동기화 정확도 정량 벤치마크
+  - [docs/music-player-ui-ux-plan.md](docs/music-player-ui-ux-plan.md): UI·UX 설계 기준
+  - [CHANGELOG.md](CHANGELOG.md) / [updated.md](updated.md): 릴리즈 이력 및 다음 릴리즈 노트 초안
+- **로컬 프롬프트 라이브러리 (`prompt/`, `.gitignore` 대상 — 로컬 워크스페이스에 있을 때 작업 성격에 맞춰 자유롭게 참고)**:
+  - `prompt/README.md`: 전체 흐름 및 호출 가이드
+  - `prompt/feature-spec.md` (기획/명세), `prompt/bug-triage.md` (4계층 버그 진단·회귀 테스트), `prompt/refactor.md` (단계적 분리)
+  - `prompt/slop-audit.md` (AI 슬롭 감사·정리), `prompt/ux-copy-audit.md` (UI 문구·상태 점검), `prompt/sync-benchmark.md` (벤치마크 실험)
+  - `prompt/code-review.md` (시니어 코드 리뷰), `prompt/release-preflight.md` (릴리즈 전 최종 점검), `prompt/role.md` (최소 패치 규칙)
