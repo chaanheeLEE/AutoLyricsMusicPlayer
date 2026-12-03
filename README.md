@@ -6,7 +6,7 @@
 
 **ALP (Auto Lyrics Player)**는 내 PC에 저장된 음원을 감상하면서 AI로 실시간 동기화 가사를 자동 생성하고 맞춰 주는 **싱크 가사 뮤직 플레이어**입니다.
 
-> **[최신 Windows 설치 파일 다운로드 (GitHub Releases)](https://github.com/chaanheeLEE/AutoLyricsMusicPlayer/releases)** (`v1.1.1` 이상 · 별도 Python/FFmpeg 설치 불필요)
+> **[최신 Windows 설치 파일 다운로드 (GitHub Releases)](https://github.com/chaanheeLEE/AutoLyricsMusicPlayer/releases)** (`v1.2.0` 이상 · 별도 Python/FFmpeg 설치 불필요)
 
 ---
 
@@ -14,20 +14,21 @@
 
 1. **[GitHub Releases](https://github.com/chaanheeLEE/AutoLyricsMusicPlayer/releases)** 에서 최신 `AutoLyricsPlayer Setup <version>.exe`를 내려받아 설치합니다.
 2. 앱을 실행하고 **`+ 음악 추가`** 로 MP3, FLAC, WAV, M4A 등 음원 파일을 엽니다.
-3. 가사가 없는 곡이라면 **`AI 가사 분석`** 을 누르세요. (`설정 > AI 및 음성 분석`에서 **곡 전환 시 자동 분석**을 켜 두면 재생만 해도 자동으로 가사를 만들어 줍니다.)
+3. 가사가 없는 곡이라면 **`가사 자동 생성`** (또는 가사가 이미 있다면 **`가사 싱크 맞추기`**)을 누르세요. (`설정 > AI 및 음성 분석`에서 **곡 전환 시 자동 생성**을 켜 두면 재생만 해도 자동으로 가사 싱크를 맞춰 줍니다.)
 
 ---
 
 ## 주요 기능
 
-### 1. 기존 가사 파일 즉시 인식
-- **로컬·내장 가사 자동 로드**: 같은 폴더의 `.lrc` 파일 → 음원 파일 안에 내장된 태그 가사 → 같은 폴더의 `<파일명>.txt` 평문 가사 순서로 우선 불러옵니다.
-- **평문 가사 자동 확보 (`AI 정합`)**: 타임스탬프가 없는 내장 가사·`.txt` 파일이 있거나 웹(LRCLIB)에서 공식 가사를 찾은 경우, 오타와 누락 없이 곡 박자에 맞춘 싱크 가사로 완성해 줍니다.
+### 1. 공식·보유 가사 우선 로컬 싱크 맞추기
+- **로컬·내장 가사 자동 로드**: 같은 폴더의 `.lrc` 파일 → 음원 파일 안에 내장된 태그 가사 → 같은 폴더의 `<파일명>.txt` 가사 텍스트 순서로 우선 불러옵니다.
+- **API 키 없이 로컬 초정밀 싱크 (`가사 싱크 맞추기`)**: 내장 가사·`.txt` 파일·직접 입력한 가사 텍스트가 있거나 온라인 공식 가사(LRCLIB)를 찾은 경우, 별도 클라우드 API 키 없이 내 PC에서 음원에 맞춰 정확한 타임스탬프를 생성합니다.
+- **가사 텍스트 직접 입력·수정**: 온라인에서 가사를 찾지 못했거나 기존 가사에 오타·누락이 있을 때는 **`가사 입력`** 모달에서 원본 태그 수정 없이 바로 붙여넣고 싱크를 다시 맞출 수 있습니다.
 
-### 2. 오프라인 & 클라우드 하이브리드 AI 가사 생성
-- **오프라인 AI 분석**: 인터넷 연결 없이도 내 PC에서 직접 음원을 분석해 가사 타임스탬프를 추출합니다.
-- **보컬 분리로 인식률 보완**: 반주가 크거나 묵직한 곡에서는 **보컬 분리** 옵션을 켜 반주 노이즈를 줄인 뒤 분석할 수 있습니다.
-- **자동 분석 & 다음 곡 미리 준비**: 수동 / 1차 분석 / 분석+AI 정합 자동 실행을 선택할 수 있고, 재생 목록 및 셔플 순서에 맞춰 다음 곡 가사도 백그라운드에서 미리 준비합니다.
+### 2. 오프라인 & 클라우드 하이브리드 AI 전사
+- **가사 없는 곡 AI 전사**: 공식 가사가 없는 곡이나 라이브·인디 음원도 로컬 AI 엔진(`Whisper`)이 직접 음성을 받아써서 타임스탬프를 생성합니다.
+- **보컬 분리로 인식률 보완**: 반주가 크거나 묵직한 곡에서는 **보컬 분리** 옵션을 켜 반주 노이즈를 줄인 뒤 AI 전사를 실행할 수 있습니다. (로컬 가사 싱크 맞추기 시에는 속도 유지를 위해 자동 우회됩니다.)
+- **자동 생성 & 다음 곡 미리 준비**: 수동 / 자동 생성 / 자동 생성+AI 가사 보정을 선택할 수 있고, 재생 목록 및 셔플 순서에 맞춰 다음 곡 가사도 백그라운드에서 미리 준비합니다.
 
 ### 3. 투명 플로팅 가사창 & 나만의 화면 꾸미기
 - **항상 위 투명 플로팅 가사창**: 웹서핑이나 게임 중에도 바탕화면에 가사만 띄워 볼 수 있으며, **마우스 관통 잠금**, 글자 크기, 투명도, 배경/글자 색상, 정렬 방향을 자유롭게 조절할 수 있습니다.
@@ -42,9 +43,10 @@
 
 ## 더 빠르고 정확하게 쓰는 팁 (선택 설정)
 
-- **공식 가사 정밀 싱크 (`Gemini API Key`)**: `설정 > AI 및 음성 분석`에 Google AI Studio에서 발급받은 Gemini API 키를 입력하면, 클라우드 고속 전사 및 공식 가사와 박자를 맞추는 **`AI 정합`** 기능을 사용할 수 있습니다.
+- **클라우드 AI 전사 & 가사 보정 (`Gemini API Key`)**: `설정 > AI 및 음성 분석`에 Google AI Studio에서 발급받은 Gemini API 키를 입력하면, 클라우드 AI 전사 및 보조 **`AI 가사 보정`** 기능을 사용할 수 있습니다.
 - **NVIDIA GPU 가속 (`CUDA`)**: NVIDIA 그래픽카드가 있다면 같은 설정 탭에서 **CUDA 가속 팩**을 원클릭으로 설치해 로컬 AI 분석 속도를 크게 높일 수 있습니다.
 - **가벼운 기본 설치**: 대용량 AI 모델과 CUDA 팩은 설치 파일에 억지로 포함하지 않고, 필요할 때만 앱 안에서 다운로드·취소·삭제할 수 있도록 구성했습니다.
+- **원본 파일 유실 대응 & 상태 유지**: 음원 파일이 이동·변경된 경우 `[파일 다시 찾기]`로 기존 가사 캐시를 보존한 채 경로만 재연결할 수 있으며, 볼륨 설정도 자동 저장됩니다.
 
 ---
 
@@ -80,7 +82,7 @@ npm run build
 - **Desktop / UI**: Electron, Vanilla JS / HTML / CSS (`contextIsolation: true`, `src/shared/lyrics-core.js` UMD 공유 유틸, 도메인별 Main IPC 모듈 `src/main/ipc/`)
 - **Local STT & Vocal Separation**: Python `faster-whisper` (`transcribe.py` / PyInstaller `--onefile`) + `UVR-MDX-NET-Voc_FT` ONNX (`onnxruntime-directml` GPU/CPU 가속 및 자동 폴백)
 - **Cloud Alignment & Post-processing**: Google Gemini (`gemini-3.5-flash-lite` 기본 + `gemini-3.1-flash-lite` / `gemini-3.8-flash` 503·429 자동 폴백), LIS 기반 시간 역행·점프 이상치 제거 및 보간 (`src/main/helpers/lyrics-aligner.js`)
-- **Automated Verification**: Node.js 내장 테스트 러너(`node --test`) 기반 비동기 작업 격리·IPC 계약·정합 파이프라인 단위/통합 테스트
+- **Automated Verification**: Node.js 내장 테스트 러너(`node --test`) 기반 비동기 작업 격리·IPC 계약·정합 파이프라인·렌더러 부팅 스모크 테스트 및 무의존 `no-undef` 정적 검사(`scripts/check-renderer-globals.js`)
 
 </details>
 

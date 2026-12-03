@@ -4,6 +4,28 @@
 
 ---
 
+## v1.2.0 (2026-12-03)
+
+## 2026-12-03 — 로컬 가사 싱크 우선 파이프라인(Whisper DTW), UI·용어 통일 및 실사용 안정화 (`v1.2.0`)
+- **강제 정렬 우선 파이프라인 통합 및 UX·온보딩 개편 (`lyrics-job-manager.js`, `track-controller.js`, `transcription-ipc.js`, `transcribe.py`, `forced_aligner.py`)**:
+  - 내장·`.txt`·캐시 가사 텍스트가 없는 곡도 분석 전 LRCLIB 온라인 공식 가사를 먼저 조회(최대 6초·엄격 메타데이터 매칭)해, 확보 즉시 API 키 없이 로컬 **Whisper DTW 강제 정렬**(`Start MAE 0.274s`, `±1.0s 96.8%` 및 긴 간주 구간 역방향 보정 포함)을 실행하고 미확보 시에만 AI 전사로 폴백하도록 통합했습니다.
+  - `evaluateForcedAlignmentQuality()`로 줄별 정렬 신뢰도를 집계해 저신뢰(`unaligned_tail` 등) 곡에 상단 안내 배너(`가사 텍스트 수정` / `AI 전사로 전환`)를 표시하고, 강제 정렬 시 `vocalIsolation`을 자동 우회하며 필요 시 `skipForcedAlign`으로 AI 전사로 바로 실행할 수 있게 했습니다.
+  - 자동 실행(`autoAnalyzeMode === "align"`)의 불필요한 `geminiApiKey` 강제 제약을 해제하고, 온보딩 기본 권장 모델을 **`Whisper Small`**로 승격하며, `forced_aligner.py`가 포함된 `bin/win32/transcribe.exe`를 PyInstaller `--onefile`로 재빌드·검증했습니다.
+- **가사 텍스트 직접 입력·수정 워크플로우 (`plain-lyrics-modal.js`, `index.html`, `lyrics-ipc.js`)**:
+  - 음원 원본 태그를 변경(Embed)하지 않고도 앱 캐시에 가사 텍스트를 바로 붙여넣거나 오타·누락을 수정해 즉시 로컬 싱크를 다시 맞출 수 있는 전용 모달(`#plainLyricsModal`, LRC 타임스탬프 자동 제거 및 선택적 Embed 옵션 포함)을 추가했습니다.
+- **메인 감상 화면 UI 개편, 저채도 색상 톤, 용어 통일 및 볼륨 캐시화 (`lyrics-core.js`, `app.js`, `player-controller.js`, `css/`)**:
+  - 감상 화면 앨범 하단을 곡 상태에 따라 가장 필요한 단일 CTA + `···` 상단 펼침 메뉴(`.dropdown-menu.ai-more-menu`)로 단순화하고, `가사 편집` 진입점을 우측 상단 버튼 1곳으로 단일화해 중복을 제거했습니다.
+  - 전체 UI·배지·배너·설정·온보딩 용어를 결과 중심의 5개 표준 용어(`가사 자동 생성` / `가사 싱크 맞추기` / `AI 전사` / `AI 가사 보정` / `가사 텍스트`)로 통일하고, `lyra`·`emerald` 테마 강조/경고/취소 버튼 채도를 차분하게 완화했습니다.
+  - `player-controller.js`에 `localStorage("player_volume")` 저장·복원을 추가해 재실행 시에도 볼륨 및 음소거 상태가 유지되도록 개선하고, CTA 리팩토링 중 누락되었던 `setControlsEnabled` 오류(캐시 가사 미로드·플로팅 창 버튼 비활성)를 복구했습니다.
+- **실사용 기본기 정비 (`track-ipc.js`, `track-controller.js`, `lyrics-ipc.js`)**:
+  - LRC/VTT 기본 내보내기 파일명을 원본 오디오 파일명(basename + 원래 폴더) 기준으로 개선하고, 원본 음원 이동·삭제 시 유실 안내 배너와 **[파일 다시 찾기(Relocate)]**(캐시 키 자동 이관) / **[목록에서 제거]** 기능을 구현했습니다.
+  - 가사 편집 모드(`lyrics-edit`) 중에는 곡 종료 시 자동 다음 곡 전환을 차단하고, 수동 곡 전환 시에는 대기 중이던 편집 저장을 즉시 플러시·동기화하도록 보호했습니다.
+- **분석 파이프라인 2계층 리팩토링, AI 슬롭 감사·정리 및 회귀 안전망 강화 (`scripts/`, `test/`)**:
+  - `LyricsSourceResolver`·`LyricsSyncPipeline` 2계층 구조로 분기를 단순화하고, 정량 동기화 벤치마크(`scripts/eval-sync.js`) 및 전체 코드베이스 AI 슬롭 감사·정리(배치별 죽은 코드·중복 헬퍼·노이즈 CSS/주석 제거)를 완료했습니다.
+  - Node `vm` 기반 `app.js` 실제 부팅 스모크 테스트(`test/renderer-smoke.test.js`), 볼륨/셀렉터 회귀 테스트(`test/player-controller.test.js`), 그리고 무의존 `no-undef` 정적 검사(`scripts/check-renderer-globals.js`, `npm run check` 통합)를 추가해 전체 112개 단위·통합 테스트를 통과했습니다.
+
+---
+
 ## v1.1.1 (2026-11-26)
 
 ## 2026-11-26 — Python 전사 스크립트(`transcribe.py`) 최상위 함수 구조화 (`v1.1.1` Stage 6)
