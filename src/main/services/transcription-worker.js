@@ -1,6 +1,6 @@
 "use strict";
 
-const { spawn, execFileSync } = require("node:child_process");
+const { spawn, execFile, execFileSync } = require("node:child_process");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -175,6 +175,18 @@ async function convertAudio(inputPath, outputPath, stereo44k = false, onSpawn = 
   ], onSpawn);
 }
 
+function terminateChildProcess(proc) {
+  if (!proc || proc.killed) return;
+  if (process.platform === "win32" && proc.pid) {
+    try {
+      execFile("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { windowsHide: true }, () => {});
+    } catch { /* ignore */ }
+  }
+  try {
+    proc.kill("SIGTERM");
+  } catch { /* ignore */ }
+}
+
 /**
  * Start a transcription job.
  *
@@ -190,12 +202,19 @@ function startTranscription(track, options, onProgress) {
   const language = options?.language || null;
   const initialPrompt = options?.initialPrompt || null;
   const beamSize = options?.beamSize !== undefined ? options.beamSize : 2;
+  const lineGap = Number(options?.lineGap);
   const vocalModelPath = options?.vocalModelPath || null;
+  const alignLyricsLines = Array.isArray(options?.alignLyricsLines)
+    ? options.alignLyricsLines.map((line) => String(line || "").trim()).filter(Boolean)
+    : [];
   const useVocalIsolation = Boolean(
     options?.vocalIsolation && vocalModelPath && existsSync(vocalModelPath)
   );
   const tmpId = crypto.randomBytes(6).toString("hex");
   const tmpWav = path.join(os.tmpdir(), `alp_${tmpId}.wav`);
+  const tmpAlignFile = alignLyricsLines.length > 0
+    ? path.join(os.tmpdir(), `alp_align_${tmpId}.json`)
+    : null;
 
   let cancelled = false;
   let activeProc = null;
@@ -208,6 +227,9 @@ function startTranscription(track, options, onProgress) {
 
   async function cleanup() {
     try { await fs.unlink(tmpWav); } catch { /* ignore */ }
+    if (tmpAlignFile) {
+      try { await fs.unlink(tmpAlignFile); } catch { /* ignore */ }
+    }
   }
 
   const promise = (async () => {
@@ -221,8 +243,8 @@ function startTranscription(track, options, onProgress) {
     try {
       await convertAudio(track.path, tmpWav, useVocalIsolation, (proc) => {
         activeProc = proc;
-        if (cancelled && proc && !proc.killed) {
-          proc.kill("SIGTERM");
+        if (cancelled) {
+          terminateChildProcess(proc);
         }
       });
     } catch (err) {
@@ -247,6 +269,10 @@ function startTranscription(track, options, onProgress) {
     const lines = [];
 
     try {
+      if (tmpAlignFile) {
+        await fs.writeFile(tmpAlignFile, JSON.stringify(alignLyricsLines), "utf8");
+      }
+
       await new Promise((resolve, reject) => {
         const packedTranscribe = process.resourcesPath
           ? path.join(process.resourcesPath, "bin", "transcribe.exe")
@@ -275,58 +301,75 @@ function startTranscription(track, options, onProgress) {
         if (language) args.push("--language", language);
         if (initialPrompt) args.push("--initial_prompt", initialPrompt);
         if (beamSize) args.push("--beam_size", String(beamSize));
+        if (Number.isFinite(lineGap) && lineGap > 0) args.push("--line_gap", String(lineGap));
         if (useVocalIsolation) args.push("--vocal_model", vocalModelPath);
+        if (tmpAlignFile) args.push("--align_lyrics_file", tmpAlignFile);
 
         const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
         activeProc = proc;
-        if (cancelled && !proc.killed) {
-          proc.kill("SIGTERM");
+        if (cancelled) {
+          terminateChildProcess(proc);
         }
 
         let stderrBuf = "";
+        let stdoutBuf = "";
         let lastPythonError = null;
         proc.stderr.on("data", (chunk) => { stderrBuf += chunk.toString(); });
 
+        const processStdoutLine = (raw) => {
+          const trimmed = raw.trim();
+          if (!trimmed) return;
+          let msg;
+          try { msg = JSON.parse(trimmed); } catch { return; }
+
+          if (msg.type === "info") {
+            console.log(`[Transcription Worker] ${msg.message}`);
+          }
+
+          if (msg.type === "error") {
+            lastPythonError = msg.message;
+          }
+
+          if (msg.type === "segment") {
+            const segItem = {
+              id: msg.id,
+              start: msg.start,
+              end: msg.end,
+              text: msg.text,
+              confidence: msg.confidence ?? 0.9,
+            };
+            if (Array.isArray(msg.words) && msg.words.length > 0) {
+              segItem.words = msg.words;
+            }
+            lines.push(segItem);
+          }
+          // forward all events to caller
+          safeOnProgress(msg);
+        };
+
         proc.stdout.on("data", (chunk) => {
           if (cancelled) return;
-          const rawLines = chunk.toString().split("\n");
+          stdoutBuf += chunk.toString();
+          const rawLines = stdoutBuf.split("\n");
+          stdoutBuf = rawLines.pop() || "";
           for (const raw of rawLines) {
-            const trimmed = raw.trim();
-            if (!trimmed) continue;
-            let msg;
-            try { msg = JSON.parse(trimmed); } catch { continue; }
-
-            if (msg.type === "info") {
-              console.log(`[Transcription Worker] ${msg.message}`);
-            }
-
-            if (msg.type === "error") {
-              lastPythonError = msg.message;
-            }
-
-            if (msg.type === "segment") {
-              lines.push({
-                id: msg.id,
-                start: msg.start,
-                end: msg.end,
-                text: msg.text,
-                confidence: msg.confidence ?? 0.9,
-              });
-            }
-            // forward all events to caller
-            safeOnProgress(msg);
+            processStdoutLine(raw);
           }
         });
 
         proc.on("close", (code) => {
+          if (!cancelled && stdoutBuf.trim()) {
+            processStdoutLine(stdoutBuf);
+            stdoutBuf = "";
+          }
           activeProc = null;
           if (cancelled) {
             reject(createCancelledError());
           } else if (code === 0) {
             resolve();
           } else {
-            // Write stderr & lastPythonError to a log file in the workspace for easier debugging
-            const logPath = path.join(process.cwd(), "transcribe_error.log");
+            // Write stderr & lastPythonError to OS temp dir (safe in read-only Windows Program Files installs)
+            const logPath = path.join(os.tmpdir(), "alp_transcribe_error.log");
             fs.writeFile(logPath, `Exit Code: ${code}\n\nPython Error:\n${lastPythonError || "None"}\n\nStderr:\n${stderrBuf}\n`)
               .catch((writeErr) => console.error("Failed to write transcribe_error.log:", writeErr));
             
@@ -364,9 +407,7 @@ function startTranscription(track, options, onProgress) {
     promise,
     cancel() {
       cancelled = true;
-      if (activeProc && !activeProc.killed) {
-        activeProc.kill("SIGTERM");
-      }
+      terminateChildProcess(activeProc);
     },
   };
 }

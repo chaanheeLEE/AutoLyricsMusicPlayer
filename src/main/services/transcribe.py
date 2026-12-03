@@ -37,7 +37,9 @@ def parse_args(argv=None):
     parser.add_argument("--language", default=None)
     parser.add_argument("--initial_prompt", default=None)
     parser.add_argument("--beam_size", type=int, default=5)
+    parser.add_argument("--line_gap", type=float, default=1.2, help="Silence gap in seconds to split lyric lines")
     parser.add_argument("--vocal_model", default=None, help="Optional ONNX MDX-Net vocal separation model path")
+    parser.add_argument("--align_lyrics_file", default=None, help="Optional JSON file path containing official plain lyric lines for forced alignment")
     return parser.parse_args(argv)
 
 
@@ -306,6 +308,43 @@ def detect_vocal_language(target_model, audio_input, emit_fn=emit):
     return None, 0.0
 
 
+def build_segment_from_words(line_count, word_objs, prev_seg_end):
+    """Build an emitted segment payload from word tokens and clamp leading silence bleed."""
+    words = []
+    for x in word_objs:
+        w_text = x.word.strip() if getattr(x, "word", None) else ""
+        if not w_text:
+            continue
+        words.append({
+            "start": round(float(x.start), 3),
+            "end": round(float(x.end), 3),
+            "text": w_text,
+            "prob": round(float(getattr(x, "probability", 0.9) or 0.9), 3),
+        })
+
+    if not words:
+        return None
+
+    # Conservative leading-silence bleed clamp after long instrumental/intro pauses.
+    if len(words) >= 2:
+        w0 = words[0]
+        w0_dur = w0["end"] - w0["start"]
+        prior_silence = w0["start"] if prev_seg_end is None else (w0["start"] - prev_seg_end)
+        if w0_dur >= 2.2 and prior_silence >= 3.0:
+            max_w0_dur = max(0.8, min(1.5, len(w0["text"]) * 0.14))
+            w0["start"] = round(max(w0["start"], w0["end"] - max_w0_dur), 3)
+
+    return {
+        "type": "segment",
+        "id": f"line_{line_count:03d}",
+        "start": words[0]["start"],
+        "end": words[-1]["end"],
+        "text": " ".join(w["text"] for w in words),
+        "confidence": 0.9,
+        "words": words,
+    }
+
+
 def collect_segments(
     iter_segments,
     total_duration=0.0,
@@ -313,10 +352,12 @@ def collect_segments(
     progress_end=0.98,
     device_label=None,
     emit_fn=emit,
+    line_gap=1.2,
 ):
     output_lines = []
     line_count = 1
     last_emitted_pct = progress_start
+    prev_seg_end = None
 
     for seg in iter_segments:
         words = getattr(seg, "words", None)
@@ -334,52 +375,42 @@ def collect_segments(
                     prev_w = current_line_words[-1]
                     gap = w.start - prev_w.end
 
-                    # 단어 간 시간 차이가 1.2초 이상이거나, 줄바꿈 힌트가 포함되거나, 텍스트가 너무 길어지면 줄 분할
+                    # 단어 간 시간 차이가 line_gap 이상이거나, 줄바꿈 힌트가 포함되거나, 텍스트가 너무 길어지면 줄 분할
                     should_split = (
-                        gap >= 1.2
+                        gap >= line_gap
                         or "\n" in w.word
                         or len(" ".join([x.word.strip() for x in current_line_words])) > 45
                     )
 
                     if should_split:
-                        line_text = " ".join([x.word.strip() for x in current_line_words]).strip()
-                        if line_text:
-                            output_lines.append({
-                                "type": "segment",
-                                "id": f"line_{line_count:03d}",
-                                "start": round(current_line_words[0].start, 3),
-                                "end": round(current_line_words[-1].end, 3),
-                                "text": line_text,
-                                "confidence": 0.9,
-                            })
+                        seg_dict = build_segment_from_words(line_count, current_line_words, prev_seg_end)
+                        if seg_dict:
+                            output_lines.append(seg_dict)
+                            prev_seg_end = seg_dict["end"]
                             line_count += 1
                         current_line_words = [w]
                     else:
                         current_line_words.append(w)
 
             if current_line_words:
-                line_text = " ".join([x.word.strip() for x in current_line_words]).strip()
-                if line_text:
-                    output_lines.append({
-                        "type": "segment",
-                        "id": f"line_{line_count:03d}",
-                        "start": round(current_line_words[0].start, 3),
-                        "end": round(current_line_words[-1].end, 3),
-                        "text": line_text,
-                        "confidence": 0.9,
-                    })
+                seg_dict = build_segment_from_words(line_count, current_line_words, prev_seg_end)
+                if seg_dict:
+                    output_lines.append(seg_dict)
+                    prev_seg_end = seg_dict["end"]
                     line_count += 1
         else:
             text = seg.text.strip()
             if text:
+                seg_end = round(seg.end, 3)
                 output_lines.append({
                     "type": "segment",
                     "id": f"line_{line_count:03d}",
                     "start": round(seg.start, 3),
-                    "end": round(seg.end, 3),
+                    "end": seg_end,
                     "text": text,
                     "confidence": 0.9,
                 })
+                prev_seg_end = seg_end
                 line_count += 1
 
         if total_duration > 0:
@@ -527,6 +558,7 @@ def run_transcription(target_model, audio_input, resolved_device, args, has_voca
         initial_prompt=clean_prompt,
     )
     total_duration = float(getattr(info_obj, "duration", 0.0) or 0.0)
+    line_gap = float(getattr(args, "line_gap", 1.2) or 1.2)
     output_lines = collect_segments(
         iter_segments,
         total_duration=total_duration,
@@ -534,9 +566,40 @@ def run_transcription(target_model, audio_input, resolved_device, args, has_voca
         progress_end=0.98,
         device_label=whisper_device_label,
         emit_fn=emit_fn,
+        line_gap=line_gap,
     )
 
     return output_lines, info_obj
+
+
+def run_forced_alignment(target_model, audio_input, resolved_device, args, official_lines, has_vocal_audio=False, emit_fn=emit):
+    """평문 공식 가사를 오디오에 직접 강제 정렬합니다."""
+    services_dir = os.path.dirname(os.path.abspath(__file__))
+    if services_dir not in sys.path:
+        sys.path.insert(0, services_dir)
+
+    from forced_aligner import forced_align_lyrics
+
+    device_label = "GPU" if resolved_device == "cuda" else "CPU"
+    progress_start = 0.6 if has_vocal_audio else 0.1
+    emit_fn({
+        "type": "progress",
+        "stage": "aligning",
+        "percent": progress_start,
+        "deviceLabel": device_label,
+    })
+
+    lines, detected_lang = forced_align_lyrics(
+        target_model,
+        audio_input,
+        official_lines,
+        language=args.language,
+        progress_start=progress_start,
+        progress_end=0.98,
+        device_label=device_label,
+        emit_fn=emit_fn,
+    )
+    return lines, detected_lang
 
 
 def main():
@@ -557,6 +620,15 @@ def main():
         sys.exit(1)
 
     try:
+        align_official_lines = None
+        if args.align_lyrics_file:
+            with open(args.align_lyrics_file, "r", encoding="utf-8") as align_fh:
+                raw_align_lines = json.load(align_fh)
+            if isinstance(raw_align_lines, list):
+                cleaned_align = [str(line or "").strip() for line in raw_align_lines if str(line or "").strip()]
+                if cleaned_align:
+                    align_official_lines = cleaned_align
+
         cpu_threads = min(os.cpu_count() or 4, 8)
         prepared_vocal_audio = prepare_vocal_audio(args.audio_path, args.vocal_model, args.device)
         has_vocal_audio = prepared_vocal_audio is not None
@@ -579,8 +651,16 @@ def main():
         )
 
         # 런타임 실행 중 예외 처리 (lazy loading으로 인한 cublas/cudnn 지연 에러 등 방어)
+        detected_language = args.language or "unknown"
         try:
-            lines, info = run_transcription(model, audio_input, resolved_device, args, has_vocal_audio=has_vocal_audio)
+            if align_official_lines:
+                lines, detected_language = run_forced_alignment(
+                    model, audio_input, resolved_device, args, align_official_lines, has_vocal_audio=has_vocal_audio
+                )
+            else:
+                lines, info = run_transcription(model, audio_input, resolved_device, args, has_vocal_audio=has_vocal_audio)
+                if info and getattr(info, "language", None):
+                    detected_language = info.language
         except Exception as run_exc:
             err_str = str(run_exc).lower()
             if resolved_device == "cuda" and (
@@ -602,14 +682,21 @@ def main():
                 resolved_device = "cpu"
                 model = create_whisper_model(WhisperModel, args.model, "cpu", "int8", cpu_threads)
                 emit({"type": "info", "message": "Using CPU for transcription (recovered from GPU error)."})
-                lines, info = run_transcription(model, audio_input, resolved_device, args, has_vocal_audio=has_vocal_audio)
+                if align_official_lines:
+                    lines, detected_language = run_forced_alignment(
+                        model, audio_input, resolved_device, args, align_official_lines, has_vocal_audio=has_vocal_audio
+                    )
+                else:
+                    lines, info = run_transcription(model, audio_input, resolved_device, args, has_vocal_audio=has_vocal_audio)
+                    if info and getattr(info, "language", None):
+                        detected_language = info.language
             else:
                 raise run_exc
 
         for line in lines:
             emit(line)
 
-        emit({"type": "done", "count": len(lines), "language": info.language if info else (args.language or "unknown")})
+        emit({"type": "done", "count": len(lines), "language": detected_language})
 
     except FileNotFoundError as exc:
         if not os.path.exists(args.audio_path):

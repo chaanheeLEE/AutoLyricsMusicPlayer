@@ -61,16 +61,16 @@
 
   /* 테두리 및 포커스 토큰 */
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --accent: #b89eff;
-  --accent-hover: #c9b5ff;
-  --accent-strong: #9b7aff;
-  --accent-glow: rgba(184, 158, 255, 0.25);
-  --focus-ring: rgba(184, 158, 255, 0.45);
+  --accent: #b39ee6;
+  --accent-hover: #c2b1ee;
+  --accent-strong: #a08ad8;
+  --accent-glow: rgba(179, 158, 230, 0.2);
+  --focus-ring: rgba(179, 158, 230, 0.4);
 
-  /* 상태(Status) 토큰 */
-  --status-success: #7ee2b8;
-  --status-warning: #f0b35a;
-  --status-error: #ff6b7a;
+  /* 상태(Status) 토큰 — 눈이 편한 저채도 톤 */
+  --status-success: #7db8a2;
+  --status-warning: #ceb07a;
+  --status-error: #c77b82;
 
   /* 공통 간격 및 크기 토큰 (8px 그리드 기준) */
   --space-xs: 8px;
@@ -109,15 +109,15 @@
   --text-disabled: #555d6b;
 
   --border-subtle: #2a303c;
-  --accent: #42d392;
-  --accent-hover: #50e4a3;
-  --accent-strong: #31b9d9;
-  --accent-glow: rgba(66, 211, 146, 0.25);
-  --focus-ring: rgba(66, 211, 146, 0.45);
+  --accent: #55bd8d;
+  --accent-hover: #67ca9c;
+  --accent-strong: #56a7ba;
+  --accent-glow: rgba(85, 189, 141, 0.2);
+  --focus-ring: rgba(85, 189, 141, 0.4);
 
-  --status-success: #42d392;
-  --status-warning: #f0b35a;
-  --status-error: #ff5c5c;
+  --status-success: #61b890;
+  --status-warning: #ccb07c;
+  --status-error: #c47d7d;
 }
 
 * {

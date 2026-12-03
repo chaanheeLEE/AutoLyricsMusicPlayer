@@ -633,23 +633,24 @@
 
 .btn-model-action.btn-download {
   background: var(--surface-selected);
-  border-color: rgba(66, 211, 146, 0.35);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
   color: var(--accent);
 }
 
 .btn-model-action.btn-download:hover:not(:disabled) {
-  background: rgba(66, 211, 146, 0.2);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .btn-model-action.btn-delete {
-  color: var(--status-error);
-  border-color: rgba(255, 92, 92, 0.3);
-  background: rgba(255, 92, 92, 0.08);
+  color: color-mix(in srgb, var(--status-error) 85%, var(--text-secondary));
+  border-color: color-mix(in srgb, var(--status-error) 28%, var(--border-subtle));
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .btn-model-action.btn-delete:hover:not(:disabled) {
-  background: rgba(255, 92, 92, 0.18);
-  border-color: var(--status-error);
+  background: color-mix(in srgb, var(--status-error) 12%, transparent);
+  border-color: color-mix(in srgb, var(--status-error) 55%, var(--border-subtle));
+  color: var(--status-error);
 }
 
 .btn-model-action:disabled {
@@ -662,8 +663,8 @@
    Onboarding Modal UI Styles
 ========================================================= */
 .onboarding-dialog {
-  min-width: 560px;
-  max-width: 600px;
+  min-width: 440px;
+  max-width: 490px;
   width: 92vw;
   border-radius: var(--radius-lg);
   background: var(--surface-panel);
@@ -678,7 +679,7 @@
 }
 
 .onboarding-header {
-  padding: 24px 24px 16px;
+  padding: 22px 24px 14px;
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
@@ -693,7 +694,7 @@
   padding: 4px 10px;
   border-radius: 999px;
   background: var(--surface-selected);
-  border: 1px solid rgba(184, 158, 255, 0.3);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border-subtle));
   color: var(--accent);
   font-size: 0.7rem;
   font-weight: 800;
@@ -705,51 +706,33 @@
 }
 
 .onboarding-header h2 {
-  font-size: 1.25rem;
+  font-size: 1.2rem;
   font-weight: 700;
   margin: 0;
   color: var(--text-primary);
 }
 
 .onboarding-desc {
-  font-size: 0.82rem;
+  font-size: 0.81rem;
   color: var(--text-secondary);
   line-height: 1.5;
   margin: 0;
 }
 
 .onboarding-options {
-  padding: 18px 24px;
+  padding: 16px 24px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.onboarding-card {
+.onboarding-summary-card {
   display: flex;
   align-items: flex-start;
   padding: 14px 16px;
   border-radius: 10px;
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-hover);
-  cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease;
-}
-
-.onboarding-card:hover {
-  border-color: var(--accent);
-}
-
-.onboarding-card.selected {
-  border-color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border-subtle));
   background: var(--surface-selected);
-}
-
-.onboarding-card input[type="radio"] {
-  margin-right: 12px;
-  margin-top: 3px;
-  accent-color: var(--accent);
-  cursor: pointer;
 }
 
 .onboarding-card-body {
@@ -776,7 +759,7 @@
   font-size: 0.78rem;
   color: var(--text-secondary);
   margin: 0;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .onboarding-card-foot {
@@ -792,6 +775,56 @@
   font-size: 0.72rem;
   color: var(--accent);
   font-weight: 600;
+}
+
+.onboarding-cloud-notice {
+  margin: 4px 0 0;
+  font-size: 0.73rem;
+  color: var(--status-warning);
+  line-height: 1.4;
+}
+
+.onboarding-advanced {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-hover);
+  padding: 8px 12px;
+}
+
+.onboarding-advanced summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.onboarding-advanced[open] summary {
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+
+.onboarding-advanced-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.onboarding-model-select {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-app);
+  color: var(--text-primary);
+  font-size: 0.78rem;
+}
+
+.onboarding-footnote {
+  margin: 2px 0 0;
+  font-size: 0.73rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
 }
 
 .onboarding-progress-box {
@@ -877,9 +910,9 @@
 }
 
 .cuda-status-badge.not-installed {
-  background: rgba(255, 92, 92, 0.1);
+  background: color-mix(in srgb, var(--status-error) 10%, transparent);
   color: var(--status-error);
-  border: 1px solid rgba(255, 92, 92, 0.28);
+  border: 1px solid color-mix(in srgb, var(--status-error) 28%, var(--border-subtle));
 }
 
 .cuda-status-badge.no-gpu {
@@ -921,18 +954,19 @@
 }
 
 .btn-cuda-action.btn-download:hover:not(:disabled) {
-  background: #50e4a3;
+  background: var(--accent-hover);
 }
 
 .btn-cuda-action.btn-delete {
-  color: var(--status-error);
-  border-color: rgba(255, 92, 92, 0.3);
-  background: rgba(255, 92, 92, 0.08);
+  color: color-mix(in srgb, var(--status-error) 85%, var(--text-secondary));
+  border-color: color-mix(in srgb, var(--status-error) 28%, var(--border-subtle));
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .btn-cuda-action.btn-delete:hover:not(:disabled) {
-  background: rgba(255, 92, 92, 0.18);
-  border-color: var(--status-error);
+  background: color-mix(in srgb, var(--status-error) 12%, transparent);
+  border-color: color-mix(in srgb, var(--status-error) 55%, var(--border-subtle));
+  color: var(--status-error);
 }
 
 .btn-cuda-action.btn-reinstall {
@@ -976,4 +1010,66 @@
   font-size: 0.72rem;
   color: var(--text-secondary);
   text-align: right;
+}
+
+/* Plain Lyrics Modal */
+.plain-lyrics-modal {
+  max-width: 600px;
+  width: 92vw;
+}
+
+.plain-lyrics-source-hint {
+  margin: 0 0 10px;
+  font-size: 0.76rem;
+  color: var(--accent);
+}
+
+.plain-lyrics-source-hint:empty {
+  display: none;
+}
+
+.plain-lyrics-textarea-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.plain-lyrics-textarea-wrap label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.plain-lyrics-textarea-wrap textarea {
+  width: 100%;
+  min-height: 210px;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-app);
+  color: var(--text-primary);
+  line-height: 1.5;
+  font-size: 0.84rem;
+}
+
+.plain-lyrics-meta-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.plain-embed-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  margin-bottom: 14px;
+}
+
+.plain-embed-checkbox input[type="checkbox"] {
+  accent-color: var(--accent);
+  cursor: pointer;
 }

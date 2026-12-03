@@ -69,9 +69,11 @@ async function loadLyricsCache(track) {
       }
     }
     if (cached.embeddedPlainLyrics?.length > 0 && !cached.plainLyricsSource) {
-      cached.plainLyricsSource = cached.hasEmbeddedLyrics
-        ? LYRICS_SOURCE.EMBEDDED_PLAIN
-        : LYRICS_SOURCE.LRCLIB_CACHED;
+      cached.plainLyricsSource = cached.metadata?.source === LYRICS_SOURCE.USER_PLAIN
+        ? LYRICS_SOURCE.USER_PLAIN
+        : (cached.hasEmbeddedLyrics
+          ? LYRICS_SOURCE.EMBEDDED_PLAIN
+          : LYRICS_SOURCE.LRCLIB_CACHED);
     }
     lyricsRamCache.set(track.cacheKey, cached);
     return cached;
@@ -122,7 +124,11 @@ async function saveLyricsCache(payload) {
     : (typeof existing?.hasEmbeddedLyrics === "boolean" ? existing.hasEmbeddedLyrics : isEmbeddedSource);
   const plainLyricsSource = payload.plainLyricsSource || (
     payload.embeddedPlainLyrics
-      ? (existing?.plainLyricsSource || (isEmbeddedSource ? LYRICS_SOURCE.EMBEDDED_PLAIN : null))
+      ? (existing?.plainLyricsSource || (
+        payload.metadata?.source === LYRICS_SOURCE.USER_PLAIN
+          ? LYRICS_SOURCE.USER_PLAIN
+          : (isEmbeddedSource ? LYRICS_SOURCE.EMBEDDED_PLAIN : null)
+      ))
       : null
   );
 

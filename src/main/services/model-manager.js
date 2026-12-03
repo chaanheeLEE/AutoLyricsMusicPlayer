@@ -25,9 +25,9 @@ const SUPPORTED_MODELS = [
     repoId: "Systran/faster-whisper-base",
     sizeLabel: "약 145 MB",
     estimatedBytes: 145 * 1024 * 1024,
-    description: "빠른 시작 및 저사양 PC에 적합한 표준 모델",
+    description: "가장 가볍고 빠르게 시작하는 저사양 PC용 경량 모델",
     recommended: false,
-    badge: "기본값"
+    badge: "경량"
   },
   {
     id: "small",
@@ -36,8 +36,9 @@ const SUPPORTED_MODELS = [
     repoId: "Systran/faster-whisper-small",
     sizeLabel: "약 480 MB",
     estimatedBytes: 480 * 1024 * 1024,
-    description: "일반 대화 및 노래에 적당한 품질과 속도",
-    recommended: false
+    description: "로컬 강제 정렬과 일반 전사 모두 안정적인 균형 권장 모델",
+    recommended: true,
+    badge: "권장"
   },
   {
     id: "large-v3-turbo",

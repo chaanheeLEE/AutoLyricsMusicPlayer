@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld("lyricsPlayer", {
   getTrackAlbumArt: (payload) => ipcRenderer.invoke("track:get-album-art", payload),
   getTrackMetadata: (payload) => ipcRenderer.invoke("track:get-metadata", payload),
   prefetchTrack: (track) => ipcRenderer.invoke("track:prefetch", track),
+  checkTrackExists: (filePath) => ipcRenderer.invoke("track:check-exists", filePath),
+  relocateTrack: (track) => ipcRenderer.invoke("track:relocate", track),
   loadCachedLyrics: (track) => ipcRenderer.invoke("lyrics-cache:load", track),
   saveCachedLyrics: (payload) => ipcRenderer.invoke("lyrics-cache:save", payload),
   deleteTrackCache: (track) => ipcRenderer.invoke("lyrics-cache:delete-track", track),

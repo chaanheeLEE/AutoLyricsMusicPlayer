@@ -7,25 +7,26 @@
     loading_model: "모델 불러오는 중…",
     converting: "오디오 변환 중…",
     isolating_vocals: "보컬 분리 중…",
-    transcribing: "AI 가사 분석 중…",
-    gemini_uploading: "Gemini에 음원 업로드 중…",
-    gemini_transcribing: "Gemini 가사 분석 중…",
+    transcribing: "AI 전사 중…",
+    aligning: "가사 싱크 맞추는 중…",
+    gemini_uploading: "클라우드 AI에 음원 업로드 중…",
+    gemini_transcribing: "클라우드 AI 전사 중…",
     align_scraping: "공식 가사 검색 중…",
-    align_gemini: "AI 정밀 가사 정합 중…",
-    align_gemini_fallback: "AI 서버 혼잡 · 예비 모델로 정합 재시도 중…",
+    align_gemini: "AI 가사 보정 중…",
+    align_gemini_fallback: "AI 서버 혼잡 · 예비 모델로 보정 재시도 중…",
     saving: "저장 중…",
     cancelled: "취소됨",
   });
 
   const ALIGN_FALLBACK_MESSAGES = Object.freeze({
-    scrape_timeout: "AI 정합 실패 (공식 가사 검색 시간 초과) · 'AI 정합'으로 다시 시도할 수 있습니다",
-    scrape_not_found: "AI 정합 실패 (일치하는 공식 가사 미발견) · 'AI 정합'으로 다시 시도할 수 있습니다",
-    empty_official_lyrics: "AI 정합 실패 (일치하는 공식 가사 미발견) · 'AI 정합'으로 다시 시도할 수 있습니다",
-    gemini_timeout: "AI 정합 실패 (Gemini 응답 시간 초과) · 'AI 정합'으로 다시 시도할 수 있습니다",
-    gemini_overloaded: "AI 정합 실패 (서버 혼잡 · 503) · 잠시 후 'AI 정합'으로 다시 시도하세요",
-    gemini_rate_limited: "AI 정합 실패 (요청 한도 초과 · 429) · 잠시 후 'AI 정합'으로 다시 시도하세요",
-    gemini_api_error: "AI 정합 실패 (Gemini API 오류) · 'AI 정합'으로 다시 시도할 수 있습니다",
-    no_valid_matches: "AI 정합 실패 (가사 싱크 매칭 불가) · 'AI 정합'으로 다시 시도할 수 있습니다",
+    scrape_timeout: "AI 가사 보정 실패 (공식 가사 검색 시간 초과) · 'AI 가사 보정'으로 다시 시도할 수 있습니다",
+    scrape_not_found: "AI 가사 보정 실패 (일치하는 공식 가사 미발견) · 'AI 가사 보정'으로 다시 시도할 수 있습니다",
+    empty_official_lyrics: "AI 가사 보정 실패 (일치하는 공식 가사 미발견) · 'AI 가사 보정'으로 다시 시도할 수 있습니다",
+    gemini_timeout: "AI 가사 보정 실패 (AI 응답 시간 초과) · 'AI 가사 보정'으로 다시 시도할 수 있습니다",
+    gemini_overloaded: "AI 가사 보정 실패 (서버 혼잡 · 503) · 잠시 후 'AI 가사 보정'으로 다시 시도하세요",
+    gemini_rate_limited: "AI 가사 보정 실패 (요청 한도 초과 · 429) · 잠시 후 'AI 가사 보정'으로 다시 시도하세요",
+    gemini_api_error: "AI 가사 보정 실패 (클라우드 AI API 오류) · 'AI 가사 보정'으로 다시 시도할 수 있습니다",
+    no_valid_matches: "AI 가사 보정 실패 (가사 싱크 매칭 불가) · 'AI 가사 보정'으로 다시 시도할 수 있습니다",
   });
 
   function normalizeDeviceLabel(rawLabel) {
@@ -100,7 +101,12 @@
     return (willAutoAlign || Boolean(hasPlainLyrics)) ? 2 : 3;
   }
 
-  function resolvePersistedPlainLyrics(embeddedLyricsLines, plainLyricsSource, officialLyricsLines) {
+  function resolvePersistedPlainLyrics(
+    embeddedLyricsLines,
+    plainLyricsSource,
+    officialLyricsLines,
+    officialPlainSource = "lrclib_cached"
+  ) {
     if (Array.isArray(embeddedLyricsLines) && embeddedLyricsLines.length > 0) {
       return {
         lines: embeddedLyricsLines,
@@ -110,10 +116,52 @@
     if (Array.isArray(officialLyricsLines) && officialLyricsLines.length > 0) {
       return {
         lines: officialLyricsLines,
-        source: "lrclib_cached"
+        source: officialPlainSource || "lrclib_cached"
       };
     }
     return { lines: null, source: null };
+  }
+
+  function resolveSyncPlan({
+    settings = {},
+    embeddedLyricsLines = null,
+    plainLyricsSource = null,
+    skipForcedAlign = false,
+    lyricsCore = defaultLyricsCore
+  } = {}) {
+    const cleanPlainLines = lyricsCore.normalizePlainLyricsLines(embeddedLyricsLines);
+    const sttEngine = settings?.sttEngine || "whisper";
+
+    if (sttEngine === "gemini") {
+      return {
+        mode: "gemini",
+        alignLyricsLines: [],
+        plainLyricsSource: plainLyricsSource || null,
+        allowLrclibPreLookup: false
+      };
+    }
+    if (skipForcedAlign) {
+      return {
+        mode: "whisper",
+        alignLyricsLines: [],
+        plainLyricsSource: plainLyricsSource || null,
+        allowLrclibPreLookup: false
+      };
+    }
+    if (cleanPlainLines.length > 0) {
+      return {
+        mode: "forced_align",
+        alignLyricsLines: cleanPlainLines,
+        plainLyricsSource: plainLyricsSource || null,
+        allowLrclibPreLookup: false
+      };
+    }
+    return {
+      mode: "whisper_or_prelookup",
+      alignLyricsLines: [],
+      plainLyricsSource: null,
+      allowLrclibPreLookup: settings?.lrclibPreLookup !== false
+    };
   }
 
   class LyricsJobManager {
@@ -132,7 +180,6 @@
       this.analyzeButton = this._q("#analyzeButton");
       this.cancelButton = this._q("#cancelButton");
       this.alignButton = this._q("#alignButton");
-      this.mainAnalyzeButton = this._q("#mainAnalyzeButton");
       this.mainCancelButton = this._q("#mainCancelButton");
       this.mainAlignButton = this._q("#mainAlignButton");
       this.trackStatus = this._q("#trackStatus");
@@ -163,9 +210,9 @@
     }
 
     _initEvents() {
-      [this.analyzeButton, this.mainAnalyzeButton].forEach((btn) => {
-        if (btn) btn.addEventListener("click", () => this.handleAnalyzeClick());
-      });
+      if (this.analyzeButton) {
+        this.analyzeButton.addEventListener("click", () => this.handleAnalyzeClick());
+      }
       [this.cancelButton, this.mainCancelButton].forEach((btn) => {
         if (btn) btn.addEventListener("click", () => this.handleCancelClick());
       });
@@ -196,10 +243,6 @@
           this._setTrackStatus(`오류: ${action.message}`);
         }
       }
-    }
-
-    _normalizeDeviceLabel(rawLabel) {
-      return normalizeDeviceLabel(rawLabel);
     }
 
     _resolveTrackDuration(track) {
@@ -248,12 +291,8 @@
       }
     }
 
-    _formatAlignFallbackMessage(result) {
-      return formatAlignFallbackMessage(result);
-    }
-
-    _setTranscribingUI(isTranscribing, isAligning = false) {
-      const analyzeButtons = [this.analyzeButton, this.mainAnalyzeButton];
+    _setTranscribingUI(isTranscribing) {
+      const analyzeButtons = [this.analyzeButton];
       const cancelButtons = [this.cancelButton, this.mainCancelButton];
       const alignButtons = [this.alignButton, this.mainAlignButton];
 
@@ -273,6 +312,7 @@
             btn.classList?.remove?.("align-suggested");
           }
         });
+        if (this.callbacks.updateAnalyzeButtonState) this.callbacks.updateAnalyzeButtonState();
       } else {
         cancelButtons.forEach((btn) => {
           if (btn) {
@@ -347,7 +387,7 @@
       }
     }
 
-    async handleAnalyzeClick({ isAuto = false, expectedTrackKey = null } = {}) {
+    async handleAnalyzeClick({ isAuto = false, expectedTrackKey = null, skipForcedAlign = false } = {}) {
       if (!this.state.track) {
         this.state.isAutoAnalyzing = false;
         return;
@@ -356,6 +396,13 @@
         return;
       }
       if (this.state.isTranscribing) {
+        return;
+      }
+      const trackIdentity = this.state.track.cacheKey || this.state.track.path;
+      if (this.state.missingTrackKey && this.state.missingTrackKey === trackIdentity) {
+        this.state.isAutoAnalyzing = false;
+        this._setTrackStatus("원본 음원 파일을 찾을 수 없습니다. 상단 배너에서 파일을 다시 찾아주세요.");
+        this.callbacks.updateAlignmentNotice?.();
         return;
       }
 
@@ -383,6 +430,14 @@
       const targetPlainLyricsSource = this.state.plainLyricsSource || null;
       const targetSettings = { ...(this.state.settings || {}) };
 
+      const plan = resolveSyncPlan({
+        settings: targetSettings,
+        embeddedLyricsLines: targetEmbeddedLyrics,
+        plainLyricsSource: targetPlainLyricsSource,
+        skipForcedAlign,
+        lyricsCore: this.lyricsCore
+      });
+
       const jobId = ++this.jobSeq;
       this.activeJobId = jobId;
       this.activeTrackKey = originalTrackKey;
@@ -390,16 +445,36 @@
       this.state.isTranscribing = true;
       this.state.isAutoAnalyzing = Boolean(isAuto);
       this.state.alignSuggestedTrackKey = null;
-      this._setTranscribingUI(true, false);
+      this.state.lastAlignmentQuality = null;
+      this.state.lrclibMissedTrackKey = null;
+      this.state.alignmentNoticeDismissedTrackKey = null;
+      this.callbacks.updateAlignmentNotice?.();
+      this._setTranscribingUI(true);
 
-      const options = { ...targetSettings, jobId };
+      const options = {
+        ...targetSettings,
+        jobId,
+        skipForcedAlign: Boolean(skipForcedAlign),
+        lrclibPreLookup: plan.allowLrclibPreLookup
+      };
 
-      if (options.sttEngine === "gemini") {
-        this.showProgress("Gemini에 음원 업로드 중…", 0.1);
-        this._setTrackStatus("Uploading & Analyzing…");
+      if (plan.mode === "gemini") {
+        this.showProgress("클라우드 AI에 음원 업로드 중…", 0.1);
+        this._setTrackStatus("클라우드 AI 전사 준비 중…");
+      } else if (plan.allowLrclibPreLookup) {
+        this.showProgress("공식 가사 검색 중…", 0.05);
+        this._setTrackStatus("공식 가사 확인 및 싱크 생성 중…");
       } else {
         this.showProgress("오디오 변환 중…", 0);
-        this._setTrackStatus("Analyzing…");
+        this._setTrackStatus("가사 싱크 생성 중…");
+      }
+
+      const hasExplicitPlainLines = plan.alignLyricsLines.length > 0;
+      if (hasExplicitPlainLines) {
+        options.alignLyricsLines = plan.alignLyricsLines;
+        if (plan.plainLyricsSource) {
+          options.plainLyricsSource = plan.plainLyricsSource;
+        }
       }
 
       options.initialPrompt = buildOpeningPromptHint(targetEmbeddedLyrics);
@@ -408,11 +483,21 @@
         isAuto,
         autoAnalyzeMode: targetSettings.autoAnalyzeMode,
         geminiApiKey: targetSettings.geminiApiKey,
-        hasPlainLyrics: Boolean(targetEmbeddedLyrics && targetEmbeddedLyrics.length > 0)
+        hasPlainLyrics: hasExplicitPlainLines
       });
 
-      const sttSource = options.sttEngine === "gemini" ? "gemini" : "whisper";
       const result = await this.api?.startTranscription?.(targetTrack, options);
+      const resolvedSource = result?.source || (
+        plan.mode === "gemini"
+          ? "gemini"
+          : (plan.mode === "forced_align" ? "forced_align" : "whisper")
+      );
+      const persistedPlain = resolvePersistedPlainLyrics(
+        targetEmbeddedLyrics,
+        targetPlainLyricsSource,
+        result?.officialLyricsLines,
+        result?.plainLyricsSource || "lrclib_cached"
+      );
 
       // 작업 중 다른 곡으로 전환되었거나 취소된 경우: 현재 화면 상태를 건드리지 않고 원곡 캐시만 안전 저장
       if (!this._isCurrentJob(jobId, originalTrackKey)) {
@@ -420,9 +505,9 @@
           await this._saveBackgroundResult(
             targetTrack,
             result.lyrics,
-            targetEmbeddedLyrics,
-            sttSource,
-            targetPlainLyricsSource
+            persistedPlain.lines,
+            resolvedSource,
+            persistedPlain.source
           );
         }
         return;
@@ -434,8 +519,21 @@
       }
 
       if (result?.ok && result.lyrics?.length > 0) {
+        if (persistedPlain.lines) {
+          this.state.embeddedLyricsLines = persistedPlain.lines;
+          this.state.plainLyricsSource = persistedPlain.source;
+        }
         this.state.lyrics = result.lyrics;
-        this.state.lyricsSource = sttSource;
+        this.state.lyricsSource = resolvedSource;
+
+        const alignmentQuality = resolvedSource === "forced_align"
+          ? (result.alignmentQuality || this.lyricsCore?.evaluateForcedAlignmentQuality?.(result.lyrics) || null)
+          : null;
+        this.state.lastAlignmentQuality = alignmentQuality;
+        this.state.lrclibMissedTrackKey = (resolvedSource === "whisper" && result?.lrclibMissed && !skipForcedAlign)
+          ? originalTrackKey
+          : null;
+
         this.lyricsViewer?.setOffset?.(0);
         this.lyricsViewer?.render?.();
         this.lyricsViewer?.updateActive?.(this.player?.getCurrentTime?.(), this.player?.isPlaying?.());
@@ -445,14 +543,36 @@
               track: targetTrack,
               lyrics: result.lyrics,
               syncOffset: 0,
-              embeddedPlainLyrics: targetEmbeddedLyrics,
-              plainLyricsSource: targetPlainLyricsSource,
-              metadata: { source: sttSource }
+              embeddedPlainLyrics: persistedPlain.lines,
+              plainLyricsSource: persistedPlain.source,
+              metadata: { source: resolvedSource }
             })
           : Promise.resolve());
 
         if (this.callbacks.updateDeleteCacheButtonState) {
           this.callbacks.updateDeleteCacheButtonState();
+        }
+        this.callbacks.updateAlignmentNotice?.();
+
+        if (resolvedSource === "forced_align") {
+          this.state.alignSuggestedTrackKey = null;
+          if (alignmentQuality?.isLowConfidence) {
+            this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · 정확도 확인 필요 — 가사 텍스트 수정 또는 AI 전사 전환 권장)`);
+          } else {
+            const sourceLabel = this.lyricsCore?.resolvePlainLyricsSourceLabel
+              ? this.lyricsCore.resolvePlainLyricsSourceLabel(persistedPlain.source)
+              : "저장된 가사 텍스트";
+            this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · ${sourceLabel} 기준)`);
+          }
+          this._finishJobIfCurrent(jobId);
+          return;
+        }
+
+        if (skipForcedAlign) {
+          this.state.alignSuggestedTrackKey = null;
+          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄).`);
+          this._finishJobIfCurrent(jobId);
+          return;
         }
 
         if (isAuto && targetSettings.autoAnalyzeMode === "align") {
@@ -461,26 +581,35 @@
               jobId,
               targetTrack,
               whisperLyrics: result.lyrics,
-              embeddedLyricsLines: targetEmbeddedLyrics,
-              plainLyricsSource: targetPlainLyricsSource,
+              embeddedLyricsLines: persistedPlain.lines,
+              plainLyricsSource: persistedPlain.source,
               settings: targetSettings,
               fromAutoAnalyze: true
             });
             return;
           }
           this.state.alignSuggestedTrackKey = null;
-          this._setTrackStatus(`1차 분석 완료 (${result.lyrics.length}줄) · Gemini API Key 미설정으로 AI 정합 건너뜀`);
+          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · API 키 미설정으로 AI 가사 보정 건너뜀`);
           this._finishJobIfCurrent(jobId);
           return;
         }
 
         if ((targetSettings.geminiApiKey || "").trim().length > 0) {
           this.state.alignSuggestedTrackKey = originalTrackKey;
-          this._setTrackStatus(`1차 분석 완료 (${result.lyrics.length}줄) · 'AI 정합'으로 공식 가사에 맞출 수 있습니다.`);
+          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · 'AI 가사 보정'으로 공식 가사에 맞출 수 있습니다.`);
         } else {
           this.state.alignSuggestedTrackKey = null;
-          this._setTrackStatus(`1차 분석 완료 (${result.lyrics.length}줄).`);
+          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄).`);
         }
+        this._finishJobIfCurrent(jobId);
+        return;
+      }
+
+      if (result?.errorCode === "file_not_found") {
+        this.state.missingTrackKey = originalTrackKey || targetTrack.path;
+        this._setTrackStatus("원본 음원 파일을 찾을 수 없습니다. 파일이 이동·삭제되었거나 이름이 변경되었을 수 있습니다.");
+        this.callbacks.updateTrackStatusBadge?.();
+        this.callbacks.updateAlignmentNotice?.();
         this._finishJobIfCurrent(jobId);
         return;
       }
@@ -510,10 +639,17 @@
       if (this.state.isTranscribing) {
         return;
       }
+      const trackIdentity = this.state.track.cacheKey || this.state.track.path;
+      if (this.state.missingTrackKey && this.state.missingTrackKey === trackIdentity) {
+        this.state.isAutoAnalyzing = false;
+        this._setTrackStatus("원본 음원 파일을 찾을 수 없습니다. 상단 배너에서 파일을 다시 찾아주세요.");
+        this.callbacks.updateAlignmentNotice?.();
+        return;
+      }
 
       const apiKey = this.state.settings.geminiApiKey || "";
       if (!apiKey.trim()) {
-        this._setTrackStatus("Gemini API Key is required for AI Alignment. Please configure it in settings.");
+        this._setTrackStatus("AI 가사 보정을 사용하려면 설정에서 클라우드 AI API 키를 입력해주세요.");
         this.settingsView?.open?.();
         return;
       }
@@ -553,12 +689,12 @@
       this.activeStage = "aligning";
       this.state.isTranscribing = true;
       this.state.alignSuggestedTrackKey = null;
-      this._setTranscribingUI(true, true);
-      this.showProgress("AI 정밀 가사 정합 준비 중…", 0.2);
+      this._setTranscribingUI(true);
+      this.showProgress("AI 가사 보정 준비 중…", 0.2);
       this._setTrackStatus(
         fromAutoAnalyze
-          ? "1차 분석 완료 · AI 정밀 가사 정합 중…"
-          : "AI 정밀 가사 정합 중…"
+          ? "AI 전사 완료 · AI 가사 보정 중…"
+          : "AI 가사 보정 중…"
       );
 
       try {
@@ -608,7 +744,7 @@
               result.errorDetail
             );
             this.state.alignSuggestedTrackKey = originalTrackKey;
-            this._setTrackStatus(this._formatAlignFallbackMessage(result));
+            this._setTrackStatus(formatAlignFallbackMessage(result));
             if ((!embeddedLyricsLines || embeddedLyricsLines.length === 0) && persistedPlainLyrics && this.callbacks.persistLyricsImmediately) {
               await this.callbacks.persistLyricsImmediately({
                 track: targetTrack,
@@ -623,7 +759,7 @@
             const sourceLabel = this.lyricsCore?.resolvePlainLyricsSourceLabel
               ? this.lyricsCore.resolvePlainLyricsSourceLabel(result.lyricsSource)
               : (result.lyricsSource === "embedded" ? "내장 가사" : "웹 가사");
-            this._setTrackStatus(`AI 가사 정합 완료 (${result.lyrics.length}줄 · ${sourceLabel} 기준)`);
+            this._setTrackStatus(`AI 가사 보정 완료 (${result.lyrics.length}줄 · ${sourceLabel} 기준)`);
             await (this.callbacks.persistLyricsImmediately
               ? this.callbacks.persistLyricsImmediately({
                   track: targetTrack,
@@ -644,13 +780,13 @@
         } else {
           console.error("[JobManager] Alignment failed:", result?.error);
           this.state.alignSuggestedTrackKey = originalTrackKey;
-          this._setTrackStatus(`AI Alignment failed: ${result?.error || "unknown error"}`);
+          this._setTrackStatus(`AI 가사 보정 실패: ${result?.error || "알 수 없는 오류"}`);
         }
       } catch (error) {
         console.error("[JobManager] Alignment exception:", error);
         if (this._isCurrentJob(jobId, originalTrackKey)) {
           this.state.alignSuggestedTrackKey = originalTrackKey;
-          this._setTrackStatus(`AI Alignment failed: ${error.message}`);
+          this._setTrackStatus(`AI 가사 보정 실패: ${error.message}`);
         }
       } finally {
         this._finishJobIfCurrent(jobId);
@@ -668,7 +804,8 @@
     formatAlignFallbackMessage,
     buildOpeningPromptHint,
     resolveAdaptiveBeamSize,
-    resolvePersistedPlainLyrics
+    resolvePersistedPlainLyrics,
+    resolveSyncPlan
   };
 
   if (typeof module !== "undefined" && module.exports) {
@@ -686,7 +823,8 @@
       formatAlignFallbackMessage,
       buildOpeningPromptHint,
       resolveAdaptiveBeamSize,
-      resolvePersistedPlainLyrics
+      resolvePersistedPlainLyrics,
+      resolveSyncPlan
     };
   }
 })(typeof window !== "undefined" ? window : globalThis);

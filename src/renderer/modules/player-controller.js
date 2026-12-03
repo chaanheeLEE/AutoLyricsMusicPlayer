@@ -5,21 +5,37 @@ const ICON_VOLUME_MUTE = `<svg width="18" height="18" viewBox="0 0 24 24" fill="
 const ICON_REPEAT_ALL = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
 const ICON_REPEAT_ONE = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/><path d="M11 10h1v4"/></svg>`;
 
+const VOLUME_STORAGE_KEY = "player_volume";
+const DEFAULT_VOLUME = 0.85;
+
+function clampVolume(value, fallback = DEFAULT_VOLUME) {
+  if (value === null || value === undefined || value === "") {
+    return fallback;
+  }
+  const num = Number(value);
+  if (!Number.isFinite(num)) {
+    return fallback;
+  }
+  return Math.min(1, Math.max(0, num));
+}
+
 class PlayerController {
-  constructor(state, callbacks) {
+  constructor(state, callbacks, runtime = {}) {
     this.state = state;
-    this.callbacks = callbacks; // { onTimeUpdate, onStateChange, onEnded, onPrev, onNext }
-    this.audio = document.querySelector("#audio");
-    this.playButton = document.querySelector("#playButton");
-    this.prevButton = document.querySelector("#prevButton");
-    this.nextButton = document.querySelector("#nextButton");
-    this.seekBar = document.querySelector("#seekBar");
-    this.volumeBar = document.querySelector("#volumeBar");
-    this.volumeIcon = document.querySelector("#volumeIcon");
-    this.currentTimeLabel = document.querySelector("#currentTime");
-    this.durationLabel = document.querySelector("#duration");
-    this.shuffleButton = document.querySelector("#shuffleButton");
-    this.repeatButton = document.querySelector("#repeatButton");
+    this.callbacks = callbacks || {}; // { onTimeUpdate, onStateChange, onEnded, onPrev, onNext }
+    const doc = runtime.doc || (typeof document !== "undefined" ? document : null);
+    this.storage = runtime.storage || (typeof localStorage !== "undefined" ? localStorage : null);
+    this.audio = doc?.querySelector?.("#audio") || null;
+    this.playButton = doc?.querySelector?.("#playButton") || null;
+    this.prevButton = doc?.querySelector?.("#prevButton") || null;
+    this.nextButton = doc?.querySelector?.("#nextButton") || null;
+    this.seekBar = doc?.querySelector?.("#seekBar") || null;
+    this.volumeBar = doc?.querySelector?.("#volumeBar") || null;
+    this.volumeIcon = doc?.querySelector?.("#volumeIcon") || null;
+    this.currentTimeLabel = doc?.querySelector?.("#currentTime") || null;
+    this.durationLabel = doc?.querySelector?.("#duration") || null;
+    this.shuffleButton = doc?.querySelector?.("#shuffleButton") || null;
+    this.repeatButton = doc?.querySelector?.("#repeatButton") || null;
 
     this._initEvents();
   }
@@ -34,9 +50,7 @@ class PlayerController {
     }
 
     this.volumeBar.addEventListener("input", () => {
-      this.audio.volume = Number(this.volumeBar.value);
-      this.updateVolumeFill();
-      this.updateVolumeIcon();
+      this._applyVolume(Number(this.volumeBar.value), { persist: true });
     });
 
     this.seekBar.addEventListener("input", () => {
@@ -98,11 +112,56 @@ class PlayerController {
       this.callbacks.onEnded();
     });
 
-    this.audio.volume = Number(this.volumeBar.value);
-    this.updateVolumeFill();
-    this.updateVolumeIcon();
+    this.audio.addEventListener("error", () => {
+      if (this.state.track?.path && typeof this.callbacks.onAudioError === "function") {
+        this.callbacks.onAudioError(this.state.track);
+      }
+    });
+
+    const initialVol = this._readSavedVolume(clampVolume(this.volumeBar?.value, DEFAULT_VOLUME));
+    this._applyVolume(initialVol, { persist: false });
     this.updateSeekFill();
     this.updateRepeatUI();
+  }
+
+  _readSavedVolume(fallback = DEFAULT_VOLUME) {
+    try {
+      const raw = this.storage?.getItem?.(VOLUME_STORAGE_KEY);
+      if (raw === null || raw === undefined || raw === "") {
+        return clampVolume(fallback, DEFAULT_VOLUME);
+      }
+      return clampVolume(raw, clampVolume(fallback, DEFAULT_VOLUME));
+    } catch {
+      return clampVolume(fallback, DEFAULT_VOLUME);
+    }
+  }
+
+  _persistVolume(vol) {
+    try {
+      this.storage?.setItem?.(VOLUME_STORAGE_KEY, String(vol));
+    } catch {
+      // 스토리지 접근 불가 환경에서는 무시
+    }
+  }
+
+  _applyVolume(vol, { persist = true } = {}) {
+    const clamped = clampVolume(vol, DEFAULT_VOLUME);
+    if (this.audio) {
+      this.audio.volume = clamped;
+    }
+    if (this.volumeBar) {
+      this.volumeBar.value = String(clamped);
+    }
+    if (clamped > 0) {
+      this.state.savedVolume = clamped;
+    } else if (!(Number.isFinite(this.state.savedVolume) && this.state.savedVolume > 0)) {
+      this.state.savedVolume = DEFAULT_VOLUME;
+    }
+    this.updateVolumeFill();
+    this.updateVolumeIcon();
+    if (persist) {
+      this._persistVolume(clamped);
+    }
   }
 
   updateSeekFill() {
@@ -218,10 +277,7 @@ class PlayerController {
   }
 
   setVolume(vol) {
-    this.audio.volume = vol;
-    this.volumeBar.value = String(vol);
-    this.updateVolumeFill();
-    this.updateVolumeIcon();
+    this._applyVolume(vol, { persist: true });
   }
 
   setEnabled(enabled) {
@@ -236,4 +292,9 @@ class PlayerController {
   }
 }
 
-window.PlayerController = PlayerController;
+if (typeof window !== "undefined") {
+  window.PlayerController = PlayerController;
+}
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { PlayerController, VOLUME_STORAGE_KEY, DEFAULT_VOLUME, clampVolume };
+}

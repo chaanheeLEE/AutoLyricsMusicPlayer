@@ -27,6 +27,7 @@ function resolveDependencies(overrides = {}) {
     modelManager: overrides.modelManager || require("../services/model-manager"),
     cudaManager: overrides.cudaManager || require("../services/cuda-manager"),
     vocalModelManager: overrides.vocalModelManager || require("../services/vocal-model-manager"),
+    lyricsScraper: overrides.lyricsScraper || require("../services/lyrics-scraper"),
     transcribeAudioWithGemini: overrides.transcribeAudioWithGemini || null
   };
 }
@@ -63,7 +64,9 @@ function registerIpcHandlers(windowManager, overrides = {}) {
     startTranscription: deps.startTranscription,
     vocalModelManager: deps.vocalModelManager,
     lyricsAligner: deps.lyricsAligner,
-    transcribeAudioWithGemini: deps.transcribeAudioWithGemini
+    lyricsScraper: deps.lyricsScraper,
+    transcribeAudioWithGemini: deps.transcribeAudioWithGemini,
+    fs: deps.fs
   });
 
   registerModelsIpc({

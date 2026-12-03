@@ -11,7 +11,13 @@ const {
   isEmbeddedAudioSource,
   isPlainOnlyLyricsSource,
   isAiAnalyzedLyricsSource,
-  resolvePlainLyricsSourceLabel
+  resolvePlainLyricsSourceLabel,
+  normalizePlainLyricsLines,
+  buildPlainLyricsPlaceholderLines,
+  evaluateForcedAlignmentQuality,
+  describeLyricsBadgeState,
+  describeAnalysisButtonsState,
+  describeMainCtaState
 } = require("../src/shared/lyrics-core");
 
 const lyrics = [
@@ -114,6 +120,7 @@ test("lyricsSource helpers classify embedded, plain-only, and AI-analyzed source
 
   assert.equal(isPlainOnlyLyricsSource(LYRICS_SOURCE.EMBEDDED_PLAIN), true);
   assert.equal(isPlainOnlyLyricsSource(LYRICS_SOURCE.TXT_PLAIN), true);
+  assert.equal(isPlainOnlyLyricsSource(LYRICS_SOURCE.USER_PLAIN), true);
   assert.equal(isPlainOnlyLyricsSource(LYRICS_SOURCE.LRC), false);
 
   // Non-AI sources must not trigger "AI 재분석"
@@ -122,17 +129,259 @@ test("lyricsSource helpers classify embedded, plain-only, and AI-analyzed source
   assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.EMBEDDED_LRC, true), false);
   assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.EMBEDDED_PLAIN, true), false);
   assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.TXT_PLAIN, true), false);
+  assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.USER_PLAIN, true), false);
   assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.WHISPER, false), false);
 
   // AI sources trigger "AI 재분석"
   assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.WHISPER, true), true);
+  assert.equal(LYRICS_SOURCE.FORCED_ALIGN, "forced_align");
+  assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.FORCED_ALIGN, true), true);
   assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.GEMINI, true), true);
   assert.equal(isAiAnalyzedLyricsSource(LYRICS_SOURCE.GEMINI_ALIGN, true), true);
 
   assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.TXT_PLAIN), "로컬 텍스트(.txt) 가사");
-  assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.LRCLIB_CACHED), "웹 공식 가사");
-  assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.LRCLIB), "웹 공식 가사");
+  assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.USER_PLAIN), "직접 입력한 가사");
+  assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.LRCLIB_CACHED), "온라인 공식 가사");
+  assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.LRCLIB), "온라인 공식 가사");
   assert.equal(resolvePlainLyricsSourceLabel(LYRICS_SOURCE.EMBEDDED_PLAIN), "내장 가사");
   assert.equal(resolvePlainLyricsSourceLabel("embedded"), "내장 가사");
-  assert.equal(resolvePlainLyricsSourceLabel(null), "보존된 평문 가사");
+  assert.equal(resolvePlainLyricsSourceLabel(null), "저장된 가사 텍스트");
+});
+
+test("normalizePlainLyricsLines and buildPlainLyricsPlaceholderLines clean blank lines cleanly", () => {
+  assert.deepEqual(normalizePlainLyricsLines("Line 1\r\n\r\n  Line 2  \n  \nLine 3"), ["Line 1", "Line 2", "Line 3"]);
+  assert.deepEqual(normalizePlainLyricsLines(["  A ", "", null, "B"]), ["A", "B"]);
+  assert.deepEqual(buildPlainLyricsPlaceholderLines("One\nTwo"), [
+    { id: "plain_001", start: 0, end: 0, text: "One" },
+    { id: "plain_002", start: 0, end: 0, text: "Two" }
+  ]);
+});
+
+test("evaluateForcedAlignmentQuality detects high confidence, unaligned tails, low averages, and many weak lines", () => {
+  assert.deepEqual(evaluateForcedAlignmentQuality([]), {
+    totalCount: 0,
+    avgConfidence: 0,
+    lowConfidenceCount: 0,
+    lowConfidenceRatio: 0,
+    zeroConfidenceCount: 0,
+    zeroConfidenceRatio: 0,
+    isLowConfidence: false,
+    reason: null
+  });
+
+  const noConfidence = evaluateForcedAlignmentQuality([
+    { text: "line without metric 1" },
+    { text: "line without metric 2" }
+  ]);
+  assert.equal(noConfidence.totalCount, 2);
+  assert.equal(noConfidence.isLowConfidence, false);
+  assert.equal(noConfidence.reason, null);
+
+  const healthy = evaluateForcedAlignmentQuality([
+    { confidence: 0.72 },
+    { confidence: 0.65 },
+    { confidence: 0.51 },
+    { confidence: 0.80 }
+  ]);
+  assert.equal(healthy.isLowConfidence, false);
+  assert.equal(healthy.reason, null);
+
+  const unalignedTail = evaluateForcedAlignmentQuality([
+    { confidence: 0.8 },
+    { confidence: 0.7 },
+    { confidence: 0.6 },
+    { confidence: 0.5 },
+    { confidence: 0 }
+  ]);
+  assert.equal(unalignedTail.isLowConfidence, true);
+  assert.equal(unalignedTail.reason, "unaligned_tail");
+
+  const lowAvg = evaluateForcedAlignmentQuality([
+    { confidence: 0.1 },
+    { confidence: 0.25 },
+    { confidence: 0.28 },
+    { confidence: 0.3 }
+  ]);
+  assert.equal(lowAvg.isLowConfidence, true);
+  assert.equal(lowAvg.reason, "low_average_confidence");
+
+  const manyWeak = evaluateForcedAlignmentQuality([
+    { confidence: 0.9 },
+    { confidence: 0.9 },
+    { confidence: 0.8 },
+    { confidence: 0.2 },
+    { confidence: 0.2 },
+    { confidence: 0.2 },
+    { confidence: 0.2 },
+    { confidence: 0.2 },
+    { confidence: 0.2 },
+    { confidence: 0.2 }
+  ]);
+  assert.equal(manyWeak.isLowConfidence, true);
+  assert.equal(manyWeak.reason, "many_low_confidence_lines");
+});
+
+test("describeLyricsBadgeState distinguishes sync sources, low confidence warning, and plain-only sources", () => {
+  assert.deepEqual(describeLyricsBadgeState({ hasTrack: false }), { text: "대기 중", variant: "" });
+  assert.deepEqual(
+    describeLyricsBadgeState({ hasTrack: true, isFileMissing: true, lyricsCount: 5 }),
+    { text: "파일 유실됨", variant: "error" }
+  );
+  assert.deepEqual(describeLyricsBadgeState({ hasTrack: true, isTranscribing: true }), { text: "가사 처리 중…", variant: "analyzing" });
+  assert.deepEqual(
+    describeLyricsBadgeState({ hasTrack: true, lyricsCount: 12, lyricsSource: LYRICS_SOURCE.FORCED_ALIGN, isLowConfidence: false }),
+    { text: "싱크 완료 (12줄)", variant: "ready" }
+  );
+  assert.deepEqual(
+    describeLyricsBadgeState({ hasTrack: true, lyricsCount: 12, lyricsSource: LYRICS_SOURCE.FORCED_ALIGN, isLowConfidence: true }),
+    { text: "싱크 확인 필요 (12줄)", variant: "warning" }
+  );
+  assert.deepEqual(
+    describeLyricsBadgeState({ hasTrack: true, lyricsCount: 10, lyricsSource: LYRICS_SOURCE.GEMINI_ALIGN }),
+    { text: "AI 보정 완료 (10줄)", variant: "ready" }
+  );
+  assert.deepEqual(
+    describeLyricsBadgeState({ hasTrack: true, lyricsCount: 10, lyricsSource: LYRICS_SOURCE.WHISPER }),
+    { text: "AI 전사 (10줄)", variant: "ready" }
+  );
+  assert.deepEqual(
+    describeLyricsBadgeState({ hasTrack: true, lyricsCount: 10, lyricsSource: LYRICS_SOURCE.GEMINI }),
+    { text: "AI 전사 (10줄)", variant: "ready" }
+  );
+  assert.deepEqual(
+    describeLyricsBadgeState({ hasTrack: true, lyricsCount: 10, lyricsSource: LYRICS_SOURCE.EMBEDDED_LRC }),
+    { text: "내장 싱크 가사 (10줄)", variant: "ready" }
+  );
+  assert.deepEqual(
+    describeLyricsBadgeState({ hasTrack: true, lyricsCount: 10, lyricsSource: LYRICS_SOURCE.EXTERNAL_LRC }),
+    { text: "외부 LRC 가사 (10줄)", variant: "ready" }
+  );
+  assert.deepEqual(
+    describeLyricsBadgeState({ hasTrack: true, plainLyricsCount: 8, plainLyricsSource: LYRICS_SOURCE.USER_PLAIN }),
+    { text: "직접 입력한 가사 (8줄)", variant: "" }
+  );
+  assert.deepEqual(describeLyricsBadgeState({ hasTrack: true }), { text: "가사 없음", variant: "" });
+});
+
+test("describeAnalysisButtonsState labels sync and align actions clearly", () => {
+  const plainLocal = describeAnalysisButtonsState({
+    hasTrack: true,
+    sttEngine: "whisper",
+    hasGeminiKey: false,
+    lyricsCount: 0,
+    plainLyricsCount: 10
+  });
+  assert.equal(plainLocal.analyze.label, "가사 싱크 맞추기");
+  assert.equal(plainLocal.analyze.reanalyze, false);
+  assert.equal(plainLocal.align.disabled, true);
+
+  // Forced-align output uses id "align_001", which previously tricked the old prefix check into showing "AI 가사 다시 보정".
+  const forcedAligned = describeAnalysisButtonsState({
+    hasTrack: true,
+    sttEngine: "whisper",
+    hasGeminiKey: true,
+    lyricsCount: 10,
+    lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+    plainLyricsCount: 10,
+    alignSuggested: true
+  });
+  assert.equal(forcedAligned.analyze.label, "싱크 다시 맞추기");
+  assert.equal(forcedAligned.analyze.reanalyze, true);
+  assert.equal(forcedAligned.align.label, "AI 가사 보정");
+  assert.equal(forcedAligned.align.realign, false);
+  assert.equal(forcedAligned.align.suggested, false);
+
+  const geminiAligned = describeAnalysisButtonsState({
+    hasTrack: true,
+    sttEngine: "whisper",
+    hasGeminiKey: true,
+    lyricsCount: 10,
+    lyricsSource: LYRICS_SOURCE.GEMINI_ALIGN
+  });
+  assert.equal(geminiAligned.align.label, "AI 가사 다시 보정");
+  assert.equal(geminiAligned.align.realign, true);
+
+  const whisperSuggested = describeAnalysisButtonsState({
+    hasTrack: true,
+    sttEngine: "whisper",
+    hasGeminiKey: true,
+    lyricsCount: 10,
+    lyricsSource: LYRICS_SOURCE.WHISPER,
+    alignSuggested: true
+  });
+  assert.equal(whisperSuggested.align.suggested, true);
+  assert.equal(whisperSuggested.align.disabled, false);
+});
+
+test("describeMainCtaState selects the highest-leverage next action per track state", () => {
+  assert.deepEqual(describeMainCtaState({ hasTrack: false }), {
+    action: "none",
+    label: "",
+    title: "",
+    tone: "ghost",
+    disabled: true,
+    showPrimaryBtn: false,
+    showInlinePlainBtn: false,
+    showMoreBtn: false,
+    quietMoreBtn: true
+  });
+
+  const transcribing = describeMainCtaState({ hasTrack: true, isTranscribing: true });
+  assert.equal(transcribing.action, "cancel");
+  assert.equal(transcribing.label, "작업 취소");
+  assert.equal(transcribing.showPrimaryBtn, true);
+
+  const missingFile = describeMainCtaState({ hasTrack: true, isFileMissing: true });
+  assert.equal(missingFile.tone, "danger");
+  assert.equal(missingFile.showPrimaryBtn, true);
+
+  const emptyTrack = describeMainCtaState({ hasTrack: true, lyricsCount: 0, plainLyricsCount: 0 });
+  assert.equal(emptyTrack.action, "analyze");
+  assert.equal(emptyTrack.label, "가사 자동 생성");
+  assert.equal(emptyTrack.tone, "primary");
+  assert.equal(emptyTrack.showPrimaryBtn, true);
+  assert.equal(emptyTrack.showInlinePlainBtn, true);
+
+  const plainReady = describeMainCtaState({ hasTrack: true, lyricsCount: 0, plainLyricsCount: 12 });
+  assert.equal(plainReady.label, "가사 싱크 맞추기");
+  assert.equal(plainReady.tone, "primary");
+  assert.equal(plainReady.showPrimaryBtn, true);
+  assert.equal(plainReady.showInlinePlainBtn, false);
+
+  const plainGemini = describeMainCtaState({ hasTrack: true, sttEngine: "gemini", lyricsCount: 0, plainLyricsCount: 12 });
+  assert.equal(plainGemini.label, "AI 전사");
+  assert.equal(plainGemini.showPrimaryBtn, true);
+
+  const lowConf = describeMainCtaState({
+    hasTrack: true,
+    lyricsCount: 20,
+    lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+    isLowConfidence: true
+  });
+  assert.equal(lowConf.action, "plain_modal");
+  assert.equal(lowConf.label, "가사 텍스트 수정");
+  assert.equal(lowConf.tone, "warning");
+  assert.equal(lowConf.showPrimaryBtn, true);
+
+  const whisperOnly = describeMainCtaState({
+    hasTrack: true,
+    lyricsCount: 20,
+    lyricsSource: LYRICS_SOURCE.WHISPER,
+    plainLyricsCount: 0
+  });
+  assert.equal(whisperOnly.action, "plain_modal");
+  assert.equal(whisperOnly.label, "가사 입력해 싱크 맞추기");
+  assert.equal(whisperOnly.tone, "subtle");
+  assert.equal(whisperOnly.showPrimaryBtn, true);
+
+  const syncedHealthy = describeMainCtaState({
+    hasTrack: true,
+    lyricsCount: 20,
+    lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+    isLowConfidence: false
+  });
+  assert.equal(syncedHealthy.action, "none");
+  assert.equal(syncedHealthy.showPrimaryBtn, false);
+  assert.equal(syncedHealthy.showMoreBtn, true);
+  assert.equal(syncedHealthy.quietMoreBtn, true);
 });

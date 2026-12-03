@@ -204,6 +204,27 @@ async function callGeminiApiWithRetry(apiKey, contents, systemInstruction, respo
   });
 }
 
+function formatOfficialLinesForPrompt(officialLines) {
+  const normalize = (s) => String(s || "").toLowerCase().replace(/[\s.,!?'"()\[\]「」『』、。・\-~～]/g, "");
+  const totalCounts = new Map();
+  for (const line of officialLines || []) {
+    const key = normalize(line);
+    if (!key) continue;
+    totalCounts.set(key, (totalCounts.get(key) || 0) + 1);
+  }
+  const seenCounts = new Map();
+  return (officialLines || []).map((line, idx) => {
+    const key = normalize(line);
+    const total = key ? (totalCounts.get(key) || 0) : 0;
+    if (total >= 2) {
+      const occ = (seenCounts.get(key) || 0) + 1;
+      seenCounts.set(key, occ);
+      return `${idx}. ${line} [반복 ${occ}/${total}]`;
+    }
+    return `${idx}. ${line}`;
+  });
+}
+
 /**
  * 공식 가사 라인 배열과 Whisper 분석 결과를 받아 정렬을 수행합니다.
  */
@@ -215,7 +236,8 @@ async function alignLyricsWithGemini(apiKey, officialLines, whisperLyrics, gemin
   if (duration && !isNaN(duration) && duration > 0) {
     durationText = `\n[곡의 총 재생 길이]\n- 이 음악 트랙의 총 길이는 정확히 **${Number(duration).toFixed(2)}초**입니다. 모든 매칭 결과의 싱크 타임은 이 시간 한계 내에서 안착되어야 합니다.`;
   }
-  const contents = `[공식 가사 텍스트]\n${officialLines.map((line, idx) => `${idx}. ${line}`).join("\n")}\n\n[이전 정합/STT 가사 목록 (타임스탬프 포함)]\n${whisperLyrics.map((item) => `${item.id} [${formatTime(item.start)} ~ ${formatTime(item.end)}]: ${item.text}`).join("\n")}${durationText}`;
+  const formattedOfficial = formatOfficialLinesForPrompt(officialLines).join("\n");
+  const contents = `[공식 가사 텍스트]\n${formattedOfficial}\n\n[이전 정합/STT 가사 목록 (타임스탬프 포함)]\n${whisperLyrics.map((item) => `${item.id} [${formatTime(item.start)} ~ ${formatTime(item.end)}]: ${item.text}`).join("\n")}${durationText}`;
 
   const responseSchema = {
     type: "ARRAY",
@@ -522,6 +544,7 @@ module.exports = {
   GEMINI_FALLBACK_MODELS,
   buildModelFallbackChain,
   buildTranscriptionPrompt,
+  formatOfficialLinesForPrompt,
   callGeminiApiWithRetry,
   alignLyricsWithGemini,
   transcribeAudioWithGemini

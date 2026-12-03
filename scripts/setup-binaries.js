@@ -217,6 +217,7 @@ if (process.platform === "win32") {
 
 // 3. Compile transcribe.py into transcribe.exe using PyInstaller
 const transcribeSource = path.join(__dirname, "..", "src", "main", "services", "transcribe.py");
+const forcedAlignerSource = path.join(__dirname, "..", "src", "main", "services", "forced_aligner.py");
 const vocalSeparatorSource = path.join(__dirname, "..", "src", "main", "services", "vocal_separator.py");
 const transcribeDest = path.join(binDir, "transcribe.exe");
 
@@ -229,6 +230,9 @@ if (fs.existsSync(transcribeDest) && fs.existsSync(transcribeSource)) {
 
   if (sourceStat.mtime > destStat.mtime) {
     console.log("transcribe.py is newer than transcribe.exe. Rebuilding...");
+    shouldBuild = true;
+  } else if (fs.existsSync(forcedAlignerSource) && fs.statSync(forcedAlignerSource).mtime > destStat.mtime) {
+    console.log("forced_aligner.py is newer than transcribe.exe. Rebuilding...");
     shouldBuild = true;
   } else if (fs.existsSync(vocalSeparatorSource) && fs.statSync(vocalSeparatorSource).mtime > destStat.mtime) {
     console.log("vocal_separator.py is newer than transcribe.exe. Rebuilding...");
@@ -297,7 +301,7 @@ if (shouldBuild) {
       "pydoc"
     ].map(m => `--exclude-module ${m}`).join(" ");
 
-    const buildCmd = `${pyinstallerRunner} --onefile --clean ${excludeModules} --collect-all faster_whisper --collect-all ctranslate2 ${addDataArg} --distpath "${binDir}" "src/main/services/transcribe.py"`;
+    const buildCmd = `${pyinstallerRunner} --onefile --clean ${excludeModules} --paths "src/main/services" --hidden-import forced_aligner --hidden-import vocal_separator --collect-all faster_whisper --collect-all ctranslate2 ${addDataArg} --distpath "${binDir}" "src/main/services/transcribe.py"`;
     console.log(`Running: ${buildCmd}`);
     execSync(buildCmd, { stdio: "inherit" });
     console.log("transcribe.exe built successfully!");

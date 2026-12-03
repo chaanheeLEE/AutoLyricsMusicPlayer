@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { IPC_CHANNELS } = require("../src/main/ipc/channels");
+const { resolveExportDefaultPath } = require("../src/main/ipc/lyrics-ipc");
 const { registerIpcHandlers } = require("../src/main/core/ipc-router");
 
 function createMockIpcMain() {
@@ -139,6 +140,11 @@ function createHarness(customOverrides = {}) {
       cancelVocalModelDownload: () => ({ ok: true }),
       deleteVocalModel: async () => ({ ok: true })
     },
+    lyricsScraper: {
+      scrapeLyrics: async () => {
+        throw new Error("mock_not_found");
+      }
+    },
     startTranscription: () => ({
       promise: Promise.resolve([]),
       cancel() {}
@@ -168,7 +174,7 @@ test("IPC_CHANNELS matches all preload.js channels and registers every invoke/se
   const constantValues = Object.values(IPC_CHANNELS);
 
   assert.equal(constantValues.length, new Set(constantValues).size);
-  assert.equal(constantValues.length, 45);
+  assert.equal(constantValues.length, 47);
 
   for (const channel of allPreloadChannels) {
     assert.ok(constantValues.includes(channel), `Missing preload channel in IPC_CHANNELS: ${channel}`);
@@ -295,11 +301,20 @@ test("lyrics-ipc handles export LRC/VTT formats and embed-to-file cache updates"
   assert.equal(savedCaches[0].hasEmbeddedLyrics, true);
 
   await ipcMain.invoke(IPC_CHANNELS.LYRICS_EMBED_TO_FILE, {
+    track,
+    lyrics: [{ id: "plain_001", start: 0, end: 0, text: "Plain only line" }],
+    syncOffset: 0
+  });
+  assert.equal(savedCaches.length, 2);
+  assert.equal(savedCaches[1].metadata.source, "embedded_plain");
+  assert.equal(savedCaches[1].plainLyricsSource, "embedded_plain");
+
+  await ipcMain.invoke(IPC_CHANNELS.LYRICS_EMBED_TO_FILE, {
     trackPath: "/music/fail.mp3",
     track,
     lyrics: [{ start: 0, end: 2, text: "Line 1" }]
   });
-  assert.equal(savedCaches.length, 1);
+  assert.equal(savedCaches.length, 2);
 });
 
 test("transcription-ipc forwards progress with jobId, isolates vocal path, and blocks stale cancelled events", async () => {
@@ -393,6 +408,139 @@ test("transcription-ipc aborts superseded lyrics:align call and cleans up active
   await Promise.all([p1, p2]);
 });
 
+test("transcription-ipc LRCLIB pre-lookup upgrades to forced_align, bypasses vocalIsolation, and evaluates quality", async () => {
+  const capturedWorkerOptions = [];
+  const scraperCalls = [];
+  let vocalStatusCalls = 0;
+
+  const { ipcMain, mainWindow } = createHarness({
+    vocalModelManager: {
+      getVocalModelStatus: async () => {
+        vocalStatusCalls += 1;
+        return { installed: true, modelPath: "/models/vocal.onnx" };
+      },
+      downloadVocalModel: async () => ({ ok: true }),
+      cancelVocalModelDownload: () => ({ ok: true }),
+      deleteVocalModel: async () => ({ ok: true })
+    },
+    lyricsScraper: {
+      scrapeLyrics: async (track, _whisper, _custom, opts) => {
+        scraperCalls.push({ title: track.title, opts });
+        return "Line one\nLine two\nLine three\nLine four\nLine five";
+      }
+    },
+    startTranscription: (_track, workerOptions) => {
+      capturedWorkerOptions.push(workerOptions);
+      return {
+        promise: Promise.resolve([
+          { id: "align_001", start: 1, end: 3, text: "Line one", confidence: 0.8 },
+          { id: "align_002", start: 4, end: 6, text: "Line two", confidence: 0.7 },
+          { id: "align_003", start: 7, end: 9, text: "Line three", confidence: 0.0 },
+          { id: "align_004", start: 10, end: 12, text: "Line four", confidence: 0.0 },
+          { id: "align_005", start: 13, end: 15, text: "Line five", confidence: 0.6 }
+        ]),
+        cancel() {}
+      };
+    }
+  });
+
+  const hitRes = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/song.mp3", title: "Sample Song", artist: "Artist", duration: 180 },
+    options: { vocalIsolation: true, lrclibPreLookup: true, jobId: 10 }
+  });
+
+  assert.equal(scraperCalls.length, 1);
+  assert.equal(scraperCalls[0].opts.strictMetadataMatch, true);
+  assert.equal(vocalStatusCalls, 0); // Policy A4: bypassed vocalIsolation during forced align
+  assert.equal(capturedWorkerOptions[0].vocalIsolation, false);
+  assert.equal(capturedWorkerOptions[0].vocalModelPath, undefined);
+  assert.deepEqual(capturedWorkerOptions[0].alignLyricsLines, [
+    "Line one", "Line two", "Line three", "Line four", "Line five"
+  ]);
+  assert.equal(hitRes.ok, true);
+  assert.equal(hitRes.source, "forced_align");
+  assert.equal(hitRes.plainLyricsSource, "lrclib_cached");
+  assert.equal(hitRes.lrclibMissed, false);
+  assert.equal(hitRes.alignmentQuality.isLowConfidence, true);
+  assert.equal(hitRes.alignmentQuality.reason, "unaligned_tail");
+  assert.equal(mainWindow.sent[0].args[0].stage, "align_scraping");
+});
+
+test("transcription-ipc falls back to whisper on LRCLIB miss, respects opt-out/skipForcedAlign, and aborts LRCLIB on cancel", async () => {
+  const scraperCalls = [];
+  const startCalls = [];
+  let pendingScrapeSignal = null;
+  let resolvePendingScrape = null;
+
+  const { ipcMain } = createHarness({
+    vocalModelManager: {
+      getVocalModelStatus: async () => ({ installed: true, modelPath: "/models/vocal.onnx" }),
+      downloadVocalModel: async () => ({ ok: true }),
+      cancelVocalModelDownload: () => ({ ok: true }),
+      deleteVocalModel: async () => ({ ok: true })
+    },
+    lyricsScraper: {
+      scrapeLyrics: async (_track, _w, _c, opts) => {
+        scraperCalls.push(opts);
+        if (scraperCalls.length === 1) {
+          throw new Error("not_found");
+        }
+        pendingScrapeSignal = opts.signal;
+        return new Promise((resolve, reject) => {
+          resolvePendingScrape = resolve;
+          opts.signal.addEventListener("abort", () => {
+            const err = new Error("cancelled");
+            err.cancelled = true;
+            reject(err);
+          }, { once: true });
+        });
+      }
+    },
+    startTranscription: (_track, workerOptions) => {
+      startCalls.push(workerOptions);
+      return {
+        promise: Promise.resolve([{ id: "line_001", start: 1, end: 3, text: "Whisper line" }]),
+        cancel() {}
+      };
+    }
+  });
+
+  // 1. LRCLIB miss -> whisper fallback with vocalIsolation kept
+  const missRes = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/miss.mp3", title: "Unknown Song", duration: 180 },
+    options: { vocalIsolation: true, lrclibPreLookup: true }
+  });
+  assert.equal(missRes.ok, true);
+  assert.equal(missRes.source, "whisper");
+  assert.equal(missRes.lrclibMissed, true);
+  assert.equal(startCalls[0].vocalIsolation, true);
+  assert.equal(startCalls[0].vocalModelPath, "/models/vocal.onnx");
+
+  // 2. Opt-out / skipForcedAlign skips LRCLIB completely
+  const skipRes = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/skip.mp3", title: "Skip Song", duration: 180 },
+    options: { skipForcedAlign: true, alignLyricsLines: ["Should be skipped"] }
+  });
+  assert.equal(skipRes.source, "whisper");
+  assert.equal(skipRes.lrclibMissed, false);
+  assert.equal(scraperCalls.length, 1);
+
+  // 3. Cancel while LRCLIB pre-lookup is pending -> never starts Whisper
+  const pendingPromise = ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/cancel.mp3", title: "Cancel During Lookup", duration: 180 },
+    options: { lrclibPreLookup: true }
+  });
+  await new Promise((r) => setImmediate(r));
+  await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_CANCEL);
+  if (resolvePendingScrape) {
+    resolvePendingScrape("unused");
+  }
+  const cancelledRes = await pendingPromise;
+  assert.equal(pendingScrapeSignal.aborted, true);
+  assert.equal(startCalls.length, 2);
+  assert.deepEqual(cancelledRes, { ok: false, cancelled: true, error: "cancelled" });
+});
+
 test("models-ipc forwards download progress only when mainWindow is alive", async () => {
   const { ipcMain, mainWindow } = createHarness({
     modelManager: {
@@ -474,4 +622,98 @@ test("window-settings-ipc toggles floating state, updates lock/visuals, clears c
 
   mainWindow.setDestroyed(true);
   assert.deepEqual(await ipcMain.invoke(IPC_CHANNELS.WINDOW_TOGGLE_MAXIMIZE), { isMaximized: false });
+});
+
+test("lyrics-ipc defaults export path to audio basename and track-ipc checks/relocates missing files with cache migration", async () => {
+  assert.equal(
+    resolveExportDefaultPath({ trackPath: "/music/04.My_Song.flac", trackTitle: "Ignored Title" }, "lrc"),
+    path.join("/music", "04.My_Song.lrc")
+  );
+  assert.equal(
+    resolveExportDefaultPath({ trackFileName: "02.Track Name.mp3", trackTitle: "Ignored" }, "vtt"),
+    "02.Track Name.vtt"
+  );
+  assert.equal(
+    resolveExportDefaultPath({ trackTitle: "Bad:Title?" }, "lrc"),
+    "Bad_Title_.lrc"
+  );
+
+  let capturedDefaultPath = null;
+  const savedCaches = [];
+  const cacheMap = new Map([
+    [
+      "old-key",
+      {
+        lyrics: [{ id: "1", start: 1, end: 3, text: "Old cached line" }],
+        syncOffset: 0.3,
+        embeddedPlainLyrics: ["Old cached line"],
+        plainLyricsSource: "user_plain",
+        hasEmbeddedLyrics: false,
+        metadata: { source: "forced_align" }
+      }
+    ]
+  ]);
+
+  const { ipcMain } = createHarness({
+    dialog: {
+      showSaveDialog: async (_win, opts) => {
+        capturedDefaultPath = opts.defaultPath;
+        return { canceled: true, filePath: null };
+      },
+      showOpenDialog: async () => ({
+        canceled: false,
+        filePaths: ["/relocated/new_name.flac"]
+      })
+    },
+    fs: {
+      stat: async (filePath) => {
+        if (filePath.includes("missing")) {
+          const err = new Error("ENOENT");
+          err.code = "ENOENT";
+          throw err;
+        }
+        return { size: 2048, mtimeMs: 555 };
+      }
+    },
+    cacheManager: {
+      getTrackCacheKey: (t) => `key:${path.basename(t.path)}`,
+      loadLyricsCache: async (t) => cacheMap.get(t.cacheKey) || null,
+      saveLyricsCache: async (payload) => {
+        savedCaches.push(payload);
+        cacheMap.set(payload.track.cacheKey, payload);
+        return { ok: true };
+      }
+    }
+  });
+
+  await ipcMain.invoke(IPC_CHANNELS.LYRICS_EXPORT, {
+    lyrics: [{ start: 1, end: 2, text: "Hi" }],
+    format: "lrc",
+    trackPath: "/audio/01_sample.mp3",
+    trackTitle: "Pretty Title"
+  });
+  assert.equal(capturedDefaultPath, path.join("/audio", "01_sample.lrc"));
+
+  assert.deepEqual(await ipcMain.invoke(IPC_CHANNELS.TRACK_CHECK_EXISTS, "/audio/ok.mp3"), { exists: true });
+  assert.deepEqual(
+    await ipcMain.invoke(IPC_CHANNELS.TRACK_CHECK_EXISTS, "/audio/missing.mp3"),
+    { exists: false, code: "ENOENT" }
+  );
+
+  const relocateRes = await ipcMain.invoke(IPC_CHANNELS.TRACK_RELOCATE, {
+    path: "/audio/missing.mp3",
+    cacheKey: "old-key"
+  });
+  assert.equal(relocateRes.ok, true);
+  assert.equal(relocateRes.track.cacheKey, "key:new_name.flac");
+  assert.equal(savedCaches.length, 1);
+  assert.equal(savedCaches[0].track.cacheKey, "key:new_name.flac");
+  assert.equal(savedCaches[0].lyrics[0].text, "Old cached line");
+
+  const missingStartRes = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/audio/missing.mp3", title: "Missing Track" },
+    options: {}
+  });
+  assert.equal(missingStartRes.ok, false);
+  assert.equal(missingStartRes.errorCode, "file_not_found");
 });

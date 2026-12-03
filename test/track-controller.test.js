@@ -300,3 +300,241 @@ test("TrackController.selectPlaylistItem sets txt_plain state and runs auto-anal
   await pendingAuto;
   assert.deepEqual(analyzeCalls, [{ isAuto: true, expectedTrackKey: "txt-1" }]);
 });
+
+test("TrackController schedules autoAnalyzeMode=align without geminiApiKey and evaluates cached forced_align quality", async () => {
+  const plainTrack = { cacheKey: "plain-no-key", title: "Plain No Key", path: "/plain.mp3" };
+  const forcedTrack = { cacheKey: "forced-cached", title: "Forced Cached", path: "/forced.mp3" };
+  const scheduledFns = [];
+  const analyzeCalls = [];
+  let noticeCalls = 0;
+
+  const state = {
+    playlist: [plainTrack, forcedTrack],
+    currentIndex: -1,
+    track: null,
+    lyrics: [],
+    lyricsSource: null,
+    embeddedLyricsLines: null,
+    plainLyricsSource: null,
+    lastAlignmentQuality: { isLowConfidence: true },
+    lrclibMissedTrackKey: "old",
+    alignmentNoticeDismissedTrackKey: "old",
+    syncOffset: 0,
+    activeLineId: null,
+    alignSuggestedTrackKey: null,
+    shuffle: false,
+    shuffleQueue: [],
+    history: [],
+    forwardHistory: [],
+    isTranscribing: false,
+    settings: { autoAnalyzeMode: "align", geminiApiKey: "" }
+  };
+
+  const controller = new TrackController({
+    state,
+    player: { loadTrack: () => {}, getCurrentTime: () => 0, isPlaying: () => false },
+    playlist: { saveCache: () => {}, render: () => {} },
+    lyricsViewer: { setOffset: () => {}, render: () => {}, updateActive: () => {} },
+    lyricsJobManager: {
+      cancelActiveJob: async () => {},
+      handleAnalyzeClick: (opts) => analyzeCalls.push(opts)
+    },
+    embedManager: { updateHighlight: () => {} },
+    callbacks: {
+      updateAlignmentNotice: () => { noticeCalls += 1; },
+      setTrackStatusText: () => {},
+      updateTrackStatusBadge: () => {},
+      updateActionButtonsState: () => {},
+      updateDeleteCacheButtonState: () => {}
+    },
+    api: {
+      loadCachedLyrics: async (track) => {
+        if (track.cacheKey === "plain-no-key") {
+          return {
+            lyrics: [{ id: "p1", start: 0, end: 0, text: "Line 1" }],
+            embeddedPlainLyrics: ["Line 1"],
+            plainLyricsSource: "user_plain",
+            metadata: { source: "user_plain" }
+          };
+        }
+        return {
+          lyrics: [
+            { id: "align_001", start: 1, end: 3, text: "A", confidence: 0.7 },
+            { id: "align_002", start: 4, end: 6, text: "B", confidence: 0.0 },
+            { id: "align_003", start: 7, end: 9, text: "C", confidence: 0.0 }
+          ],
+          embeddedPlainLyrics: ["A", "B", "C"],
+          plainLyricsSource: "lrclib_cached",
+          metadata: { source: "forced_align" }
+        };
+      }
+    },
+    timers: {
+      setTimeout: (fn) => {
+        scheduledFns.push(fn);
+        return scheduledFns.length;
+      },
+      clearTimeout: () => {}
+    }
+  });
+
+  await controller.selectPlaylistItem(0, false, "manual");
+  assert.equal(state.lastAlignmentQuality, null);
+  assert.equal(state.lrclibMissedTrackKey, null);
+  assert.equal(state.alignmentNoticeDismissedTrackKey, null);
+  assert.equal(scheduledFns.length, 1);
+  await scheduledFns[0]();
+  assert.deepEqual(analyzeCalls, [{ isAuto: true, expectedTrackKey: "plain-no-key" }]);
+
+  await controller.selectPlaylistItem(1, false, "manual");
+  assert.equal(state.lyricsSource, "forced_align");
+  assert.equal(state.lastAlignmentQuality.isLowConfidence, true);
+  assert.equal(state.lastAlignmentQuality.reason, "unaligned_tail");
+  assert.ok(noticeCalls >= 2);
+});
+
+test("TrackController protects editMode on track end and flushes/syncs edit view on manual switch", async () => {
+  const trackA = { cacheKey: "ed-a", title: "Edit A", path: "/a.mp3" };
+  const trackB = { cacheKey: "ed-b", title: "Edit B", path: "/b.mp3" };
+  const calls = [];
+
+  const state = {
+    playlist: [trackA, trackB],
+    currentIndex: 0,
+    track: trackA,
+    lyrics: [{ id: "l1", start: 1, end: 3, text: "Unsaved A" }],
+    lyricsSource: "whisper",
+    embeddedLyricsLines: null,
+    plainLyricsSource: null,
+    editMode: true,
+    syncOffset: 0,
+    activeLineId: null,
+    alignSuggestedTrackKey: null,
+    shuffle: false,
+    shuffleQueue: [],
+    history: [],
+    forwardHistory: [],
+    repeatMode: "all",
+    isTranscribing: false,
+    settings: { autoAnalyzeMode: "off" }
+  };
+
+  let statusText = "";
+  const controller = new TrackController({
+    state,
+    player: { loadTrack: (t) => calls.push(`load:${t.cacheKey}`), getCurrentTime: () => 0, isPlaying: () => false },
+    playlist: { saveCache: () => {}, render: () => {} },
+    lyricsViewer: {
+      setOffset: () => {},
+      render: () => calls.push("render"),
+      updateActive: () => {},
+      commitActiveEditInputs: () => calls.push(`commit:${state.lyrics[0]?.text || ""}`),
+      resetEditSelection: () => calls.push("resetEdit")
+    },
+    lyricsJobManager: { cancelActiveJob: async () => {} },
+    embedManager: { updateHighlight: () => {} },
+    callbacks: {
+      setTrackStatusText: (msg) => { statusText = msg; },
+      updateTrackStatusBadge: () => {},
+      updateActionButtonsState: () => {},
+      updateDeleteCacheButtonState: () => {},
+      updateAlignmentNotice: () => {}
+    },
+    api: {
+      saveCachedLyrics: async (snap) => calls.push(`save:${snap.track.cacheKey}:${snap.lyrics[0]?.text}`),
+      loadCachedLyrics: async () => ({
+        lyrics: [{ id: "b1", start: 2, end: 4, text: "Loaded B" }],
+        metadata: { source: "forced_align" }
+      })
+    }
+  });
+
+  // 1. handleEnded does NOT auto-advance while editMode === true
+  controller.handleEnded();
+  assert.equal(state.currentIndex, 0);
+  assert.equal(state.track, trackA);
+  assert.match(statusText, /가사 편집 모드에서는 곡이 끝나도/);
+
+  // 2. Schedule a debounced edit save, then manually switch to trackB -> commits & flushes BEFORE clearing lyrics
+  controller.persistLyricsSoon();
+  await controller.selectPlaylistItem(1, false, "manual");
+  assert.equal(state.currentIndex, 1);
+  assert.equal(state.track, trackB);
+  assert.equal(state.lyrics[0].text, "Loaded B");
+  assert.equal(calls[0], "commit:Unsaved A");
+  assert.equal(calls[1], "save:ed-a:Unsaved A");
+  assert.equal(calls[2], "resetEdit");
+  assert.ok(calls.includes("render"));
+});
+
+test("TrackController detects missing files, skips auto-play/auto-analyze, and relocates track cleanly", async () => {
+  const missingTrack = { cacheKey: "miss-1", title: "Missing", path: "/gone/song.mp3", originalOrder: 0 };
+  const relocatedObj = { cacheKey: "found-1", title: "Found", path: "/found/song.mp3", url: "file:///found/song.mp3" };
+  const loadCalls = [];
+  const analyzeCalls = [];
+  let statusText = "";
+
+  const state = {
+    playlist: [missingTrack],
+    currentIndex: -1,
+    track: null,
+    lyrics: [],
+    lyricsSource: null,
+    embeddedLyricsLines: null,
+    plainLyricsSource: null,
+    missingTrackKey: null,
+    syncOffset: 0,
+    activeLineId: null,
+    alignSuggestedTrackKey: null,
+    shuffle: false,
+    shuffleQueue: [],
+    history: [],
+    forwardHistory: [],
+    isTranscribing: false,
+    settings: { autoAnalyzeMode: "analyze" }
+  };
+
+  let fileExists = false;
+  const controller = new TrackController({
+    state,
+    player: {
+      loadTrack: (t, play) => loadCalls.push({ url: t.url, play }),
+      getCurrentTime: () => 0,
+      isPlaying: () => false,
+      pause: () => {}
+    },
+    playlist: { saveCache: () => {}, render: () => {} },
+    lyricsViewer: { setOffset: () => {}, render: () => {}, updateActive: () => {} },
+    lyricsJobManager: {
+      cancelActiveJob: async () => {},
+      handleAnalyzeClick: (opts) => analyzeCalls.push(opts)
+    },
+    embedManager: { updateHighlight: () => {} },
+    callbacks: {
+      setTrackStatusText: (msg) => { statusText = msg; },
+      updateTrackStatusBadge: () => {},
+      updateActionButtonsState: () => {},
+      updateDeleteCacheButtonState: () => {},
+      updateAlignmentNotice: () => {}
+    },
+    api: {
+      checkTrackExists: async () => ({ exists: fileExists, code: fileExists ? undefined : "ENOENT" }),
+      relocateTrack: async () => ({ ok: true, track: relocatedObj }),
+      loadCachedLyrics: async () => null
+    }
+  });
+
+  await controller.selectPlaylistItem(0, true, "manual");
+  assert.equal(state.missingTrackKey, "miss-1");
+  assert.deepEqual(loadCalls[0], { url: "", play: false });
+  assert.equal(analyzeCalls.length, 0);
+  assert.match(statusText, /원본 음원 파일을 찾을 수 없습니다/);
+
+  fileExists = true;
+  const ok = await controller.relocateCurrentTrack();
+  assert.equal(ok, true);
+  assert.equal(state.missingTrackKey, null);
+  assert.equal(state.playlist[0].cacheKey, "found-1");
+  assert.equal(state.track.cacheKey, "found-1");
+  assert.match(statusText, /음원 파일이 다시 연결되었습니다/);
+});

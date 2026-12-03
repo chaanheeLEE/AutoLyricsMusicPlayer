@@ -1,5 +1,29 @@
 const fsDefault = require("node:fs/promises");
+const path = require("node:path");
 const { IPC_CHANNELS } = require("./channels");
+
+function resolveExportDefaultPath(payload, extension) {
+  const ext = extension === "vtt" ? "vtt" : "lrc";
+  const trackPath = typeof payload?.trackPath === "string" ? payload.trackPath.trim() : "";
+  if (trackPath) {
+    const parsed = path.parse(trackPath);
+    if (parsed.name) {
+      return parsed.dir ? path.join(parsed.dir, `${parsed.name}.${ext}`) : `${parsed.name}.${ext}`;
+    }
+  }
+
+  const trackFileName = typeof payload?.trackFileName === "string" ? payload.trackFileName.trim() : "";
+  if (trackFileName) {
+    const parsed = path.parse(trackFileName);
+    if (parsed.name) {
+      return `${parsed.name}.${ext}`;
+    }
+  }
+
+  const rawTitle = typeof payload?.trackTitle === "string" ? payload.trackTitle : "";
+  const safeTitle = rawTitle.replace(/[<>:"/\\|?*]+/g, "_").trim();
+  return `${safeTitle || "lyrics"}.${ext}`;
+}
 
 /**
  * 가사 캐시, 내보내기(.lrc/.vtt), 음원 태그 임베딩 IPC 핸들러를 등록합니다.
@@ -39,7 +63,7 @@ function registerLyricsIpc({
     const extension = format === "vtt" ? "vtt" : "lrc";
     const result = await dialog.showSaveDialog(mainWindow, {
       title: `Export ${extension.toUpperCase()}`,
-      defaultPath: `${payload.trackTitle || "lyrics"}.${extension}`,
+      defaultPath: resolveExportDefaultPath(payload, extension),
       filters: [{ name: extension.toUpperCase(), extensions: [extension] }]
     });
 
@@ -66,13 +90,16 @@ function registerLyricsIpc({
 
     const res = await lyricsTagger.embedLyricsToAudio(trackPath, lyrics, syncOffset);
     if (res.ok && payload?.track) {
+      const hasValidTimestamps = lyrics.some((l) => Number(l?.start) > 0 || Number(l?.end) > 0);
+      const embeddedSource = hasValidTimestamps ? "embedded_lrc" : "embedded_plain";
       await cacheManager.saveLyricsCache({
         track: payload.track,
         lyrics,
         syncOffset,
         hasEmbeddedLyrics: true,
         embeddedPlainLyrics: lyrics.map((l) => (typeof l === "string" ? l : l.text)),
-        metadata: { source: "embedded_lrc", updatedAt: new Date().toISOString() }
+        plainLyricsSource: embeddedSource === "embedded_plain" ? "embedded_plain" : null,
+        metadata: { source: embeddedSource, updatedAt: new Date().toISOString() }
       });
     }
     return res;
@@ -80,5 +107,6 @@ function registerLyricsIpc({
 }
 
 module.exports = {
-  registerLyricsIpc
+  registerLyricsIpc,
+  resolveExportDefaultPath
 };

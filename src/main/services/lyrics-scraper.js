@@ -273,15 +273,78 @@ function scoreLyricsCandidate(item, options = {}) {
   return evaluateLyricsCandidate(item, options).candidate;
 }
 
+function normalizeMetadataText(value) {
+  return String(value || "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+}
+
+function isNormalizedTitleOrArtistMatch(expectedRaw, candidateRaw, minSimilarity = 0.45) {
+  const expectedNorm = normalizeMetadataText(expectedRaw);
+  const candidateNorm = normalizeMetadataText(candidateRaw);
+  if (!expectedNorm || !candidateNorm) {
+    return false;
+  }
+  const shorterLen = Math.min(expectedNorm.length, candidateNorm.length);
+  if (shorterLen >= 2 && (expectedNorm === candidateNorm || expectedNorm.includes(candidateNorm) || candidateNorm.includes(expectedNorm))) {
+    return true;
+  }
+  return calculateBigramSimilarity(expectedRaw, candidateRaw) >= minSimilarity;
+}
+
+/**
+ * 사전 Whisper 가사 없이 LRCLIB 후보를 채택할 때 제목·아티스트·트랙 길이 일치 여부를 엄격히 검증합니다.
+ */
+function matchesTrackMetadata(track, item, durationDiff = null) {
+  if (!item) return false;
+  if (durationDiff !== null && durationDiff > 15) {
+    return false;
+  }
+
+  const titleTrack = track?.title ? track : { ...track, title: track?.fileName || "" };
+  const cleanTitle = getCleanSearchQuery(titleTrack);
+  if (normalizeMetadataText(cleanTitle).length < 2) {
+    return false;
+  }
+
+  const dashIdx = cleanTitle.indexOf(" - ");
+  const artistBeforeDash = dashIdx !== -1 ? cleanTitle.slice(0, dashIdx).trim() : "";
+  const titleAfterDash = dashIdx !== -1 ? cleanTitle.slice(dashIdx + 3).trim() : "";
+
+  const candidateTrack = String(item.trackName || "").trim();
+  const candidateArtist = String(item.artistName || "").trim();
+  const combinedCandidate = `${candidateArtist} ${candidateTrack}`.trim();
+
+  const titleMatched = Boolean(normalizeMetadataText(candidateTrack)) && (
+    isNormalizedTitleOrArtistMatch(cleanTitle, candidateTrack, 0.45) ||
+    (titleAfterDash && isNormalizedTitleOrArtistMatch(titleAfterDash, candidateTrack, 0.45)) ||
+    (combinedCandidate && calculateBigramSimilarity(cleanTitle, combinedCandidate) >= 0.5)
+  );
+  if (!titleMatched) {
+    return false;
+  }
+
+  const rawArtist = typeof track?.artist === "string" ? track.artist.trim() : "";
+  const expectedArtist = (rawArtist && rawArtist !== "-") ? rawArtist : artistBeforeDash;
+  if (expectedArtist && candidateArtist) {
+    if (!isNormalizedTitleOrArtistMatch(expectedArtist, candidateArtist, 0.35)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /**
  * 가사 스크래퍼 통합 실행 함수 (LRCLIB /api/get 우선 조회 + /api/search duration·유사도 복합 채점)
  */
 async function scrapeLyrics(track, whisperLyrics = [], customQuery = null, options = {}) {
   const {
     signal,
+    timeoutMs = null,
+    strictMetadataMatch = false,
     fetchExactFn = fetchLrclibExact,
     fetchSearchFn = fetchLrclibLyrics
   } = options || {};
+  const requestOptions = timeoutMs ? { signal, timeoutMs } : { signal };
 
   if (signal?.aborted) {
     throw createCancelledError();
@@ -313,11 +376,12 @@ async function scrapeLyrics(track, whisperLyrics = [], customQuery = null, optio
           albumName: album,
           duration: trackDuration
         },
-        { signal }
+        requestOptions
       );
       if (exactItem) {
         const candidate = scoreLyricsCandidate(exactItem, { whisperText, hasWhisper, trackDuration });
-        if (candidate) {
+        const exactMatchOk = !strictMetadataMatch || candidate?.durationDiff === null || candidate?.durationDiff <= 15;
+        if (candidate && exactMatchOk) {
           console.log(`[Scraper] Selected exact lyrics from LRCLIB /api/get (${candidate.artistName} - ${candidate.trackName}, Similarity: ${(candidate.similarity * 100).toFixed(1)}%)`);
           return candidate.lyrics;
         }
@@ -340,7 +404,7 @@ async function scrapeLyrics(track, whisperLyrics = [], customQuery = null, optio
     console.log(`[Scraper] Searching LRCLIB for query: "${query}"`);
     let results;
     try {
-      results = await fetchSearchFn(query, { signal });
+      results = await fetchSearchFn(query, requestOptions);
     } catch (err) {
       if (err?.cancelled || signal?.aborted) {
         throw createCancelledError();
@@ -362,6 +426,10 @@ async function scrapeLyrics(track, whisperLyrics = [], customQuery = null, optio
         if (rejectedSimilarity !== null) {
           console.log(`[Scraper] Rejected mismatched lyrics from LRCLIB (${item.artistName} - ${item.trackName}) (Similarity: ${(rejectedSimilarity * 100).toFixed(1)}%)`);
         }
+        continue;
+      }
+
+      if (strictMetadataMatch && !matchesTrackMetadata(track, item, candidate.durationDiff)) {
         continue;
       }
 
@@ -390,5 +458,6 @@ module.exports = {
   calculateBigramSimilarity,
   fetchLrclibExact,
   extractPlainLyricsFromCandidate,
-  scoreLyricsCandidate
+  scoreLyricsCandidate,
+  matchesTrackMetadata
 };
