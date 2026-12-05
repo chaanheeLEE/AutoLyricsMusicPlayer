@@ -291,10 +291,12 @@ input {
   border-right: 1px solid var(--border-subtle);
   border-radius: 0;
   background: transparent;
+  overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
-  padding: 4px 32px 56px 0;
+  padding: 4px 26px 16px 0;
 }
 
 .lyrics-pane {
@@ -375,6 +377,7 @@ h2 {
   width: 240px;
   max-width: 100%;
   aspect-ratio: 1 / 1;
+  flex-shrink: 0;
   border-radius: 10px;
   background: var(--surface-panel);
   border: 1px solid var(--border-subtle);

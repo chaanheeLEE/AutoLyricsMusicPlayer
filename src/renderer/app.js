@@ -407,8 +407,7 @@ const player = new PlayerController(state, {
   onTimeUpdate: (currentTime) => {
     lyricsViewer.updateActive(currentTime, player.isPlaying());
   },
-  onStateChange: (statusText) => {
-    setTrackStatusText(statusText);
+  onStateChange: () => {
     lyricsViewer.updateActive(player.getCurrentTime(), player.isPlaying());
   },
   onEnded: () => trackController.handleEnded(),
