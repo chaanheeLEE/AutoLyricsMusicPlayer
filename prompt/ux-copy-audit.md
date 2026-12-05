@@ -11,16 +11,18 @@
 Renderer UI 문구와 상태 전이 일관성을 전수 점검해줘.
 
 점검 대상:
-- src/shared/lyrics-core.js (describeLyricsBadgeState, describeAnalysisButtonsState, describeMainCtaState)
+- src/shared/lyrics-core.js (describeLyricsBadgeState, describeAnalysisButtonsState, describeMainCtaState, describeLibraryLyricsStatus)
 - src/renderer/index.html (메인·편집 뷰·더보기 메뉴·설정·온보딩·모달)
 - src/renderer/app.js
 - src/renderer/modules/track-controller.js
 - src/renderer/modules/lyrics-job-manager.js
 - src/renderer/modules/lyrics-viewer.js
+- src/renderer/modules/playlist-manager.js
 - src/renderer/modules/plain-lyrics-modal.js
 - src/renderer/modules/embed-manager.js
 - src/renderer/modules/onboarding-manager.js
 - src/renderer/modules/settings-view.js
+- src/renderer/css/layout.css, src/renderer/css/playlist.css
 
 코드를 바로 수정하지 말고 아래 3가지를 먼저 정리해서 보여줘.
 
@@ -32,6 +34,8 @@ Renderer UI 문구와 상태 전이 일관성을 전수 점검해줘.
    - 한국어 UI 맥락에 어색하게 섞인 영어 상태/오류 문구
    - lyricsSource 판별 로직과 실제 출처(forced_align / gemini_align / whisper / user_plain 등)가 어긋나는 지점
    - '가사 편집' 단일 진입점(우측 상단 #navEditLyricsBtn)이나 저채도·단색 SVG 원칙에 어긋나는 요소
+   - 좁은 폭(대기열 열림 포함)에서 툴바 2줄 팽창, 칩·버튼 보더 줄바꿈 변형, 배너 1줄 압착(2층 구조 미준수), 버튼 중복 강조 여부
+   - 글로벌 헤더와 하위 뷰 간 중복 버튼('+ 음악 추가', '가사 편집'), 라이브러리↔대기열 정렬 기본값('추가된 순')·라벨 불일치, 목록 상태 칩의 '(N줄)' 잔재 또는 저채도 2색+명도 위계 위반
 3. 최소 수정안 제안
    - 표준 용어에 맞춘 통일안 + 수정할 파일 목록 + 갱신해야 할 테스트 단언
 ```
