@@ -46,6 +46,10 @@ function registerLyricsIpc({
     return await cacheManager.saveLyricsCache(payload);
   });
 
+  ipcMain.handle(IPC_CHANNELS.LYRICS_CACHE_STATUS_BATCH, async (_event, cacheKeys) => {
+    return await cacheManager.getLyricsCacheStatuses(cacheKeys);
+  });
+
   ipcMain.handle(IPC_CHANNELS.LYRICS_CACHE_DELETE_TRACK, async (_event, track) => {
     return await cacheManager.deleteTrackCache(track);
   });

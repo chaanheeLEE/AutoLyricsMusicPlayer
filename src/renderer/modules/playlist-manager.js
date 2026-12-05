@@ -15,7 +15,6 @@ class PlaylistManager {
     this.libraryTableBody = document.querySelector("#libraryTableBody");
     this.librarySearchInput = document.querySelector("#librarySearchInput");
     this.librarySortSelect = document.querySelector("#librarySortSelect");
-    this.libraryAddTrackBtn = document.querySelector("#libraryAddTrackBtn");
     this.libraryClearBtn = document.querySelector("#libraryClearBtn");
 
     // 곡 상세 정보 모달
@@ -25,6 +24,8 @@ class PlaylistManager {
 
     this.dragSourceIndex = null;
     this._metaSyncTimer = null;
+    this.lyricsStatusByKey = new Map();
+    this._statusFetchSeq = 0;
     this._initEvents();
   }
 
@@ -35,13 +36,16 @@ class PlaylistManager {
     if (this.playlistSearchInput) this.playlistSearchInput.addEventListener("input", () => this.filterPlaylist());
 
     // 라이브러리 툴바 이벤트
-    if (this.libraryAddTrackBtn) this.libraryAddTrackBtn.addEventListener("click", () => this.openAddTracks());
     if (this.libraryClearBtn) this.libraryClearBtn.addEventListener("click", () => this.clearPlaylist());
     if (this.librarySearchInput) this.librarySearchInput.addEventListener("input", () => this.renderLibraryTable());
 
     if (this.librarySortSelect) {
       this.librarySortSelect.addEventListener("change", () => {
-        this._sortByOption(this.librarySortSelect.value);
+        const mode = this.librarySortSelect.value;
+        this._sortByOption(mode);
+        if (this.playlistSortSelect && Array.from(this.playlistSortSelect.options).some((opt) => opt.value === mode)) {
+          this.playlistSortSelect.value = mode;
+        }
       });
     }
 
@@ -73,8 +77,11 @@ class PlaylistManager {
 
     if (this.playlistSortSelect) {
       this.playlistSortSelect.addEventListener("change", () => {
-        this._sortByOption(this.playlistSortSelect.value);
-        this.playlistSortSelect.value = "";
+        const mode = this.playlistSortSelect.value;
+        this._sortByOption(mode);
+        if (this.librarySortSelect && Array.from(this.librarySortSelect.options).some((opt) => opt.value === mode)) {
+          this.librarySortSelect.value = mode;
+        }
       });
     }
 
@@ -210,7 +217,41 @@ class PlaylistManager {
       this.playlistCount.textContent = total > 0 ? `${currentNum}/${total}곡` : "0곡";
     }
     if (this.libraryTrackCount) {
-      this.libraryTrackCount.textContent = `총 ${total}곡`;
+      this.libraryTrackCount.textContent = `${total}곡`;
+    }
+  }
+
+  clearTrackLyricsStatus(cacheKey) {
+    if (cacheKey) {
+      this.lyricsStatusByKey.delete(cacheKey);
+    }
+  }
+
+  clearAllLyricsStatuses() {
+    this.lyricsStatusByKey.clear();
+  }
+
+  async refreshLibraryLyricsStatuses() {
+    if (!window.lyricsPlayer?.getLyricsCacheStatuses) return;
+    const keys = this.state.playlist
+      .map((t) => t?.cacheKey)
+      .filter((k) => typeof k === "string" && k.length > 0);
+    if (keys.length === 0) return;
+
+    const seq = ++this._statusFetchSeq;
+    try {
+      const statusMap = await window.lyricsPlayer.getLyricsCacheStatuses(keys);
+      if (seq !== this._statusFetchSeq || !statusMap || typeof statusMap !== "object") {
+        return;
+      }
+      Object.entries(statusMap).forEach(([key, status]) => {
+        if (status && typeof status === "object") {
+          this.lyricsStatusByKey.set(key, status);
+        }
+      });
+      this.renderLibraryTable();
+    } catch (err) {
+      console.warn("[Playlist] Failed to refresh library lyrics statuses:", err);
     }
   }
 
@@ -255,9 +296,27 @@ class PlaylistManager {
           <td class="col-album" title="${window.lyricsCore.escapeHtml(meta.album || "-")}">${window.lyricsCore.escapeHtml(meta.album || "-")}</td>
           <td class="col-duration">${durationStr}</td>
           <td class="col-status">
-            <span class="status-chip ${isPlaying && this.state.lyrics?.length > 0 ? "ready" : ""}">
-              ${isPlaying && this.state.lyrics?.length > 0 ? `가사 있음 (${this.state.lyrics.length}줄)` : "대기"}
-            </span>
+            ${(() => {
+              let status;
+              if (isPlaying && window.lyricsCore?.describeLibraryLyricsStatus) {
+                status = window.lyricsCore.describeLibraryLyricsStatus({
+                  lyricsCount: Array.isArray(this.state.lyrics) ? this.state.lyrics.length : 0,
+                  lyricsSource: this.state.lyricsSource,
+                  plainLyricsCount: Array.isArray(this.state.embeddedLyricsLines) ? this.state.embeddedLyricsLines.length : 0,
+                  isLowConfidence: Boolean(this.state.lastAlignmentQuality?.isLowConfidence),
+                  syncReviewed: Boolean(this.state.syncReviewed)
+                });
+                if (track.cacheKey) {
+                  this.lyricsStatusByKey.set(track.cacheKey, status);
+                }
+              } else {
+                status = (track.cacheKey && this.lyricsStatusByKey.get(track.cacheKey)) || {
+                  kind: "none",
+                  label: "가사 없음"
+                };
+              }
+              return `<span class="status-chip status-${status.kind}">${window.lyricsCore.escapeHtml(status.label)}</span>`;
+            })()}
           </td>
           <td class="col-actions">
             <div class="library-actions-wrap">
@@ -492,6 +551,7 @@ class PlaylistManager {
 
       this.render();
       this.saveCache();
+      this.refreshLibraryLyricsStatuses();
 
       if (this.state.currentIndex === -1 && this.state.playlist.length > 0) {
         this.callbacks.onSelectTrack(startIndex < this.state.playlist.length ? startIndex : 0);
@@ -549,6 +609,7 @@ class PlaylistManager {
     this.state.playlistFilter = "";
     this.playlistSearchInput.value = "";
     this.playlistSearchInput.style.display = "none";
+    this.clearAllLyricsStatuses();
 
     this.callbacks.onClearPlaylist();
     this.saveCache();

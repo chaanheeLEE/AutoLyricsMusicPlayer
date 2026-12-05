@@ -15,6 +15,7 @@ const IPC_CHANNELS = Object.freeze({
   // Lyrics Cache / Export / Embed
   LYRICS_CACHE_LOAD: "lyrics-cache:load",
   LYRICS_CACHE_SAVE: "lyrics-cache:save",
+  LYRICS_CACHE_STATUS_BATCH: "lyrics-cache:status-batch",
   LYRICS_CACHE_DELETE_TRACK: "lyrics-cache:delete-track",
   LYRICS_EXPORT: "lyrics:export",
   LYRICS_EMBED_TO_FILE: "lyrics:embed-to-file",

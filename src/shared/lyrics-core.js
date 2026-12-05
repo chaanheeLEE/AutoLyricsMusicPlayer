@@ -515,10 +515,12 @@
     isTranscribing = false,
     isFileMissing = false,
     sttEngine = "whisper",
+    hasGeminiKey = false,
     lyricsCount = 0,
     lyricsSource = null,
     plainLyricsCount = 0,
-    isLowConfidence = false
+    isLowConfidence = false,
+    alignSuggested = false
   } = {}) {
     if (!hasTrack) {
       return {
@@ -617,6 +619,26 @@
       };
     }
 
+    if (
+      lyricsCount > 0 &&
+      lyricsSource === LYRICS_SOURCE.WHISPER &&
+      plainLyricsCount > 0 &&
+      hasGeminiKey &&
+      alignSuggested
+    ) {
+      return {
+        action: "align",
+        label: "AI 가사 보정",
+        title: "AI 전사 결과를 확보된 가사 텍스트에 맞춰 보정합니다",
+        tone: "primary",
+        disabled: false,
+        showPrimaryBtn: true,
+        showInlinePlainBtn: false,
+        showMoreBtn: true,
+        quietMoreBtn: false
+      };
+    }
+
     if (lyricsCount > 0 && lyricsSource === LYRICS_SOURCE.WHISPER && plainLyricsCount === 0) {
       return {
         action: "plain_modal",
@@ -644,6 +666,25 @@
     };
   }
 
+  function describeLibraryLyricsStatus({
+    lyricsCount = 0,
+    lyricsSource = null,
+    plainLyricsCount = 0,
+    isLowConfidence = false,
+    syncReviewed = false
+  } = {}) {
+    if (lyricsCount > 0 && !isPlainOnlyLyricsSource(lyricsSource)) {
+      if (lyricsSource === LYRICS_SOURCE.FORCED_ALIGN && isLowConfidence && !syncReviewed) {
+        return { kind: "warning", label: "확인 필요" };
+      }
+      return { kind: "synced", label: "싱크 가사" };
+    }
+    if (plainLyricsCount > 0 || (lyricsCount > 0 && isPlainOnlyLyricsSource(lyricsSource))) {
+      return { kind: "plain", label: "텍스트 가사" };
+    }
+    return { kind: "none", label: "가사 없음" };
+  }
+
   const api = {
     clampTime,
     formatClock,
@@ -669,7 +710,8 @@
     evaluateForcedAlignmentQuality,
     describeLyricsBadgeState,
     describeAnalysisButtonsState,
-    describeMainCtaState
+    describeMainCtaState,
+    describeLibraryLyricsStatus
   };
 
   if (typeof module !== "undefined" && module.exports) {

@@ -113,19 +113,22 @@
 
         <section class="lyrics-pane">
           <div id="alignmentNoticeBanner" class="alignment-notice-banner" role="status" style="display: none;">
-            <div class="alignment-notice-main">
-              <span id="alignmentNoticeIcon" class="alignment-notice-icon" aria-hidden="true"></span>
-              <p id="alignmentNoticeText" class="alignment-notice-text"></p>
-            </div>
-            <div class="alignment-notice-actions">
-              <button id="noticeEditPlainBtn" class="edit-btn small secondary" type="button">가사 텍스트 수정</button>
-              <button id="noticeFallbackSttBtn" class="edit-btn small secondary" type="button">AI 전사로 전환</button>
+            <div class="alignment-notice-top">
+              <div class="alignment-notice-main">
+                <span id="alignmentNoticeIcon" class="alignment-notice-icon" aria-hidden="true"></span>
+                <p id="alignmentNoticeText" class="alignment-notice-text"></p>
+              </div>
               <button id="dismissAlignmentNoticeBtn" class="notice-dismiss-btn" type="button" title="알림 닫기" aria-label="알림 닫기">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <line x1="18" y1="6" x2="6" y2="18"/>
                   <line x1="6" y1="6" x2="18" y2="18"/>
                 </svg>
               </button>
+            </div>
+            <div class="alignment-notice-actions">
+              <button id="noticeVocalRetryBtn" class="edit-btn small secondary" type="button" style="display: none;">보컬 분리로 다시 맞추기</button>
+              <button id="noticeEditPlainBtn" class="edit-btn small secondary" type="button">가사 텍스트 수정</button>
+              <button id="noticeFallbackSttBtn" class="edit-btn small secondary" type="button">AI 전사로 전환</button>
             </div>
           </div>
           <div class="lyrics-scroll-wrapper" style="position: relative; flex: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 0;">
@@ -283,8 +286,8 @@
       <div id="libraryView" class="app-view library-view">
         <div class="library-toolbar">
           <div class="library-toolbar-left">
-            <h2 class="library-title">음악 라이브러리</h2>
-            <span id="libraryTrackCount" class="library-count-badge">총 0곡</span>
+            <h2 class="library-title">라이브러리</h2>
+            <span id="libraryTrackCount" class="library-count-badge">0곡</span>
           </div>
           <div class="library-toolbar-right">
             <div class="library-search-box">
@@ -294,14 +297,13 @@
               <input id="librarySearchInput" type="text" placeholder="제목, 아티스트, 앨범, 장르 검색…" />
             </div>
             <select id="librarySortSelect" class="library-sort-select" title="정렬 기준">
-              <option value="album">앨범순 (앨범 → 트랙 번호)</option>
+              <option value="reset" selected>추가된 순</option>
+              <option value="album">앨범·트랙순</option>
               <option value="artist">아티스트순</option>
-              <option value="az">제목 오름차순 (A-Z)</option>
+              <option value="az">제목순 (A-Z)</option>
               <option value="year">발매 연도순</option>
               <option value="duration">재생 길이순</option>
-              <option value="reset">추가된 순서</option>
             </select>
-            <button id="libraryAddTrackBtn" class="edit-btn primary" type="button">+ 음악 추가</button>
             <button id="libraryClearBtn" class="edit-btn danger" type="button">비우기</button>
           </div>
         </div>
@@ -341,17 +343,16 @@
 
         <div class="queue-tools-row">
           <select id="playlistSortSelect" class="sort-select-box" title="대기열 정렬">
-            <option value="" disabled selected hidden>정렬</option>
-            <option value="album">앨범 · 트랙순</option>
+            <option value="reset" selected>추가된 순</option>
+            <option value="album">앨범·트랙순</option>
             <option value="artist">아티스트순</option>
             <option value="az">제목순 (A-Z)</option>
-            <option value="reset">원래 순서</option>
           </select>
           <div class="queue-tools-actions">
             <button id="playlistSearchButton" class="sort-action-btn" type="button" title="대기열 내 검색" aria-label="대기열 내 검색">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             </button>
-            <button id="playlistClearButton" class="sort-action-btn danger-action-btn" type="button" title="대기열 비우기">Clear</button>
+            <button id="playlistClearButton" class="sort-action-btn danger-action-btn" type="button" title="대기열 비우기">비우기</button>
           </div>
         </div>
 

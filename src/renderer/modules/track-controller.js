@@ -16,6 +16,10 @@
     const plainLyricsSource = explicitPayload?.plainLyricsSource !== undefined
       ? explicitPayload.plainLyricsSource
       : state?.plainLyricsSource;
+    const resolvedSource = explicitPayload?.metadata?.source || state?.lyricsSource || "local";
+    const syncReviewed = explicitPayload?.syncReviewed !== undefined
+      ? Boolean(explicitPayload.syncReviewed)
+      : Boolean(state?.syncReviewed);
 
     return {
       track: { ...track },
@@ -23,7 +27,8 @@
       syncOffset: explicitPayload?.syncOffset !== undefined ? explicitPayload.syncOffset : state?.syncOffset,
       embeddedPlainLyrics: Array.isArray(embeddedPlainLyrics) ? [...embeddedPlainLyrics] : null,
       plainLyricsSource: embeddedPlainLyrics ? (plainLyricsSource || null) : null,
-      metadata: explicitPayload?.metadata || { source: "local" }
+      syncReviewed,
+      metadata: explicitPayload?.metadata || { source: resolvedSource }
     };
   }
 
@@ -365,6 +370,7 @@
       this.state.embeddedLyricsLines = null;
       this.state.plainLyricsSource = null;
       this.state.lastAlignmentQuality = null;
+      this.state.syncReviewed = false;
       this.state.lrclibMissedTrackKey = null;
       this.state.alignmentNoticeDismissedTrackKey = null;
       this.state.missingTrackKey = null;
@@ -430,7 +436,7 @@
 
       this.callbacks.setControlsEnabled?.(true);
 
-      this.lyricsViewer?.setOffset?.(0);
+      this.lyricsViewer?.setOffset?.(0, { silent: true });
       this.lyricsViewer?.render?.();
 
       // 캐시 가사 정보 즉시 로드 (이전 작업 취소 완료를 기다리지 않고 바로 렌더링)
@@ -472,7 +478,7 @@
       if (cached?.lyrics && isPlainOnlySource) {
         this.state.lyrics = [];
         this.state.lyricsSource = cached.metadata.source;
-        this.lyricsViewer?.setOffset?.(0);
+        this.lyricsViewer?.setOffset?.(0, { silent: true });
         const plainOriginLabel = resolvePlainLyricsSourceLabel(this.state.plainLyricsSource);
         this.callbacks.setTrackStatusText?.(
           `${plainOriginLabel} ${this.state.embeddedLyricsLines.length}줄 감지됨 · '가사 싱크 맞추기'로 바로 싱크를 생성할 수 있습니다.`
@@ -489,15 +495,16 @@
       } else if (cached?.lyrics) {
         this.state.lyrics = cached.lyrics;
         this.state.lyricsSource = cached.metadata?.source || "local";
-        if (this.state.lyricsSource === LYRICS_SOURCE.FORCED_ALIGN) {
+        this.state.syncReviewed = Boolean(cached.syncReviewed);
+        if (this.state.lyricsSource === LYRICS_SOURCE.FORCED_ALIGN && !this.state.syncReviewed) {
           this.state.lastAlignmentQuality = evaluateForcedAlignmentQuality(cached.lyrics);
         }
-        this.lyricsViewer?.setOffset?.(cached.syncOffset || 0);
+        this.lyricsViewer?.setOffset?.(cached.syncOffset || 0, { silent: true });
         this.callbacks.setTrackStatusText?.("");
       } else {
         this.state.lyrics = [];
         this.state.lyricsSource = null;
-        this.lyricsViewer?.setOffset?.(0);
+        this.lyricsViewer?.setOffset?.(0, { silent: true });
         this.callbacks.setTrackStatusText?.("저장된 가사가 없습니다. '가사 자동 생성' 또는 '가사 입력'을 사용하세요.");
 
         if (!isMissing && this.state.settings.autoAnalyzeMode !== "off" && !this.state.isTranscribing) {

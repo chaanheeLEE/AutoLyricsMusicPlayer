@@ -17,7 +17,7 @@
       this.doc = runtime.doc || (typeof document !== "undefined" ? document : null);
       this.api = runtime.api || (root && root.lyricsPlayer) || null;
       this.lyricsCore = runtime.lyricsCore || defaultLyricsCore;
-      this.alertFn = runtime.alertFn || (typeof alert === "function" ? alert : () => {});
+      this.alertFn = runtime.alertFn || (typeof alert === "function" ? (msg) => alert(msg) : () => {});
 
       this.modal = this._q("#plainLyricsModal");
       this.sourceHint = this._q("#plainLyricsSourceHint");
@@ -162,6 +162,7 @@
       this.state.embeddedLyricsLines = lines;
       this.state.plainLyricsSource = nextPlainSource;
       this.state.lastAlignmentQuality = null;
+      this.state.syncReviewed = false;
       this.state.lrclibMissedTrackKey = null;
       this.state.alignmentNoticeDismissedTrackKey = null;
 
@@ -173,6 +174,7 @@
             syncOffset: this.state.syncOffset || 0,
             embeddedPlainLyrics: lines,
             plainLyricsSource: nextPlainSource,
+            syncReviewed: false,
             metadata: { source: this.state.lyricsSource || "local" }
           }
         : {
@@ -181,6 +183,7 @@
             syncOffset: 0,
             embeddedPlainLyrics: lines,
             plainLyricsSource: nextPlainSource,
+            syncReviewed: false,
             metadata: { source: nextPlainSource }
           };
 

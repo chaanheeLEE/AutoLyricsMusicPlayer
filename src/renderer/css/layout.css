@@ -610,15 +610,23 @@ h2 {
 
 .alignment-notice-banner {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  padding: 10px 14px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px 10px 14px;
   margin-bottom: var(--space-sm);
   border-radius: var(--radius-md);
   background: var(--surface-panel);
   border: 1px solid var(--border-subtle);
   flex-shrink: 0;
+}
+
+.alignment-notice-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 
 .alignment-notice-banner.notice-warning {
@@ -676,14 +684,26 @@ h2 {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-shrink: 0;
+  padding-left: 24px;
   flex-wrap: wrap;
+}
+
+.alignment-notice-actions .notice-action-primary {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-subtle));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.alignment-notice-actions .notice-action-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .notice-dismiss-btn {
   width: 26px;
   height: 26px;
   padding: 0;
+  margin-top: -2px;
+  flex-shrink: 0;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;

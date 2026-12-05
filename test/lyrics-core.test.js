@@ -17,7 +17,8 @@ const {
   evaluateForcedAlignmentQuality,
   describeLyricsBadgeState,
   describeAnalysisButtonsState,
-  describeMainCtaState
+  describeMainCtaState,
+  describeLibraryLyricsStatus
 } = require("../src/shared/lyrics-core");
 
 const lyrics = [
@@ -384,4 +385,51 @@ test("describeMainCtaState selects the highest-leverage next action per track st
   assert.equal(syncedHealthy.showPrimaryBtn, false);
   assert.equal(syncedHealthy.showMoreBtn, true);
   assert.equal(syncedHealthy.quietMoreBtn, true);
+
+  const whisperAlignSuggested = describeMainCtaState({
+    hasTrack: true,
+    lyricsCount: 20,
+    lyricsSource: LYRICS_SOURCE.WHISPER,
+    plainLyricsCount: 20,
+    hasGeminiKey: true,
+    alignSuggested: true
+  });
+  assert.equal(whisperAlignSuggested.action, "align");
+  assert.equal(whisperAlignSuggested.label, "AI 가사 보정");
+  assert.equal(whisperAlignSuggested.tone, "primary");
+  assert.equal(whisperAlignSuggested.showPrimaryBtn, true);
+});
+
+test("describeLibraryLyricsStatus classifies synced, warning, plain, and none states consistently", () => {
+  assert.deepEqual(describeLibraryLyricsStatus(), { kind: "none", label: "가사 없음" });
+  assert.deepEqual(
+    describeLibraryLyricsStatus({ plainLyricsCount: 8 }),
+    { kind: "plain", label: "텍스트 가사" }
+  );
+  assert.deepEqual(
+    describeLibraryLyricsStatus({ lyricsCount: 8, lyricsSource: LYRICS_SOURCE.USER_PLAIN }),
+    { kind: "plain", label: "텍스트 가사" }
+  );
+  assert.deepEqual(
+    describeLibraryLyricsStatus({
+      lyricsCount: 12,
+      lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+      isLowConfidence: true,
+      syncReviewed: false
+    }),
+    { kind: "warning", label: "확인 필요" }
+  );
+  assert.deepEqual(
+    describeLibraryLyricsStatus({
+      lyricsCount: 12,
+      lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+      isLowConfidence: true,
+      syncReviewed: true
+    }),
+    { kind: "synced", label: "싱크 가사" }
+  );
+  assert.deepEqual(
+    describeLibraryLyricsStatus({ lyricsCount: 12, lyricsSource: LYRICS_SOURCE.WHISPER }),
+    { kind: "synced", label: "싱크 가사" }
+  );
 });

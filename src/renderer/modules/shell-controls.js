@@ -297,6 +297,7 @@
           this.state.editMode = false;
         }
         this.playlist?.renderLibraryTable?.();
+        this.playlist?.refreshLibraryLyricsStatuses?.();
       } else {
         if (this.nowPlayingView) this.nowPlayingView.classList.add("active");
         if (this.navNowPlayingBtn) this.navNowPlayingBtn.classList.add("active");
