@@ -312,10 +312,12 @@ class PlaylistManager {
               } else {
                 status = (track.cacheKey && this.lyricsStatusByKey.get(track.cacheKey)) || {
                   kind: "none",
-                  label: "가사 없음"
+                  label: "N",
+                  tooltip: "가사 없음"
                 };
               }
-              return `<span class="status-chip status-${status.kind}">${window.lyricsCore.escapeHtml(status.label)}</span>`;
+              const tooltip = status.tooltip || status.label;
+              return `<span class="status-chip status-${status.kind}" title="${window.lyricsCore.escapeHtml(tooltip)}" aria-label="${window.lyricsCore.escapeHtml(tooltip)}">${window.lyricsCore.escapeHtml(status.label)}</span>`;
             })()}
           </td>
           <td class="col-actions">

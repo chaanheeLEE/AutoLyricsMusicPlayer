@@ -675,14 +675,14 @@
   } = {}) {
     if (lyricsCount > 0 && !isPlainOnlyLyricsSource(lyricsSource)) {
       if (lyricsSource === LYRICS_SOURCE.FORCED_ALIGN && isLowConfidence && !syncReviewed) {
-        return { kind: "warning", label: "확인 필요" };
+        return { kind: "warning", label: "!", tooltip: "싱크 확인 필요" };
       }
-      return { kind: "synced", label: "싱크 가사" };
+      return { kind: "synced", label: "Y", tooltip: "싱크 완료" };
     }
     if (plainLyricsCount > 0 || (lyricsCount > 0 && isPlainOnlyLyricsSource(lyricsSource))) {
-      return { kind: "plain", label: "텍스트 가사" };
+      return { kind: "none", label: "N", tooltip: "텍스트 가사 (싱크 미완료)" };
     }
-    return { kind: "none", label: "가사 없음" };
+    return { kind: "none", label: "N", tooltip: "가사 없음" };
   }
 
   const api = {

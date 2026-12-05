@@ -679,7 +679,7 @@ test("lyrics-ipc defaults export path to audio basename and track-ipc checks/rel
     cacheManager: {
       getTrackCacheKey: (t) => `key:${path.basename(t.path)}`,
       loadLyricsCache: async (t) => cacheMap.get(t.cacheKey) || null,
-      getLyricsCacheStatuses: async (keys) => Object.fromEntries(keys.map((k) => [k, { kind: "synced", label: "싱크 가사" }])),
+      getLyricsCacheStatuses: async (keys) => Object.fromEntries(keys.map((k) => [k, { kind: "synced", label: "Y", tooltip: "싱크 완료" }])),
       saveLyricsCache: async (payload) => {
         savedCaches.push(payload);
         cacheMap.set(payload.track.cacheKey, payload);
@@ -720,5 +720,5 @@ test("lyrics-ipc defaults export path to audio basename and track-ipc checks/rel
   assert.equal(missingStartRes.errorCode, "file_not_found");
 
   const statusBatchRes = await ipcMain.invoke(IPC_CHANNELS.LYRICS_CACHE_STATUS_BATCH, ["old-key"]);
-  assert.deepEqual(statusBatchRes, { "old-key": { kind: "synced", label: "싱크 가사" } });
+  assert.deepEqual(statusBatchRes, { "old-key": { kind: "synced", label: "Y", tooltip: "싱크 완료" } });
 });

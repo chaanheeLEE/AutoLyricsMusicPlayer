@@ -209,7 +209,7 @@
       if (runForcedAlign) {
         await this.callbacks.runForcedAlignment?.(targetTrack.cacheKey);
       } else {
-        this.callbacks.setTrackStatusText?.(`가사 텍스트 ${lines.length}줄 저장 완료 · '가사 싱크 맞추기'를 누르면 바로 싱크를 생성합니다.`);
+        this.callbacks.setTrackStatusText?.(`가사 텍스트 ${lines.length}줄 저장 완료 · '가사 싱크 맞추기' 가능`);
       }
       return true;
     }

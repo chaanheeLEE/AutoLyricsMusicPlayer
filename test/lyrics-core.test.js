@@ -401,14 +401,14 @@ test("describeMainCtaState selects the highest-leverage next action per track st
 });
 
 test("describeLibraryLyricsStatus classifies synced, warning, plain, and none states consistently", () => {
-  assert.deepEqual(describeLibraryLyricsStatus(), { kind: "none", label: "가사 없음" });
+  assert.deepEqual(describeLibraryLyricsStatus(), { kind: "none", label: "N", tooltip: "가사 없음" });
   assert.deepEqual(
     describeLibraryLyricsStatus({ plainLyricsCount: 8 }),
-    { kind: "plain", label: "텍스트 가사" }
+    { kind: "none", label: "N", tooltip: "텍스트 가사 (싱크 미완료)" }
   );
   assert.deepEqual(
     describeLibraryLyricsStatus({ lyricsCount: 8, lyricsSource: LYRICS_SOURCE.USER_PLAIN }),
-    { kind: "plain", label: "텍스트 가사" }
+    { kind: "none", label: "N", tooltip: "텍스트 가사 (싱크 미완료)" }
   );
   assert.deepEqual(
     describeLibraryLyricsStatus({
@@ -417,7 +417,7 @@ test("describeLibraryLyricsStatus classifies synced, warning, plain, and none st
       isLowConfidence: true,
       syncReviewed: false
     }),
-    { kind: "warning", label: "확인 필요" }
+    { kind: "warning", label: "!", tooltip: "싱크 확인 필요" }
   );
   assert.deepEqual(
     describeLibraryLyricsStatus({
@@ -426,10 +426,10 @@ test("describeLibraryLyricsStatus classifies synced, warning, plain, and none st
       isLowConfidence: true,
       syncReviewed: true
     }),
-    { kind: "synced", label: "싱크 가사" }
+    { kind: "synced", label: "Y", tooltip: "싱크 완료" }
   );
   assert.deepEqual(
     describeLibraryLyricsStatus({ lyricsCount: 12, lyricsSource: LYRICS_SOURCE.WHISPER }),
-    { kind: "synced", label: "싱크 가사" }
+    { kind: "synced", label: "Y", tooltip: "싱크 완료" }
   );
 });

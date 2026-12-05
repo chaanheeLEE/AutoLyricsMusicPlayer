@@ -163,6 +163,13 @@ function isCurrentTrackMissing() {
   );
 }
 
+function setTrackStatusText(text) {
+  if (!trackStatus) return;
+  const next = text || "";
+  trackStatus.textContent = next;
+  trackStatus.title = next;
+}
+
 function updateTrackStatusBadge() {
   if (typeof plainLyricsModal !== "undefined" && plainLyricsModal) {
     plainLyricsModal.setEnabled(Boolean(state.track) && !state.isTranscribing);
@@ -401,7 +408,7 @@ const player = new PlayerController(state, {
     lyricsViewer.updateActive(currentTime, player.isPlaying());
   },
   onStateChange: (statusText) => {
-    trackStatus.textContent = statusText;
+    setTrackStatusText(statusText);
     lyricsViewer.updateActive(player.getCurrentTime(), player.isPlaying());
   },
   onEnded: () => trackController.handleEnded(),
@@ -448,7 +455,7 @@ const playlist = new PlaylistManager(state, {
     if (trackArtist) trackArtist.textContent = "-";
     updateTrackAlbumMeta(null);
     updateTitleMarquee();
-    trackStatus.textContent = "곡을 추가해 재생을 시작하세요.";
+    setTrackStatusText("곡을 추가해 재생을 시작하세요.");
     albumArt.src = "";
     albumArt.style.display = "none";
     albumArtPlaceholder.style.display = "flex";
@@ -506,7 +513,7 @@ const lyricsViewer = new LyricsViewer(state, {
 const settingsView = new SettingsView(state, {
   onSave: (savedSettings) => {
     const engineText = savedSettings.sttEngine === "gemini" ? `Gemini API (${savedSettings.geminiModel || "gemini-3.5-flash-lite"})` : `로컬 Whisper (${savedSettings.model})`;
-    trackStatus.textContent = `설정 저장됨 · 엔진: ${engineText}, 언어: ${savedSettings.language || "자동 감지"}`;
+    setTrackStatusText(`설정 저장됨 · 엔진: ${engineText}, 언어: ${savedSettings.language || "자동 감지"}`);
     updateActionButtonsState();
 
     if (state.settings.autoAnalyzeMode !== "off" && state.track && state.lyrics.length === 0 && !state.isTranscribing) {
@@ -550,7 +557,7 @@ const plainLyricsModal = new window.PlainLyricsModal(state, {
   runForcedAlignment: (expectedTrackKey) =>
     lyricsJobManager.handleAnalyzeClick({ isAuto: false, expectedTrackKey }),
   setTrackStatusText: (text) => {
-    trackStatus.textContent = text;
+    setTrackStatusText(text);
   },
   onEmbeddedSuccess: () => {
     embedManager.updateHighlight(true);
@@ -646,7 +653,7 @@ const trackController = new TrackController({
     },
     setControlsEnabled,
     setTrackStatusText: (text) => {
-      trackStatus.textContent = text;
+      setTrackStatusText(text);
     },
     updateActionButtonsState,
     updateDeleteCacheButtonState,
@@ -710,7 +717,7 @@ async function handleDeleteCurrentTrackCache() {
     state.alignmentNoticeDismissedTrackKey = null;
     lyricsViewer.setOffset(0, { silent: true });
     lyricsViewer.render();
-    trackStatus.textContent = "가사 캐시가 삭제되었습니다. 원하는 방식으로 가사를 다시 생성하세요.";
+    setTrackStatusText("가사 캐시 삭제됨 · 가사를 다시 생성할 수 있습니다.");
     updateTrackStatusBadge();
     updateActionButtonsState();
     updateAlignmentNotice();
@@ -1006,9 +1013,9 @@ async function exportLyrics(format) {
   });
 
   if (result?.ok) {
-    trackStatus.textContent = `${format.toUpperCase()} 가사 내보내기 완료`;
+    setTrackStatusText(`${format.toUpperCase()} 가사 내보내기 완료`);
   } else if (!result?.cancelled) {
-    trackStatus.textContent = "내보낼 가사가 없습니다.";
+    setTrackStatusText("내보낼 가사가 없습니다.");
   }
 }
 
@@ -1057,7 +1064,7 @@ exportVttButton.addEventListener("click", () => {
         playlist.refreshLibraryLyricsStatuses?.();
         
         trackTitle.innerHTML = "<span>Loading playlist…</span>";
-        trackStatus.textContent = "Restoring player state…";
+        setTrackStatusText("Restoring player state…");
       }
     }
   } catch (e) {

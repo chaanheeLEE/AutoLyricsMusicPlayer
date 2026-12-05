@@ -480,7 +480,7 @@
 .col-artist { width: 22%; color: var(--text-secondary); }
 .col-album { width: 22%; color: var(--text-secondary); }
 .col-duration { width: 64px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }
-.col-status { width: 92px; white-space: nowrap; }
+.col-status { width: 76px; text-align: center; white-space: nowrap; }
 .col-actions { width: 112px; text-align: right; white-space: nowrap; }
 
 .library-table td.col-title,
@@ -550,41 +550,31 @@
 .status-chip {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 24px;
   font-size: 0.72rem;
   line-height: 1.2;
-  padding: 2px 8px;
+  padding: 2px 6px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .status-chip.ready,
 .status-chip.status-synced {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--border-subtle));
-  background: var(--surface-selected);
+  color: color-mix(in srgb, var(--accent) 72%, var(--text-secondary));
 }
 
 .status-chip.status-warning {
-  color: var(--status-warning);
-  border-color: color-mix(in srgb, var(--status-warning) 45%, var(--border-subtle));
-  background: color-mix(in srgb, var(--status-warning) 10%, transparent);
-}
-
-.status-chip.status-plain {
-  color: var(--text-primary);
-  border-color: color-mix(in srgb, var(--text-secondary) 35%, var(--border-subtle));
-  background: rgba(255, 255, 255, 0.05);
+  color: color-mix(in srgb, var(--status-warning) 78%, var(--text-secondary));
 }
 
 .status-chip.status-none {
   color: var(--text-disabled);
-  border-color: var(--border-subtle);
-  background: transparent;
 }
 
 @media (max-width: 900px) {

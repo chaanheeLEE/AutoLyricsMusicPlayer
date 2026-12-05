@@ -28,6 +28,7 @@ function createFakeEl() {
     style: {},
     disabled: false,
     textContent: "",
+    title: "",
     classList: {
       remove: (name) => classes.delete(name),
       contains: (name) => classes.has(name)
@@ -418,6 +419,7 @@ test("LRCLIB pre-lookup forced_align hit caches lrclib_cached plain lyrics, warn
   assert.deepEqual(h.state.embeddedLyricsLines, ["Line 1", "Line 2", "Line 3", "Line 4"]);
   assert.equal(h.state.lastAlignmentQuality.isLowConfidence, true);
   assert.match(h.elements["#trackStatus"].textContent, /정확도 확인 필요/);
+  assert.equal(h.elements["#trackStatus"].title, h.elements["#trackStatus"].textContent);
   assert.equal(h.persisted[0].plainLyricsSource, "lrclib_cached");
 });
 

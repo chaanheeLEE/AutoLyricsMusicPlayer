@@ -205,7 +205,9 @@
 
     _setTrackStatus(text) {
       if (this.trackStatus) {
-        this.trackStatus.textContent = text;
+        const next = text || "";
+        this.trackStatus.textContent = next;
+        this.trackStatus.title = next;
       }
     }
 
@@ -408,7 +410,7 @@
       const trackIdentity = this.state.track.cacheKey || this.state.track.path;
       if (this.state.missingTrackKey && this.state.missingTrackKey === trackIdentity) {
         this.state.isAutoAnalyzing = false;
-        this._setTrackStatus("원본 음원 파일을 찾을 수 없습니다. 상단 배너에서 파일을 다시 찾아주세요.");
+        this._setTrackStatus("원본 음원 파일을 찾을 수 없습니다.");
         this.callbacks.updateAlignmentNotice?.();
         return;
       }
@@ -566,7 +568,7 @@
         if (resolvedSource === "forced_align") {
           this.state.alignSuggestedTrackKey = null;
           if (alignmentQuality?.isLowConfidence) {
-            this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · 정확도 확인 필요 — 가사 텍스트 수정 또는 AI 전사 전환 권장)`);
+            this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · 정확도 확인 필요)`);
           } else {
             const sourceLabel = this.lyricsCore?.resolvePlainLyricsSourceLabel
               ? this.lyricsCore.resolvePlainLyricsSourceLabel(persistedPlain.source)
@@ -593,10 +595,10 @@
           }
           if (hasGeminiKey) {
             this.state.alignSuggestedTrackKey = originalTrackKey;
-            this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · 'AI 가사 보정'으로 공식 가사에 맞출 수 있습니다.`);
+            this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · AI 가사 보정 가능`);
           } else {
             this.state.alignSuggestedTrackKey = null;
-            this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · '가사 편집'으로 싱크를 미세 조정할 수 있습니다.`);
+            this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · 가사 편집 가능`);
           }
           this._finishJobIfCurrent(jobId);
           return;
@@ -616,14 +618,14 @@
             return;
           }
           this.state.alignSuggestedTrackKey = null;
-          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · API 키 미설정으로 AI 가사 보정 건너뜀`);
+          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · API 키 미설정`);
           this._finishJobIfCurrent(jobId);
           return;
         }
 
         if ((targetSettings.geminiApiKey || "").trim().length > 0) {
           this.state.alignSuggestedTrackKey = originalTrackKey;
-          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · 'AI 가사 보정'으로 공식 가사에 맞출 수 있습니다.`);
+          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · AI 가사 보정 가능`);
         } else {
           this.state.alignSuggestedTrackKey = null;
           this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄).`);
@@ -634,7 +636,7 @@
 
       if (result?.errorCode === "file_not_found") {
         this.state.missingTrackKey = originalTrackKey || targetTrack.path;
-        this._setTrackStatus("원본 음원 파일을 찾을 수 없습니다. 파일이 이동·삭제되었거나 이름이 변경되었을 수 있습니다.");
+        this._setTrackStatus("원본 음원 파일을 찾을 수 없습니다.");
         this.callbacks.updateTrackStatusBadge?.();
         this.callbacks.updateAlignmentNotice?.();
         this._finishJobIfCurrent(jobId);
@@ -669,14 +671,14 @@
       const trackIdentity = this.state.track.cacheKey || this.state.track.path;
       if (this.state.missingTrackKey && this.state.missingTrackKey === trackIdentity) {
         this.state.isAutoAnalyzing = false;
-        this._setTrackStatus("원본 음원 파일을 찾을 수 없습니다. 상단 배너에서 파일을 다시 찾아주세요.");
+        this._setTrackStatus("원본 음원 파일을 찾을 수 없습니다.");
         this.callbacks.updateAlignmentNotice?.();
         return;
       }
 
       const apiKey = this.state.settings.geminiApiKey || "";
       if (!apiKey.trim()) {
-        this._setTrackStatus("AI 가사 보정을 사용하려면 설정에서 클라우드 AI API 키를 입력해주세요.");
+        this._setTrackStatus("설정에서 클라우드 AI API 키를 입력해주세요.");
         this.settingsView?.open?.();
         return;
       }
