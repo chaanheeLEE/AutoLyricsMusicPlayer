@@ -157,7 +157,7 @@ test("pure job helpers normalize devices, filter jobIds, format progress/errors,
   );
 
   assert.match(formatAlignFallbackMessage({ errorCode: "gemini_overloaded" }), /503/);
-  assert.equal(formatAlignFallbackMessage({ errorMessage: "custom failure" }), "AI Alignment Failed: custom failure");
+  assert.equal(formatAlignFallbackMessage({ errorMessage: "custom failure" }), "AI 가사 보정 실패: custom failure");
 
   assert.equal(
     buildOpeningPromptHint(["[Verse 1]", "  First line ", "(chorus)", "Second line", "Third line", "Fourth line", "Fifth"]),
@@ -389,7 +389,7 @@ test("forced alignment cancelled mid-flight exits cleanly without persisting lyr
   assert.equal(h.state.lyrics.length, 0);
   assert.equal(h.state.lyricsSource, null);
   assert.equal(h.persisted.length, 0);
-  assert.equal(h.elements["#trackStatus"].textContent, "Analysis cancelled.");
+  assert.equal(h.elements["#trackStatus"].textContent, "작업이 취소되었습니다.");
 });
 
 test("LRCLIB pre-lookup forced_align hit caches lrclib_cached plain lyrics, warns on low confidence, and skips Gemini align", async () => {

@@ -67,8 +67,8 @@
     if (code && ALIGN_FALLBACK_MESSAGES[code]) {
       return ALIGN_FALLBACK_MESSAGES[code];
     }
-    const detail = result?.errorMessage || result?.errorDetail?.split("\n")[0] || "unknown error";
-    return `AI Alignment Failed: ${detail}`;
+    const detail = result?.errorMessage || result?.errorDetail?.split("\n")[0] || "알 수 없는 오류";
+    return `AI 가사 보정 실패: ${detail}`;
   }
 
   function buildOpeningPromptHint(embeddedLyricsLines) {
@@ -379,7 +379,7 @@
       this._setTranscribingUI(false);
       this.hideProgress();
       if (!silent) {
-        this._setTrackStatus("Analysis cancelled.");
+        this._setTrackStatus("작업이 취소되었습니다.");
       }
 
       if (hadActive && this.api?.cancelTranscription) {
@@ -644,10 +644,10 @@
       }
 
       if (result?.ok && result.lyrics?.length === 0) {
-        this._setTrackStatus("No speech detected. Check settings or audio file.");
+        this._setTrackStatus("AI 전사 결과가 없습니다. 설정이나 음원 파일을 확인하세요.");
       } else {
         console.error("[JobManager] Transcription failed:", result?.error);
-        this._setTrackStatus(`Analysis failed: ${result?.error || "unknown error"}`);
+        this._setTrackStatus(`AI 전사 실패: ${result?.error || "알 수 없는 오류"}`);
       }
 
       this._finishJobIfCurrent(jobId);
@@ -662,7 +662,7 @@
 
     async handleAlignClick() {
       if (!this.state.track || this.state.lyrics.length === 0) {
-        this._setTrackStatus("No lyrics to align. Run Analyze first.");
+        this._setTrackStatus("AI 가사 보정할 가사가 없습니다. 먼저 가사를 생성하세요.");
         return;
       }
       if (this.state.isTranscribing) {

@@ -724,7 +724,7 @@ async function handleDeleteCurrentTrackCache() {
     playlist.clearTrackLyricsStatus?.(state.track.cacheKey);
     playlist.renderLibraryTable?.();
   } else {
-    alert(`캐시 삭제 실패: ${res?.error || "unknown error"}`);
+    alert(`캐시 삭제 실패: ${res?.error || "알 수 없는 오류"}`);
   }
 }
 
@@ -1063,7 +1063,7 @@ exportVttButton.addEventListener("click", () => {
         playlist.refreshLibraryLyricsStatuses?.();
         
         trackTitle.innerHTML = "<span>Loading playlist…</span>";
-        setTrackStatusText("Restoring player state…");
+        setTrackStatusText("플레이어 상태 복원 중…");
       }
     }
   } catch (e) {

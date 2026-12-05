@@ -145,7 +145,7 @@ class EmbedManager {
         alert("음원 파일 메타데이터에 가사가 성공적으로 내장되었습니다.");
       } else {
         if (this.trackStatus) {
-          const msg = `Failed to embed lyrics: ${result?.error || "unknown error"}`;
+          const msg = `가사 내장 실패: ${result?.error || "알 수 없는 오류"}`;
           this.trackStatus.textContent = msg;
           this.trackStatus.title = msg;
         }
