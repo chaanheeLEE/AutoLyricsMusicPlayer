@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("lyricsPlayer", {
   relocateTrack: (track) => ipcRenderer.invoke("track:relocate", track),
   loadCachedLyrics: (track) => ipcRenderer.invoke("lyrics-cache:load", track),
   saveCachedLyrics: (payload) => ipcRenderer.invoke("lyrics-cache:save", payload),
+  getLyricsCacheStatuses: (cacheKeys) => ipcRenderer.invoke("lyrics-cache:status-batch", cacheKeys),
   deleteTrackCache: (track) => ipcRenderer.invoke("lyrics-cache:delete-track", track),
   exportLyrics: (payload) => ipcRenderer.invoke("lyrics:export", payload),
   embedLyricsToFile: (payload) => ipcRenderer.invoke("lyrics:embed-to-file", payload),

@@ -354,7 +354,7 @@ function formatSummaryMarkdown(result, { mode = "check", notesSource = "none" } 
     `### Todo Sync Summary (\`${mode}\` · Notes: \`${notesSource}\`)`,
     "",
     `- **명시 완료(\`[x]\`) 정리 대상**: ${result.removedChecked.length}건`,
-    `- **릴리즈 노트(\`updated.md\`) 고신뢰 일치 자동 정리**: ${result.removedMatched.length}건`,
+    `- **릴리즈 노트(\`docs/updated.md\`) 고신뢰 일치 자동 정리**: ${result.removedMatched.length}건`,
     `- **상태**: ${changeStatus}`,
   ];
 

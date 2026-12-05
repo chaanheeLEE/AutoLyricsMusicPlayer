@@ -6,7 +6,9 @@ const { loadLyricsFromSources } = require("../services/lyrics-sources");
 const {
   LYRICS_SOURCE,
   isEmbeddedAudioSource,
-  isPlainOnlyLyricsSource
+  isPlainOnlyLyricsSource,
+  evaluateForcedAlignmentQuality,
+  describeLibraryLyricsStatus
 } = require("../../shared/lyrics-core");
 
 // 가사 RAM 인메모리 캐시
@@ -132,6 +134,10 @@ async function saveLyricsCache(payload) {
       : null
   );
 
+  const syncReviewed = typeof payload.syncReviewed === "boolean"
+    ? payload.syncReviewed
+    : Boolean(existing?.syncReviewed);
+
   const cachePayload = {
     version: 1,
     track: payload.track,
@@ -140,6 +146,7 @@ async function saveLyricsCache(payload) {
     embeddedPlainLyrics: payload.embeddedPlainLyrics || null,
     plainLyricsSource,
     hasEmbeddedLyrics: hasEmbeddedLyrics,
+    syncReviewed,
     metadata: {
       source: payload.metadata?.source || "mock",
       updatedAt: new Date().toISOString()
@@ -184,6 +191,55 @@ async function clearLyricsCache() {
   }
 }
 
+async function getLyricsCacheStatuses(cacheKeys) {
+  if (!Array.isArray(cacheKeys) || cacheKeys.length === 0) {
+    return {};
+  }
+
+  const uniqueKeys = [...new Set(cacheKeys.filter((k) => typeof k === "string" && k.trim().length > 0))];
+  const statuses = {};
+
+  await Promise.all(
+    uniqueKeys.map(async (cacheKey) => {
+      let cached = lyricsRamCache.has(cacheKey) ? lyricsRamCache.get(cacheKey) : undefined;
+      if (cached === undefined) {
+        try {
+          const raw = await fs.readFile(getCachePath(cacheKey), "utf8");
+          cached = JSON.parse(raw);
+        } catch {
+          cached = null;
+        }
+      }
+
+      if (!cached) {
+        statuses[cacheKey] = describeLibraryLyricsStatus();
+        return;
+      }
+
+      const lyrics = Array.isArray(cached.lyrics) ? cached.lyrics : [];
+      const lyricsSource = cached.metadata?.source || null;
+      const plainLyricsCount = Array.isArray(cached.embeddedPlainLyrics) ? cached.embeddedPlainLyrics.length : 0;
+      const syncReviewed = Boolean(cached.syncReviewed);
+      const isLowConfidence =
+        lyricsSource === LYRICS_SOURCE.FORCED_ALIGN &&
+        !syncReviewed &&
+        lyrics.length > 0
+          ? Boolean(evaluateForcedAlignmentQuality(lyrics).isLowConfidence)
+          : false;
+
+      statuses[cacheKey] = describeLibraryLyricsStatus({
+        lyricsCount: lyrics.length,
+        lyricsSource,
+        plainLyricsCount,
+        isLowConfidence,
+        syncReviewed
+      });
+    })
+  );
+
+  return statuses;
+}
+
 module.exports = {
   getTrackCacheKey,
   getCacheDir,
@@ -191,6 +247,7 @@ module.exports = {
   getCachePath,
   loadLyricsCache,
   saveLyricsCache,
+  getLyricsCacheStatuses,
   deleteTrackCache,
   clearLyricsCache
 };

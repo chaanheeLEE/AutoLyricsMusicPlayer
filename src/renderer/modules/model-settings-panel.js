@@ -145,8 +145,8 @@
       this.callbacks = callbacks;
       this.doc = doc || (typeof document !== "undefined" ? document : null);
       this.api = api || (typeof window !== "undefined" ? window.lyricsPlayer : null);
-      this.alertFn = alertFn || (typeof alert === "function" ? alert : () => {});
-      this.confirmFn = confirmFn || (typeof confirm === "function" ? confirm : () => false);
+      this.alertFn = alertFn || (typeof alert === "function" ? (msg) => alert(msg) : () => {});
+      this.confirmFn = confirmFn || (typeof confirm === "function" ? (msg) => confirm(msg) : () => false);
 
       this.settingModel = this._q("#settingModel");
       this.settingModelGroup = this._q("#settingModelGroup");

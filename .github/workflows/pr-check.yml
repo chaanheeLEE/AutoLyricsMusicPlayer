@@ -32,7 +32,7 @@ jobs:
       - name: Run Unit Tests
         run: npm test
 
-      - name: Preview Release Notes from updated.md
+      - name: Preview Release Notes from docs/updated.md
         run: node scripts/release-notes.js check
 
       - name: Audit Todo Sync Status

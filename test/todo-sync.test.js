@@ -82,7 +82,7 @@ test("reports high-confidence match as review candidate by default and prunes it
   assert.equal(safeRes.reviewCandidates[0].tier, "high");
   assert.match(safeRes.nextMarkdown, /메인 프로세스 IPC 라우터/);
 
-  const summary = formatSummaryMarkdown(safeRes, { mode: "check", notesSource: "updated.md" });
+  const summary = formatSummaryMarkdown(safeRes, { mode: "check", notesSource: "docs/updated.md" });
   assert.match(summary, /완료 유력 — 릴리즈 노트 고신뢰 일치/);
 
   const pruneRes = syncTodoMarkdown(todo, notes, { pruneMatched: true });
@@ -131,7 +131,7 @@ test("reports missing-in-notes warnings for checked items and medium-confidence 
   assert.equal(res.reviewCandidates.length, 1);
   assert.match(res.nextMarkdown, /가사 타임스탬프 정확도 고도화/);
 
-  const summary = formatSummaryMarkdown(res, { mode: "sync", notesSource: "updated.md" });
+  const summary = formatSummaryMarkdown(res, { mode: "sync", notesSource: "docs/updated.md" });
   assert.match(summary, /수동 검토 후보/);
   assert.match(summary, /릴리즈 노트에서 대응 항목을 찾지 못한/);
 });
@@ -193,18 +193,19 @@ test("resolveWorkspaceReleaseNotes prefers updated.md and falls back to CHANGELO
       "# Changelog\n\n---\n\n## v1.1.1 (2026-11-26)\n\n## 2026-11-26 — 개선\n- 반영됨\n",
       "utf8"
     );
+    fs.mkdirSync(path.join(tmpDir, "docs"), { recursive: true });
     fs.writeFileSync(
-      path.join(tmpDir, "updated.md"),
+      path.join(tmpDir, "docs", "updated.md"),
       "# Updated\n\n---\n\n## 2026-11-27 — 작업 중\n- 초안\n",
       "utf8"
     );
 
     const fromUpdated = resolveWorkspaceReleaseNotes(tmpDir);
-    assert.equal(fromUpdated.source, "updated.md");
+    assert.equal(fromUpdated.source, "docs/updated.md");
     assert.equal(fromUpdated.fromUpdated, true);
     assert.match(fromUpdated.notes, /작업 중/);
 
-    fs.writeFileSync(path.join(tmpDir, "updated.md"), buildEmptyUpdatedTemplate(), "utf8");
+    fs.writeFileSync(path.join(tmpDir, "docs", "updated.md"), buildEmptyUpdatedTemplate(), "utf8");
     const fromChangelog = resolveWorkspaceReleaseNotes(tmpDir);
     assert.equal(fromChangelog.source, "CHANGELOG.md (v1.1.1)");
     assert.equal(fromChangelog.fromUpdated, false);

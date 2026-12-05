@@ -104,6 +104,7 @@ function createHarness(customOverrides = {}) {
       getTrackCacheKey: (t) => `key:${t.path}`,
       loadLyricsCache: async () => null,
       saveLyricsCache: async () => ({ ok: true }),
+      getLyricsCacheStatuses: async () => ({}),
       deleteTrackCache: async () => ({ ok: true }),
       clearLyricsCache: async () => ({ ok: true })
     },
@@ -174,7 +175,7 @@ test("IPC_CHANNELS matches all preload.js channels and registers every invoke/se
   const constantValues = Object.values(IPC_CHANNELS);
 
   assert.equal(constantValues.length, new Set(constantValues).size);
-  assert.equal(constantValues.length, 47);
+  assert.equal(constantValues.length, 48);
 
   for (const channel of allPreloadChannels) {
     assert.ok(constantValues.includes(channel), `Missing preload channel in IPC_CHANNELS: ${channel}`);
@@ -678,6 +679,7 @@ test("lyrics-ipc defaults export path to audio basename and track-ipc checks/rel
     cacheManager: {
       getTrackCacheKey: (t) => `key:${path.basename(t.path)}`,
       loadLyricsCache: async (t) => cacheMap.get(t.cacheKey) || null,
+      getLyricsCacheStatuses: async (keys) => Object.fromEntries(keys.map((k) => [k, { kind: "synced", label: "Y", tooltip: "싱크 완료" }])),
       saveLyricsCache: async (payload) => {
         savedCaches.push(payload);
         cacheMap.set(payload.track.cacheKey, payload);
@@ -716,4 +718,7 @@ test("lyrics-ipc defaults export path to audio basename and track-ipc checks/rel
   });
   assert.equal(missingStartRes.ok, false);
   assert.equal(missingStartRes.errorCode, "file_not_found");
+
+  const statusBatchRes = await ipcMain.invoke(IPC_CHANNELS.LYRICS_CACHE_STATUS_BATCH, ["old-key"]);
+  assert.deepEqual(statusBatchRes, { "old-key": { kind: "synced", label: "Y", tooltip: "싱크 완료" } });
 });

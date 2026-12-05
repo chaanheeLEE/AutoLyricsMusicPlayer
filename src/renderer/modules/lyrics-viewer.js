@@ -226,12 +226,14 @@ class LyricsViewer {
     });
   }
 
-  setOffset(offset) {
+  setOffset(offset, { silent = false } = {}) {
     this.state.syncOffset = Number(Number(offset).toFixed(1));
     this.syncOffsetBadge.textContent = `Offset ${this.state.syncOffset >= 0 ? "+" : ""}${this.state.syncOffset.toFixed(1)}s`;
     this.syncOffsetBadge.style.color = this.state.syncOffset === 0 ? "var(--muted)" : "var(--warning)";
-    
-    this.callbacks.onOffsetChange();
+
+    if (!silent) {
+      this.callbacks.onOffsetChange();
+    }
   }
 
   toggleEditMode(forceState = null) {

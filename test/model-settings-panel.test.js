@@ -135,3 +135,57 @@ test("ModelSettingsPanel terminal progress events clear download flags and trigg
   assert.equal(panel.isVocalModelDownloading, false);
   assert.equal(vocalChecks, 1);
 });
+
+test("ModelSettingsPanel default alertFn/confirmFn wrappers avoid Illegal invocation on delete actions", async () => {
+  const prevAlert = globalThis.alert;
+  const prevConfirm = globalThis.confirm;
+  const deleted = [];
+  const alerted = [];
+  const confirmed = [];
+
+  globalThis.alert = function strictAlert(msg) {
+    if (this !== globalThis) {
+      throw new TypeError("Illegal invocation");
+    }
+    alerted.push(msg);
+  };
+  globalThis.confirm = function strictConfirm(msg) {
+    if (this !== globalThis) {
+      throw new TypeError("Illegal invocation");
+    }
+    confirmed.push(msg);
+    return true;
+  };
+
+  try {
+    const panel = new ModelSettingsPanel({
+      state: { settings: {} },
+      doc: { querySelector: () => null },
+      api: {
+        deleteModel: async (id) => {
+          deleted.push(`model:${id}`);
+          return { ok: true };
+        },
+        deleteCudaPack: async () => {
+          deleted.push("cuda");
+          return { ok: true };
+        },
+        deleteVocalModel: async () => {
+          deleted.push("vocal");
+          return { ok: true };
+        }
+      }
+    });
+
+    await panel.deleteModel("base");
+    await panel.deleteCudaPack();
+    await panel.deleteVocalModel();
+
+    assert.deepEqual(deleted, ["model:base", "cuda", "vocal"]);
+    assert.equal(confirmed.length, 3);
+    assert.equal(alerted.length, 1);
+  } finally {
+    globalThis.alert = prevAlert;
+    globalThis.confirm = prevConfirm;
+  }
+});

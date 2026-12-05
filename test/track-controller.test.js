@@ -40,8 +40,16 @@ test("buildLyricsSaveSnapshot clones state fields and returns null when track/ly
     syncOffset: 0.4,
     embeddedPlainLyrics: ["hello"],
     plainLyricsSource: "txt_plain",
+    syncReviewed: false,
     metadata: { source: "local" }
   });
+  const forcedSnap = buildLyricsSaveSnapshot({
+    ...state,
+    lyricsSource: "forced_align",
+    syncReviewed: true
+  });
+  assert.equal(forcedSnap.metadata.source, "forced_align");
+  assert.equal(forcedSnap.syncReviewed, true);
   // Mutating originals does not affect snapshot
   track.title = "Mutated";
   lyrics[0].text = "Mutated";
@@ -537,4 +545,100 @@ test("TrackController detects missing files, skips auto-play/auto-analyze, and r
   assert.equal(state.playlist[0].cacheKey, "found-1");
   assert.equal(state.track.cacheKey, "found-1");
   assert.match(statusText, /음원 파일이 다시 연결되었습니다/);
+});
+
+test("TrackController restores low-confidence notice on track revisit with silent setOffset and respects syncReviewed", async () => {
+  const lowConfTrack = { cacheKey: "low-1", title: "Low Conf", path: "/low.mp3" };
+  const reviewedTrack = { cacheKey: "rev-1", title: "Reviewed", path: "/rev.mp3" };
+  const setOffsetCalls = [];
+  const savedPayloads = [];
+  let cachedMap = {
+    "low-1": {
+      lyrics: [
+        { id: "a1", start: 1, end: 3, text: "L1", confidence: 0.8 },
+        { id: "a2", start: 4, end: 6, text: "L2", confidence: 0.0 },
+        { id: "a3", start: 7, end: 9, text: "L3", confidence: 0.0 }
+      ],
+      syncOffset: 0.5,
+      syncReviewed: false,
+      metadata: { source: "forced_align" }
+    },
+    "rev-1": {
+      lyrics: [
+        { id: "r1", start: 1, end: 3, text: "R1", confidence: 0.1 },
+        { id: "r2", start: 4, end: 6, text: "R2", confidence: 0.0 }
+      ],
+      syncOffset: 0,
+      syncReviewed: true,
+      metadata: { source: "forced_align" }
+    }
+  };
+
+  const state = {
+    playlist: [lowConfTrack, reviewedTrack],
+    currentIndex: -1,
+    track: null,
+    lyrics: [],
+    lyricsSource: null,
+    embeddedLyricsLines: null,
+    plainLyricsSource: null,
+    lastAlignmentQuality: null,
+    syncReviewed: false,
+    lrclibMissedTrackKey: null,
+    alignmentNoticeDismissedTrackKey: null,
+    missingTrackKey: null,
+    syncOffset: 0,
+    activeLineId: null,
+    alignSuggestedTrackKey: null,
+    shuffle: false,
+    shuffleQueue: [],
+    history: [],
+    forwardHistory: [],
+    isTranscribing: false,
+    settings: { autoAnalyzeMode: "off" }
+  };
+
+  const controller = new TrackController({
+    state,
+    player: { loadTrack: () => {}, getCurrentTime: () => 0, isPlaying: () => false },
+    playlist: { saveCache: () => {}, render: () => {} },
+    lyricsViewer: {
+      setOffset: (offset, opts) => {
+        setOffsetCalls.push({ offset, opts });
+        state.syncOffset = offset;
+      },
+      render: () => {},
+      updateActive: () => {}
+    },
+    lyricsJobManager: { cancelActiveJob: async () => {} },
+    embedManager: { updateHighlight: () => {} },
+    callbacks: {
+      setTrackStatusText: () => {},
+      updateTrackStatusBadge: () => {},
+      updateActionButtonsState: () => {},
+      updateDeleteCacheButtonState: () => {},
+      updateAlignmentNotice: () => {}
+    },
+    api: {
+      loadCachedLyrics: async (t) => cachedMap[t.cacheKey] || null,
+      saveCachedLyrics: async (payload) => {
+        savedPayloads.push(payload);
+      }
+    }
+  });
+
+  await controller.selectPlaylistItem(0, false, "manual");
+  assert.equal(state.lyricsSource, "forced_align");
+  assert.equal(state.lastAlignmentQuality?.isLowConfidence, true);
+  assert.equal(savedPayloads.length, 0);
+  assert.ok(setOffsetCalls.length > 0 && setOffsetCalls.every((c) => c.opts?.silent === true));
+
+  await controller.selectPlaylistItem(1, false, "manual");
+  assert.equal(state.lyricsSource, "forced_align");
+  assert.equal(state.syncReviewed, true);
+  assert.equal(state.lastAlignmentQuality, null);
+
+  await controller.selectPlaylistItem(0, false, "manual");
+  assert.equal(state.syncReviewed, false);
+  assert.equal(state.lastAlignmentQuality?.isLowConfidence, true);
 });

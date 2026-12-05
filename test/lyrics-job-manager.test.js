@@ -28,6 +28,7 @@ function createFakeEl() {
     style: {},
     disabled: false,
     textContent: "",
+    title: "",
     classList: {
       remove: (name) => classes.delete(name),
       contains: (name) => classes.has(name)
@@ -418,6 +419,7 @@ test("LRCLIB pre-lookup forced_align hit caches lrclib_cached plain lyrics, warn
   assert.deepEqual(h.state.embeddedLyricsLines, ["Line 1", "Line 2", "Line 3", "Line 4"]);
   assert.equal(h.state.lastAlignmentQuality.isLowConfidence, true);
   assert.match(h.elements["#trackStatus"].textContent, /정확도 확인 필요/);
+  assert.equal(h.elements["#trackStatus"].title, h.elements["#trackStatus"].textContent);
   assert.equal(h.persisted[0].plainLyricsSource, "lrclib_cached");
 });
 
@@ -453,4 +455,46 @@ test("skipForcedAlign bypasses saved plain lyrics for normal Whisper STT, and lr
   assert.equal(h.state.lyricsSource, "whisper");
   assert.equal(h.state.lrclibMissedTrackKey, null);
   assert.match(h.elements["#trackStatus"].textContent, /AI 전사 완료/);
+});
+
+test("skipForcedAlign suggests AI align when geminiApiKey is set and auto-chains when autoAlignAfterFallback is true", async () => {
+  const h = createTestHarness({ cacheKey: "trk-chain", title: "Chain Song", duration: 180 });
+  h.state.embeddedLyricsLines = ["Official 1", "Official 2"];
+  h.state.plainLyricsSource = "lrclib_cached";
+  h.state.settings.geminiApiKey = "gemini-key";
+
+  h.setStartHandler(async () => ({
+    ok: true,
+    source: "whisper",
+    lrclibMissed: false,
+    lyrics: [
+      { id: "line_001", start: 1, end: 3, text: "Heard 1" },
+      { id: "line_002", start: 4, end: 6, text: "Heard 2" }
+    ]
+  }));
+
+  await h.manager.handleAnalyzeClick({ isAuto: false, skipForcedAlign: true });
+  assert.equal(h.alignCalls.length, 0);
+  assert.equal(h.state.lyricsSource, "whisper");
+  assert.equal(h.state.alignSuggestedTrackKey, "trk-chain");
+  assert.match(h.elements["#trackStatus"].textContent, /AI 가사 보정/);
+
+  h.setAlignHandler(async () => ({
+    ok: true,
+    lyricsSource: "embedded",
+    lyrics: [
+      { id: "line_001", start: 1.1, end: 3.1, text: "Official 1" },
+      { id: "line_002", start: 4.1, end: 6.1, text: "Official 2" }
+    ]
+  }));
+
+  await h.manager.handleAnalyzeClick({
+    isAuto: false,
+    skipForcedAlign: true,
+    autoAlignAfterFallback: true
+  });
+  assert.equal(h.alignCalls.length, 1);
+  assert.equal(h.state.lyricsSource, "gemini_align");
+  assert.equal(h.state.alignSuggestedTrackKey, null);
+  assert.match(h.elements["#trackStatus"].textContent, /AI 가사 보정 완료/);
 });

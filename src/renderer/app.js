@@ -31,6 +31,7 @@ const alignmentNoticeBanner = document.querySelector("#alignmentNoticeBanner");
 const alignmentNoticeIcon = document.querySelector("#alignmentNoticeIcon");
 const alignmentNoticeText = document.querySelector("#alignmentNoticeText");
 const noticeEditPlainBtn = document.querySelector("#noticeEditPlainBtn");
+const noticeVocalRetryBtn = document.querySelector("#noticeVocalRetryBtn");
 const noticeFallbackSttBtn = document.querySelector("#noticeFallbackSttBtn");
 const dismissAlignmentNoticeBtn = document.querySelector("#dismissAlignmentNoticeBtn");
 const syncBackButton = document.querySelector("#syncBackButton");
@@ -85,6 +86,7 @@ const state = {
   isAutoAnalyzing: false,
   alignSuggestedTrackKey: null,
   lastAlignmentQuality: null,
+  syncReviewed: false,
   lrclibMissedTrackKey: null,
   alignmentNoticeDismissedTrackKey: null,
   missingTrackKey: null,
@@ -161,6 +163,13 @@ function isCurrentTrackMissing() {
   );
 }
 
+function setTrackStatusText(text) {
+  if (!trackStatus) return;
+  const next = text || "";
+  trackStatus.textContent = next;
+  trackStatus.title = next;
+}
+
 function updateTrackStatusBadge() {
   if (typeof plainLyricsModal !== "undefined" && plainLyricsModal) {
     plainLyricsModal.setEnabled(Boolean(state.track) && !state.isTranscribing);
@@ -201,12 +210,23 @@ function updateAlignmentNotice() {
   const isMissingFile = Boolean(state.missingTrackKey && state.missingTrackKey === trackIdentity);
   const isLowConfForced =
     state.lyricsSource === window.lyricsCore.LYRICS_SOURCE.FORCED_ALIGN &&
+    !state.syncReviewed &&
     Boolean(state.lastAlignmentQuality?.isLowConfidence);
+  const hasGeminiKey = Boolean((state.settings?.geminiApiKey || "").trim());
+  const isAlignSuggested =
+    state.lyricsSource === window.lyricsCore.LYRICS_SOURCE.WHISPER &&
+    trackKey &&
+    state.alignSuggestedTrackKey === trackKey &&
+    hasGeminiKey;
   const isLrclibMissed =
     state.lyricsSource === window.lyricsCore.LYRICS_SOURCE.WHISPER &&
     trackKey &&
     state.lrclibMissedTrackKey === trackKey &&
     (!Array.isArray(state.embeddedLyricsLines) || state.embeddedLyricsLines.length === 0);
+
+  [noticeVocalRetryBtn, noticeEditPlainBtn, noticeFallbackSttBtn].forEach((btn) => {
+    btn?.classList?.remove("notice-action-primary");
+  });
 
   if (isMissingFile) {
     activeNoticeMode = "missing_file";
@@ -218,6 +238,9 @@ function updateAlignmentNotice() {
     if (alignmentNoticeText) {
       alignmentNoticeText.textContent =
         "원본 음원 파일을 찾을 수 없습니다. 파일이 이동·삭제되었거나 이름이 변경되었을 수 있습니다.";
+    }
+    if (noticeVocalRetryBtn) {
+      noticeVocalRetryBtn.style.display = "none";
     }
     if (noticeEditPlainBtn) {
       noticeEditPlainBtn.textContent = "파일 다시 찾기";
@@ -240,19 +263,60 @@ function updateAlignmentNotice() {
       alignmentNoticeIcon.innerHTML =
         '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
     }
+    const reason = state.lastAlignmentQuality?.reason || null;
     if (alignmentNoticeText) {
-      alignmentNoticeText.textContent =
-        "가사 싱크 정확도가 낮습니다. 음원과 가사 버전이 다르거나 오타·누락이 있을 수 있습니다.";
+      alignmentNoticeText.textContent = reason === "unaligned_tail"
+        ? "후반부 싱크가 어긋납니다. 가사 확인 또는 AI 전사를 시도해 보세요."
+        : "싱크 정확도가 낮습니다. 가사 편집으로 조정하거나 보컬 분리·AI 전사를 시도해 보세요.";
+    }
+    const canOfferVocalRetry =
+      state.settings?.sttEngine !== "gemini" &&
+      Boolean(state.vocalModelInstalled) &&
+      !state.settings?.vocalIsolation;
+    if (noticeVocalRetryBtn) {
+      noticeVocalRetryBtn.textContent = "보컬 분리로 다시 맞추기";
+      noticeVocalRetryBtn.style.display = canOfferVocalRetry ? "" : "none";
+      noticeVocalRetryBtn.disabled = false;
+      noticeVocalRetryBtn.classList.toggle("notice-action-primary", !hasGeminiKey && canOfferVocalRetry);
     }
     if (noticeEditPlainBtn) {
       noticeEditPlainBtn.textContent = "가사 텍스트 수정";
       noticeEditPlainBtn.style.display = "";
       noticeEditPlainBtn.disabled = false;
+      noticeEditPlainBtn.classList.toggle("notice-action-primary", !hasGeminiKey && !canOfferVocalRetry);
     }
     if (noticeFallbackSttBtn) {
-      noticeFallbackSttBtn.textContent = "AI 전사로 전환";
+      noticeFallbackSttBtn.textContent = hasGeminiKey ? "AI 전사 후 보정" : "AI 전사로 전환";
       noticeFallbackSttBtn.style.display = "";
       noticeFallbackSttBtn.disabled = false;
+      noticeFallbackSttBtn.classList.toggle("notice-action-primary", hasGeminiKey);
+    }
+    alignmentNoticeBanner.style.display = "flex";
+    return;
+  }
+
+  if (isAlignSuggested) {
+    activeNoticeMode = "align_suggested";
+    alignmentNoticeBanner.className = "alignment-notice-banner notice-info";
+    if (alignmentNoticeIcon) {
+      alignmentNoticeIcon.innerHTML =
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>';
+    }
+    if (alignmentNoticeText) {
+      alignmentNoticeText.textContent =
+        "AI 전사가 완료되었습니다. 'AI 가사 보정'으로 공식 가사 텍스트에 맞춰 정확도를 높일 수 있습니다.";
+    }
+    if (noticeVocalRetryBtn) {
+      noticeVocalRetryBtn.style.display = "none";
+    }
+    if (noticeEditPlainBtn) {
+      noticeEditPlainBtn.textContent = "AI 가사 보정";
+      noticeEditPlainBtn.style.display = "";
+      noticeEditPlainBtn.disabled = false;
+      noticeEditPlainBtn.classList.add("notice-action-primary");
+    }
+    if (noticeFallbackSttBtn) {
+      noticeFallbackSttBtn.style.display = "none";
     }
     alignmentNoticeBanner.style.display = "flex";
     return;
@@ -268,6 +332,9 @@ function updateAlignmentNotice() {
     if (alignmentNoticeText) {
       alignmentNoticeText.textContent =
         "온라인 공식 가사를 찾지 못해 AI 전사로 가사를 생성했습니다. 가사 텍스트를 입력하면 싱크를 더 정확하게 맞출 수 있습니다.";
+    }
+    if (noticeVocalRetryBtn) {
+      noticeVocalRetryBtn.style.display = "none";
     }
     if (noticeEditPlainBtn) {
       noticeEditPlainBtn.textContent = "가사 텍스트 직접 입력";
@@ -340,8 +407,7 @@ const player = new PlayerController(state, {
   onTimeUpdate: (currentTime) => {
     lyricsViewer.updateActive(currentTime, player.isPlaying());
   },
-  onStateChange: (statusText) => {
-    trackStatus.textContent = statusText;
+  onStateChange: () => {
     lyricsViewer.updateActive(player.getCurrentTime(), player.isPlaying());
   },
   onEnded: () => trackController.handleEnded(),
@@ -368,6 +434,7 @@ const playlist = new PlaylistManager(state, {
     trackController.clearScheduledTimers();
     state.alignSuggestedTrackKey = null;
     state.lastAlignmentQuality = null;
+    state.syncReviewed = false;
     state.lrclibMissedTrackKey = null;
     state.alignmentNoticeDismissedTrackKey = null;
     state.missingTrackKey = null;
@@ -387,7 +454,7 @@ const playlist = new PlaylistManager(state, {
     if (trackArtist) trackArtist.textContent = "-";
     updateTrackAlbumMeta(null);
     updateTitleMarquee();
-    trackStatus.textContent = "곡을 추가해 재생을 시작하세요.";
+    setTrackStatusText("곡을 추가해 재생을 시작하세요.");
     albumArt.src = "";
     albumArt.style.display = "none";
     albumArtPlaceholder.style.display = "flex";
@@ -417,7 +484,20 @@ const lyricsViewer = new LyricsViewer(state, {
     updateDeleteCacheButtonState();
   },
   onEditDone: () => {
-    trackController.persistLyricsImmediately();
+    if (
+      state.lyricsSource === window.lyricsCore.LYRICS_SOURCE.FORCED_ALIGN &&
+      state.lastAlignmentQuality?.isLowConfidence
+    ) {
+      state.syncReviewed = true;
+      state.lastAlignmentQuality = null;
+      trackController.persistLyricsImmediately({ syncReviewed: true });
+      updateTrackStatusBadge();
+      updateAlignmentNotice();
+      updateActionButtonsState();
+      playlist.renderLibraryTable?.();
+    } else {
+      trackController.persistLyricsImmediately();
+    }
     lyricsViewer.updateActive(player.getCurrentTime(), player.isPlaying());
     updateDeleteCacheButtonState();
   },
@@ -432,7 +512,7 @@ const lyricsViewer = new LyricsViewer(state, {
 const settingsView = new SettingsView(state, {
   onSave: (savedSettings) => {
     const engineText = savedSettings.sttEngine === "gemini" ? `Gemini API (${savedSettings.geminiModel || "gemini-3.5-flash-lite"})` : `로컬 Whisper (${savedSettings.model})`;
-    trackStatus.textContent = `설정 저장됨 · 엔진: ${engineText}, 언어: ${savedSettings.language || "자동 감지"}`;
+    setTrackStatusText(`설정 저장됨 · 엔진: ${engineText}, 언어: ${savedSettings.language || "자동 감지"}`);
     updateActionButtonsState();
 
     if (state.settings.autoAnalyzeMode !== "off" && state.track && state.lyrics.length === 0 && !state.isTranscribing) {
@@ -476,17 +556,42 @@ const plainLyricsModal = new window.PlainLyricsModal(state, {
   runForcedAlignment: (expectedTrackKey) =>
     lyricsJobManager.handleAnalyzeClick({ isAuto: false, expectedTrackKey }),
   setTrackStatusText: (text) => {
-    trackStatus.textContent = text;
+    setTrackStatusText(text);
   },
   onEmbeddedSuccess: () => {
     embedManager.updateHighlight(true);
   }
 });
 
+if (noticeVocalRetryBtn) {
+  noticeVocalRetryBtn.addEventListener("click", async () => {
+    if (!state.vocalModelInstalled || state.isTranscribing) return;
+    if (!state.settings?.vocalIsolation) {
+      state.settings = { ...(state.settings || {}), vocalIsolation: true };
+      const settingsSelect = document.querySelector("#settingVocalIsolation");
+      if (settingsSelect) {
+        settingsSelect.value = "on";
+      }
+      updateVocalIsolationChipUI();
+      try {
+        const saved = await window.lyricsPlayer.saveSettings(state.settings);
+        if (saved) {
+          state.settings = saved;
+          updateVocalIsolationChipUI();
+        }
+      } catch (err) {
+        console.error("[App] Failed to enable vocalIsolation setting:", err);
+      }
+    }
+    lyricsJobManager.handleAnalyzeClick({ isAuto: false });
+  });
+}
 if (noticeEditPlainBtn) {
   noticeEditPlainBtn.addEventListener("click", () => {
     if (activeNoticeMode === "missing_file") {
       trackController.relocateCurrentTrack();
+    } else if (activeNoticeMode === "align_suggested") {
+      lyricsJobManager.handleAlignClick();
     } else {
       plainLyricsModal.open();
     }
@@ -499,7 +604,12 @@ if (noticeFallbackSttBtn) {
         playlist.removeTrack(state.currentIndex);
       }
     } else {
-      lyricsJobManager.handleAnalyzeClick({ isAuto: false, skipForcedAlign: true });
+      const hasGeminiKey = Boolean((state.settings?.geminiApiKey || "").trim());
+      lyricsJobManager.handleAnalyzeClick({
+        isAuto: false,
+        skipForcedAlign: true,
+        autoAlignAfterFallback: hasGeminiKey
+      });
     }
   });
 }
@@ -542,7 +652,7 @@ const trackController = new TrackController({
     },
     setControlsEnabled,
     setTrackStatusText: (text) => {
-      trackStatus.textContent = text;
+      setTrackStatusText(text);
     },
     updateActionButtonsState,
     updateDeleteCacheButtonState,
@@ -601,15 +711,18 @@ async function handleDeleteCurrentTrackCache() {
     state.syncOffset = 0;
     state.alignSuggestedTrackKey = null;
     state.lastAlignmentQuality = null;
+    state.syncReviewed = false;
     state.lrclibMissedTrackKey = null;
     state.alignmentNoticeDismissedTrackKey = null;
-    lyricsViewer.setOffset(0);
+    lyricsViewer.setOffset(0, { silent: true });
     lyricsViewer.render();
-    trackStatus.textContent = "가사 캐시가 삭제되었습니다. 원하는 방식으로 가사를 다시 생성하세요.";
+    setTrackStatusText("가사 캐시 삭제됨 · 가사를 다시 생성할 수 있습니다.");
     updateTrackStatusBadge();
     updateActionButtonsState();
     updateAlignmentNotice();
     updateDeleteCacheButtonState();
+    playlist.clearTrackLyricsStatus?.(state.track.cacheKey);
+    playlist.renderLibraryTable?.();
   } else {
     alert(`캐시 삭제 실패: ${res?.error || "unknown error"}`);
   }
@@ -639,6 +752,9 @@ if (mainPrimaryCtaBtn) {
         break;
       case "plain_modal":
         plainLyricsModal.open();
+        break;
+      case "align":
+        lyricsJobManager.handleAlignClick();
         break;
       case "analyze":
         lyricsJobManager.handleAnalyzeClick();
@@ -714,10 +830,12 @@ function updateAnalyzeButtonState() {
     isTranscribing: Boolean(state.isTranscribing),
     isFileMissing: isCurrentTrackMissing(),
     sttEngine: state.settings?.sttEngine || "whisper",
+    hasGeminiKey: Boolean((state.settings?.geminiApiKey || "").trim()),
     lyricsCount: Array.isArray(state.lyrics) ? state.lyrics.length : 0,
     lyricsSource: state.lyricsSource,
     plainLyricsCount: Array.isArray(state.embeddedLyricsLines) ? state.embeddedLyricsLines.length : 0,
-    isLowConfidence: Boolean(state.lastAlignmentQuality?.isLowConfidence)
+    isLowConfidence: Boolean(state.lastAlignmentQuality?.isLowConfidence),
+    alignSuggested: state.alignSuggestedTrackKey === state.track?.cacheKey
   });
   currentMainCtaAction = cta.action;
 
@@ -894,9 +1012,9 @@ async function exportLyrics(format) {
   });
 
   if (result?.ok) {
-    trackStatus.textContent = `${format.toUpperCase()} 가사 내보내기 완료`;
+    setTrackStatusText(`${format.toUpperCase()} 가사 내보내기 완료`);
   } else if (!result?.cancelled) {
-    trackStatus.textContent = "내보낼 가사가 없습니다.";
+    setTrackStatusText("내보낼 가사가 없습니다.");
   }
 }
 
@@ -942,9 +1060,10 @@ exportVttButton.addEventListener("click", () => {
           return track;
         });
         playlist.render();
+        playlist.refreshLibraryLyricsStatuses?.();
         
         trackTitle.innerHTML = "<span>Loading playlist…</span>";
-        trackStatus.textContent = "Restoring player state…";
+        setTrackStatusText("Restoring player state…");
       }
     }
   } catch (e) {

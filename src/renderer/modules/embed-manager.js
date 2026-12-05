@@ -138,18 +138,24 @@ class EmbedManager {
         }
 
         if (this.trackStatus) {
-          this.trackStatus.textContent = "음원 파일에 가사 내장 완료! '가사 싱크 맞추기'를 누르면 내장된 가사로 바로 싱크를 생성합니다.";
+          const msg = "가사 내장 완료 · '가사 싱크 맞추기'로 바로 싱크 가능";
+          this.trackStatus.textContent = msg;
+          this.trackStatus.title = msg;
         }
         alert("음원 파일 메타데이터에 가사가 성공적으로 내장되었습니다.");
       } else {
         if (this.trackStatus) {
-          this.trackStatus.textContent = `Failed to embed lyrics: ${result?.error || "unknown error"}`;
+          const msg = `Failed to embed lyrics: ${result?.error || "unknown error"}`;
+          this.trackStatus.textContent = msg;
+          this.trackStatus.title = msg;
         }
         alert(`가사 내장 실패: ${result?.error || "알 수 없는 오류"}`);
       }
     } catch (err) {
       if (this.trackStatus) {
-        this.trackStatus.textContent = `Embed error: ${err.message}`;
+        const msg = `Embed error: ${err.message}`;
+        this.trackStatus.textContent = msg;
+        this.trackStatus.title = msg;
       }
       alert(`오류 발생: ${err.message}`);
     } finally {
