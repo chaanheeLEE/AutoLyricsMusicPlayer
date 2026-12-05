@@ -12,7 +12,8 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
 
 ---
 
-## 2. 코드베이스 아키텍처 경계 (`v1.2.0`)
+## 2. 코드베이스 아키텍처 경계 (버전은 `package.json` 기준)
+- 영역별 상세 규칙: [src/main/AGENTS.md](src/main/AGENTS.md), [src/renderer/AGENTS.md](src/renderer/AGENTS.md), [test/AGENTS.md](test/AGENTS.md)
 - **`src/main/`**:
   - `main.js`, `preload.js`(`contextIsolation: true` IPC 브리지)
   - `core/`: `window-manager.js`, `ipc-router.js`
@@ -25,6 +26,26 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
   - `modules/`: `player-controller.js`, `shell-controls.js`, `track-controller.js`, `playlist-manager.js`, `lyrics-viewer.js`, `lyrics-job-manager.js`, `plain-lyrics-modal.js`, `embed-manager.js`, `model-settings-panel.js`, `settings-view.js`, `onboarding-manager.js`
   - `css/`: `variables.css` 의미 기반 토큰(`lyra` / `emerald` 듀얼 테마) 사용, 컴포넌트 CSS 색상 하드코딩 금지
 - **`scripts/`**: `check-renderer-globals.js`(무의존 `no-undef` 정적 검사), `release-notes.js`, `todo-sync.js`, `eval-sync.js`, `setup-binaries.js`, `copy-nvidia-dlls.py`
+
+---
+
+## 2-1. 보안·데이터 호환·산출물 규칙
+- **보안**: Renderer의 동적 HTML은 `escapeHtml`을 거치고, `contextIsolation: true`·`nodeIntegration: false`를 유지합니다. IPC 핸들러는 인자(경로·ID·옵션)를 검증하며, 외부 프로세스 호출은 문자열 결합 대신 인자 배열을 사용합니다. Gemini API 키는 로그·에러 메시지·커밋에 노출하지 않습니다(`.env*` 커밋 금지).
+- **데이터 호환**: 캐시 스키마·설정 키(`player_volume` 등)·`AppData\Roaming\auto-lyrics-player` 구조를 변경할 때는 기존 데이터를 읽을 수 있는 마이그레이션(기본값 폴백)을 함께 제공하고, 필드 삭제·이름 변경은 하지 않습니다.
+- **수정·커밋 금지 산출물**: `dist/`, `out/`, `bin/`, `build/`, `benchmark/`, `lyrics-cache/`, `node_modules/`, `__pycache__/`, `*.spec`(`.gitignore` 대상). 이 경로의 `.md` 등은 지침 파일로 취급하지 않습니다.
+- **환경**: Windows 기준 — 경로는 `path` 모듈로 조합하고, 한글·공백 경로를 가정합니다. CUDA 팩이 없으면 CPU 폴백이 동작해야 합니다.
+
+---
+
+## 2-2. 자주 쓰는 명령어
+| 목적 | 명령 |
+| :--- | :--- |
+| 실행 / 개발 모드 | `npm start` / `npm run dev` |
+| 구문·전역 검사 | `npm run check` |
+| 테스트 | `npm test` (단일: `node --test test/<파일>.test.js`) |
+| 릴리즈 노트·TODO 검증 | `node scripts/release-notes.js check` / `npm run todo:check` (동기화: `npm run todo:sync`) |
+| 로컬 빌드 | `npm run build` (`setup-binaries.js` → electron-builder) |
+| Python 문법 | `python -m py_compile src/main/services/<파일>.py` |
 
 ---
 
@@ -49,7 +70,7 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
   3. `node scripts/release-notes.js check`
   4. `npm run todo:check` (`docs/todo.md`·`docs/updated.md`·`CHANGELOG.md` 변경 시)
   5. Python(`src/main/services/*.py`) 수정 시 `python -m py_compile <파일경로>`
-  - 새 JS 모듈을 추가하면 `package.json`의 `check` 스크립트에 반드시 등록하십시오.
+  - `npm run check`는 `scripts/check-syntax.js`가 `src/`·`scripts/`의 모든 `.js`를 자동 검사하므로 새 모듈 등록이 필요 없습니다. 새 렌더러 모듈은 `<script>` 로딩 순서만 맞추십시오.
 - **릴리즈·빌드·바이너리 PR 전 필수 로컬 빌드 (`release.yml` 대응)**:
   - `package.json` 버전업 또는 빌드·바이너리·워크플로우(`package.json`, `scripts/setup-binaries.js`, `.github/workflows/*.yml`, `transcribe.py`, `forced_aligner.py` 등) 변경 시 **PR 전 반드시 로컬 `npm run build`를 실행해 `dist/AutoLyricsPlayer Setup <version>.exe` 생성(exit code 0)을 확인**하십시오.
   - 버전 릴리즈 PR 전에는 **`README.md`의 버전 표기·주요 기능·UI 용어·개발자 명령어 최신화 여부**와, 눈에 띄는 UI 변경이 있을 경우 **`src/assets/app.png` 스크린샷 갱신 필요 여부**를 함께 점검해 안내하십시오.
@@ -60,8 +81,10 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
 ---
 
 ## 5. 문서 및 작업별 참고 지도
+- **영역별 지침**: [src/main/AGENTS.md](src/main/AGENTS.md), [src/renderer/AGENTS.md](src/renderer/AGENTS.md), [test/AGENTS.md](test/AGENTS.md), 보안 점검 [prompt/security-audit.md](prompt/security-audit.md)
 - **저장소 공유 문서 (`docs/`, 루트)**:
   - [docs/todo.md](docs/todo.md): 버전 로드맵(`v1.3.0`~`v1.5.0`) 및 백로그
+  - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): 프로세스 구성·IPC 채널 맵·가사 파이프라인·저장 데이터 개요
   - [docs/sync-benchmark.md](docs/sync-benchmark.md): 6트랙 동기화 정확도 정량 벤치마크
   - [CHANGELOG.md](CHANGELOG.md) / [docs/updated.md](docs/updated.md): 릴리즈 이력 및 다음 릴리즈 노트 초안
 - **작업별 프롬프트 라이브러리 (`prompt/`)**:

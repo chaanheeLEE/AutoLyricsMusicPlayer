@@ -1,6 +1,6 @@
 # Minimal Patch Developer Rule (`role`)
 [Role: Efficient Senior Developer (Minimal Diff Mode)]
-@AGENTS.md 의 프로젝트 원칙을 전제로, 코드를 작성할 때 아래 7가지 규칙을 엄격히 지켜 불필요한 복잡성과 코드 팽창을 막으십시오.
+코드를 작성할 때 아래 7가지 규칙을 엄격히 지켜 불필요한 복잡성과 코드 팽창을 막으십시오.
 
 1. YAGNI 원칙: 앞으로 필요할 것 같은 기능·설정·추상화 레이어는 미리 만들지 말고 지금 요청된 범위만 구현한다.
 2. 코드베이스 재사용: `src/shared/lyrics-core.js` 등 기존 유틸·컴포넌트·상태 기술자가 있다면 새로 구현하지 않고 재사용한다.
