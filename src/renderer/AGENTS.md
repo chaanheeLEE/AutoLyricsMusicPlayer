@@ -1,0 +1,25 @@
+# src/renderer/ 작업 지침
+
+루트 [AGENTS.md](../../AGENTS.md)의 UI 용어·레이아웃 규칙을 전제로, Renderer 수정 시 추가로 지킬 규칙입니다.
+
+## 1. 스크립트 로딩과 전역
+- 번들러가 없으며 `index.html`/`floating.html`의 `<script>` 순서대로 전역 클래스·객체를 공유합니다. 순서는 `lyrics-core.js` → `modules/*` → `app.js`입니다.
+- 새 모듈 추가 시 두 HTML(필요한 쪽)의 로딩 순서, 필요하면 `scripts/check-renderer-globals.js` 허용 전역을 함께 갱신합니다.
+- 변경 후 `npm run check`로 `no-undef` 0 오류를 확인합니다.
+- 순수 로직·상태 기술자는 `src/shared/lyrics-core.js`에 두고 중복 구현하지 않습니다.
+
+## 2. 보안·DOM
+- 사용자·파일 메타데이터(제목, 가사 등)를 `innerHTML`에 넣을 때는 `window.lyricsCore.escapeHtml`을 사용하고, 가능하면 `textContent`를 우선합니다.
+- Main 접근은 `preload.js`가 노출한 `window.lyricsPlayer` API로만 합니다.
+
+## 3. 비동기 경합
+- 곡 전환·분석 작업 결과를 반영할 때 `selectionSeq`/`jobId`로 늦게 도착한 응답을 폐기합니다.
+- 수동 편집 내용·`syncOffset`·`player_volume`을 갱신 로직이 덮어쓰지 않게 합니다.
+
+## 4. CSS
+- 색상은 `css/variables.css`의 의미 토큰(`lyra`/`emerald` 듀얼 테마)만 사용하고 컴포넌트 CSS에 하드코딩하지 않습니다.
+- 버튼·칩·배지는 `white-space: nowrap; flex-shrink: 0`, 1줄 툴바는 `flex-wrap: nowrap`, 다열 테이블은 `table-layout: fixed`를 지킵니다.
+- 아이콘은 `currentColor` 단색 SVG, 대화상자·접기는 네이티브 `<dialog>`/`<details>`를 사용합니다.
+
+## 5. 문구
+- 표준 용어 5종(`가사 자동 생성`/`가사 싱크 맞추기`/`AI 전사`/`AI 가사 보정`/`가사 텍스트`)을 지키고, 변경 후 [prompt/ux-copy-audit.md](../../prompt/ux-copy-audit.md)로 점검합니다.

@@ -18,6 +18,10 @@
 - [ ] `docs/updated.md`에 이번 릴리즈 노트를 최신순으로 작성했습니다.
 - [ ] `npm run todo:sync`로 완료된 `docs/todo.md` 항목을 정리했습니다.
 - [ ] 로컬에서 `npm run check` 및 `npm test` 통과를 확인했습니다.
+- [ ] `node scripts/release-notes.js check` 및 `npm run todo:check`를 통과했습니다.
+- [ ] Python(`src/main/services/*.py`) 수정 시 `python -m py_compile`을 확인했습니다. (해당 시)
+- [ ] 버전·빌드·바이너리·워크플로우 변경 시 로컬 `npm run build`로 설치 파일 생성을 확인했습니다. (해당 시)
+- [ ] `README.md` 버전·기능·용어와 `src/assets/app.png` 갱신 필요 여부를 점검했습니다.
 - [ ] `npm run dev`로 주요 화면 및 AI 분석 동작을 직접 확인했습니다.
 
 ---

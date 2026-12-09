@@ -7,6 +7,7 @@ Auto Lyrics Player(ALP)의 가사 타임스탬프 생성·정합 파이프라인
 ## 1. 평가 기준 및 골든 셋 개요
 
 - **평가 도구**: [`scripts/eval-sync.js`](../scripts/eval-sync.js)
+- **골든 셋 위치**: `out/benchmark-kit`(로컬 전용, `.gitignore` 대상이라 저장소에 포함되지 않음). 결과 JSON은 `benchmark/`에 저장하며 이 문서의 요약표가 공식 기록입니다.
 - **골든 셋 구성**: 총 **6트랙 · 141라인** (한국어 발라드/록, 영어 팝/포크, 일본어 록 — 긴 간주, 반복 후렴, 빠른 템포 포함)
 - **측정 환경**: 로컬 GPU(CUDA `float16`, `beamSize=3`) 기준
 - **핵심 지표**:

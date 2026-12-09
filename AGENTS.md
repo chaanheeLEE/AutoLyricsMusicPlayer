@@ -12,7 +12,8 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
 
 ---
 
-## 2. 코드베이스 아키텍처 경계 (`v1.2.0`)
+## 2. 코드베이스 아키텍처 경계 (버전은 `package.json` 기준)
+- 영역별 상세 규칙: [src/main/AGENTS.md](src/main/AGENTS.md), [src/renderer/AGENTS.md](src/renderer/AGENTS.md), [test/AGENTS.md](test/AGENTS.md)
 - **`src/main/`**:
   - `main.js`, `preload.js`(`contextIsolation: true` IPC 브리지)
   - `core/`: `window-manager.js`, `ipc-router.js`
@@ -25,6 +26,26 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
   - `modules/`: `player-controller.js`, `shell-controls.js`, `track-controller.js`, `playlist-manager.js`, `lyrics-viewer.js`, `lyrics-job-manager.js`, `plain-lyrics-modal.js`, `embed-manager.js`, `model-settings-panel.js`, `settings-view.js`, `onboarding-manager.js`
   - `css/`: `variables.css` 의미 기반 토큰(`lyra` / `emerald` 듀얼 테마) 사용, 컴포넌트 CSS 색상 하드코딩 금지
 - **`scripts/`**: `check-renderer-globals.js`(무의존 `no-undef` 정적 검사), `release-notes.js`, `todo-sync.js`, `eval-sync.js`, `setup-binaries.js`, `copy-nvidia-dlls.py`
+
+---
+
+## 2-1. 보안·데이터 호환·산출물 규칙
+- **보안**: Renderer의 동적 HTML은 `escapeHtml`을 거치고, `contextIsolation: true`·`nodeIntegration: false`를 유지합니다. IPC 핸들러는 인자(경로·ID·옵션)를 검증하며, 외부 프로세스 호출은 문자열 결합 대신 인자 배열을 사용합니다. Gemini API 키는 로그·에러 메시지·커밋에 노출하지 않습니다(`.env*` 커밋 금지).
+- **데이터 호환**: 캐시 스키마·설정 키(`player_volume` 등)·`AppData\Roaming\auto-lyrics-player` 구조를 변경할 때는 기존 데이터를 읽을 수 있는 마이그레이션(기본값 폴백)을 함께 제공하고, 필드 삭제·이름 변경은 하지 않습니다.
+- **수정·커밋 금지 산출물**: `dist/`, `out/`, `bin/`, `build/`, `benchmark/`, `lyrics-cache/`, `node_modules/`, `__pycache__/`, `*.spec`(`.gitignore` 대상). 이 경로의 `.md` 등은 지침 파일로 취급하지 않습니다.
+- **환경**: Windows 기준 — 경로는 `path` 모듈로 조합하고, 한글·공백 경로를 가정합니다. CUDA 팩이 없으면 CPU 폴백이 동작해야 합니다.
+
+---
+
+## 2-2. 자주 쓰는 명령어
+| 목적 | 명령 |
+| :--- | :--- |
+| 실행 / 개발 모드 | `npm start` / `npm run dev` |
+| 구문·전역 검사 | `npm run check` |
+| 테스트 | `npm test` (단일: `node --test test/<파일>.test.js`) |
+| 릴리즈 노트·TODO 검증 | `node scripts/release-notes.js check` / `npm run todo:check` (동기화: `npm run todo:sync`) |
+| 로컬 빌드 | `npm run build` (`setup-binaries.js` → electron-builder) |
+| Python 문법 | `python -m py_compile src/main/services/<파일>.py` |
 
 ---
 
@@ -49,19 +70,23 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
   3. `node scripts/release-notes.js check`
   4. `npm run todo:check` (`docs/todo.md`·`docs/updated.md`·`CHANGELOG.md` 변경 시)
   5. Python(`src/main/services/*.py`) 수정 시 `python -m py_compile <파일경로>`
-  - 새 JS 모듈을 추가하면 `package.json`의 `check` 스크립트에 반드시 등록하십시오.
+  - `npm run check`는 `scripts/check-syntax.js`가 `src/`·`scripts/`의 모든 `.js`를 자동 검사하므로 새 모듈 등록이 필요 없습니다. 새 렌더러 모듈은 `<script>` 로딩 순서만 맞추십시오.
 - **릴리즈·빌드·바이너리 PR 전 필수 로컬 빌드 (`release.yml` 대응)**:
   - `package.json` 버전업 또는 빌드·바이너리·워크플로우(`package.json`, `scripts/setup-binaries.js`, `.github/workflows/*.yml`, `transcribe.py`, `forced_aligner.py` 등) 변경 시 **PR 전 반드시 로컬 `npm run build`를 실행해 `dist/AutoLyricsPlayer Setup <version>.exe` 생성(exit code 0)을 확인**하십시오.
   - 버전 릴리즈 PR 전에는 **`README.md`의 버전 표기·주요 기능·UI 용어·개발자 명령어 최신화 여부**와, 눈에 띄는 UI 변경이 있을 경우 **`src/assets/app.png` 스크린샷 갱신 필요 여부**를 함께 점검해 안내하십시오.
-- **브랜치 및 릴리즈 규칙**:
-  - 모든 커밋은 `develop`에서 **Conventional Commits**(`feat`, `fix`, `refactor`, `docs`, `test`, `chore` 등) 형식으로 작성하고 `origin/develop`에 푸시한 뒤 `.github/PULL_REQUEST_TEMPLATE.md`에 맞춰 `main`으로 PR을 생성하십시오. (`main` 직접 푸시 및 수동 `v*` 태그 생성 금지 — 머지 시 `release.yml`이 자동 빌드·태그·GitHub Release를 발행합니다.)
+- **브랜치, 커밋 및 릴리즈 규칙**:
+  - 모든 커밋은 `develop`에서 작성하고 `origin/develop`에 푸시한 뒤 `.github/PULL_REQUEST_TEMPLATE.md`에 맞춰 `main`으로 PR을 생성하십시오. (`main` 직접 푸시 및 수동 `v*` 태그 생성 금지 — 머지 시 `release.yml`이 자동 빌드·태그·GitHub Release를 발행합니다.)
+  - **커밋 메시지 규칙**: **Conventional Commits** 기반 `type(scope): English summary`로 **영어(명령형 현재 시제·소문자 시작·마침표 생략)** 통일 작성합니다. 타입은 `feat`·`fix`·`refactor`·`docs`·`test`·`chore`를 사용하고, `scope`는 선택 사항입니다(권장: `ui`, `main`, `sync`, `floating`, `library`, `editor`, `release`, `docs`, `agents`, `ci`).
+  - **커밋 단위**: **1커밋 1주제** 원칙을 따르며, 기능·버그 수정 / 구조 리팩토링 / 문서·지침 정리 / 릴리즈 버전업은 별도 커밋으로 분리합니다.
   - Windows 환경 명령은 PowerShell 5.1 문법(`;` 구분, POSIX 플래그 지양)으로 실행하십시오.
 
 ---
 
 ## 5. 문서 및 작업별 참고 지도
+- **영역별 지침**: [src/main/AGENTS.md](src/main/AGENTS.md), [src/renderer/AGENTS.md](src/renderer/AGENTS.md), [test/AGENTS.md](test/AGENTS.md), 보안 점검 [prompt/security-audit.md](prompt/security-audit.md)
 - **저장소 공유 문서 (`docs/`, 루트)**:
   - [docs/todo.md](docs/todo.md): 버전 로드맵(`v1.3.0`~`v1.5.0`) 및 백로그
+  - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): 프로세스 구성·IPC 채널 맵·가사 파이프라인·저장 데이터 개요
   - [docs/sync-benchmark.md](docs/sync-benchmark.md): 6트랙 동기화 정확도 정량 벤치마크
   - [CHANGELOG.md](CHANGELOG.md) / [docs/updated.md](docs/updated.md): 릴리즈 이력 및 다음 릴리즈 노트 초안
 - **작업별 프롬프트 라이브러리 (`prompt/`)**:

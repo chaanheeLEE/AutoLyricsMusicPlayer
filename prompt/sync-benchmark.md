@@ -4,9 +4,10 @@
 
 ---
 
-## 현재 대표 기준선 (`benchmark/` 로컬 · [docs/sync-benchmark.md](../docs/sync-benchmark.md) 공식 리포트)
-- Gemini 2단계 기준선: `benchmark/a3-chorus-fix-pipeline-small-align.json` (`Start MAE 1.238s`, `P90 4.233s`, `±1.0s 75.4%`)
-- 강제 정렬 v2 최신 기준선: `benchmark/a4-forced-align-small-v2.json` (`Start MAE 0.274s`, `P90 0.618s`, `Max 2.560s`, `±0.5s 82.3%`, `±1.0s 96.8%`, `60,634ms`)
+## 현재 대표 기준선 (`benchmark/` 로컬 · 수치는 [docs/sync-benchmark.md](../docs/sync-benchmark.md) 요약표가 단일 출처)
+- Gemini 2단계 기준선: `benchmark/a3-chorus-fix-pipeline-small-align.json`
+- 강제 정렬 최신 기준선(`현행 기준선` 행): `benchmark/a4-forced-align-small-v2.json`
+- 기준선이 바뀌면 `docs/sync-benchmark.md` 표를 갱신하고, 이 파일의 파일명만 맞춥니다(수치는 여기에 복제하지 않습니다).
 
 ---
 
@@ -34,3 +35,5 @@
 ```
 
 > 주의: `--use-align` 옵션은 유료 Gemini API를 호출하므로 꼭 필요할 때만 명시적으로 지시할 것.
+
+> **로컬 전용 파일**: `benchmark/`와 `out/benchmark-kit`(골든 6트랙)은 `.gitignore` 대상이라 저장소에 없습니다. 클론 직후에는 존재하지 않으므로, 없으면 실험 전에 사용자에게 골든 셋 위치를 확인하고 임의로 대체 데이터를 만들지 마십시오. 기준선 수치의 공식 기록은 [docs/sync-benchmark.md](../docs/sync-benchmark.md) 요약표입니다.

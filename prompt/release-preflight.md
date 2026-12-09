@@ -7,7 +7,7 @@
 ## 복붙용 프롬프트
 
 ```text
-@AGENTS.md 의 섹션 4 절차에 따라 현재 develop 브랜치의 릴리즈 전 점검을 실행해줘.
+AGENTS.md 섹션 4 절차에 따라 현재 develop 브랜치의 릴리즈 전 점검을 실행해줘.
 커밋·푸시·PR 생성·유료 API 호출은 내가 별도로 지시하기 전까지 실행하지 마.
 
 [점검 체크리스트]
@@ -15,7 +15,7 @@
    - npm run check (전체 JS 구문 검사 + scripts/check-renderer-globals.js 렌더러 전역 no-undef 검사)
    - npm test (node --test 전체 통과)
    - Python 파일(src/main/services/*.py) python -m py_compile 확인
-   - 새로 만든 JS 모듈이 package.json "check" 스크립트 및 index.html/floating.html 에 누락 없이 포함됐는지 확인
+   - 새로 만든 렌더러 JS 모듈이 index.html/floating.html 에 누락 없이 포함됐는지 확인 (구문 검사는 scripts/check-syntax.js 가 자동 포함)
 2. Python 사이드카 / 패키징 & 로컬 빌드 확인
    - git diff 상 Python 서비스(transcribe.py, forced_aligner.py 등)가 수정·추가되었다면 scripts/setup-binaries.js 와 PyInstaller 번들링(bin/win32/transcribe.exe) 재빌드 필요 여부 확인
    - 버전 업·빌드·바이너리·워크플로우 변경 PR이라면 npm run build 실행 후 dist/AutoLyricsPlayer Setup <version>.exe 생성(exit code 0) 확인

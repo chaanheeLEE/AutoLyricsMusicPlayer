@@ -1,5 +1,7 @@
 # ALP — Auto Lyrics Player
 
+<p align="right"><strong>한국어</strong> | <a href="README.en.md">English</a></p>
+
 <p align="center">
   <img src="src/assets/app.png" alt="Auto Lyrics Player App Screenshot" width="94%" />
 </p>
@@ -41,6 +43,20 @@
 - **직관적인 싱크 조절**: 우측 상단 **`가사 편집`** 버튼으로 편집 화면을 열어 줄별 텍스트·시각을 고치거나 `-0.5s` / `-0.1s` / `+0.1s` / `+0.5s` 버튼으로 전체 싱크를 미세 조정할 수 있습니다. (편집 중에는 곡 종료 시 다음 곡으로 자동 전환되지 않으며, 수동 전환 시 편집 내용을 자동 저장합니다.)
 - **원본 파일명 기준 내보내기 & 태그 내장 (Embed)**: 완성된 가사를 원본 오디오 파일명 기준의 `.lrc` 또는 `.vtt` 자막 파일로 저장하거나, MP3·FLAC·M4A 음원 파일 내부에 직접 기록해 다른 기기/플레이어에서도 그대로 쓸 수 있습니다.
 - **원본 파일 유실 대응 & 상태 유지**: 음원 파일이 이동·변경된 경우 **`파일 다시 찾기`** 로 기존 가사 캐시를 보존한 채 경로만 재연결할 수 있으며, 볼륨 설정도 재실행 후 그대로 유지됩니다.
+
+---
+
+## 싱크 정확도 및 성능
+
+내장 로컬 싱크 엔진(`Whisper Small` 기반)은 클라우드 API 없이도 기존 `AI 전사 + AI 가사 보정` 대비 **평균 오차를 약 4.5배 줄이고 처리 속도를 약 2.1배 단축**했습니다.
+
+| 방식 | 평균 오차 (중앙값) | ±0.5초 이내 | ±1.0초 이내 | 6트랙 총 소요 시간 | 외부 API |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **로컬 가사 싱크 맞추기 (`Small` · 권장)** | **`0.27초` (`0.15초`)** | **`82.3%`** | **`96.8%`** | **`60.6초` (곡당 ~10초)** | **없음 (오프라인)** |
+| 로컬 가사 싱크 맞추기 (`Base` · 경량) | `0.54초` (`0.20초`) | `77.1%` | `93.7%` | `62.4초` | 없음 (오프라인) |
+| 이전 방식 (`Small` AI 전사 + AI 가사 보정) | `1.24초` (`0.30초`) | `64.3%` | `75.4%` | `128.8초` | Gemini API 필요 |
+
+> 한국어·영어·일본어 6트랙(141줄 · 발라드/록/긴 간주/반복 후렴 포함), 로컬 NVIDIA CUDA GPU 기준 측정 결과입니다. CPU 환경에서는 처리 시간이 더 길어질 수 있습니다. 상세 실험 기록 및 기술 결정은 [docs/sync-benchmark.md](docs/sync-benchmark.md)를 참고하세요.
 
 ---
 
@@ -94,3 +110,12 @@ npm run build
 ## 문서 및 변경 이력
 - 버전별 변경 이력: [CHANGELOG.md](CHANGELOG.md)
 - 향후 개발 및 개선 로드맵: [docs/todo.md](docs/todo.md)
+- 코드 서명 및 개인정보 처리방침: [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)
+
+---
+
+## 라이선스, 개인정보 및 코드 서명
+- **라이선스**: 이 프로젝트는 **GNU General Public License v3.0 (`GPL-3.0`)**에 따라 배포됩니다. 전문은 [LICENSE](LICENSE)를 참고하세요.
+- **주요 오픈소스 구성 요소**: Electron(MIT), `faster-whisper`(MIT), `FFmpeg`([GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg), GPL-3.0), ONNX Runtime(MIT), `@google/genai`(Apache-2.0)
+- **개인정보 보호**: 텔레메트리나 사용 통계를 수집하지 않으며 기본 동작은 오프라인 로컬 처리입니다. 외부 통신은 사용자가 설정에서 허용한 온라인 가사 조회(LRCLIB), 직접 입력한 Gemini API 키 기반 기능, 모델·CUDA 팩 수동 다운로드 시에만 발생합니다.
+- **코드 서명**: Windows 공식 릴리즈 설치 파일의 코드 서명 정책은 [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)에 명시되어 있습니다. *(Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).)*

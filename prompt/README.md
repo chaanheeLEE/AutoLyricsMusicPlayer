@@ -17,7 +17,12 @@
 | `slop-audit.md` | **AI 슬롭 감사·걷어내기** | 죽은 분기·중복 폴백·1회성 래퍼·낡은 주석/CSS를 소배치 정리할 때 | 실행 템플릿 |
 | `ux-copy-audit.md` | **UI 문구·상태 점검** | 기능 추가·화면 개편 후 표준 용어 5종과 버튼·배지·온보딩 일치 여부 점검할 때 | 실행 템플릿 |
 | `code-review.md` | **ALP 시니어 코드 리뷰** | 구현 후 비동기 레이스·IPC·DOM 전역·PyInstaller 누락 리뷰할 때 | 실행 템플릿 |
+| `security-audit.md` | **보안·프라이버시 점검** | IPC·preload·XSS·외부 전송·API 키 노출을 `git diff` 또는 지정 범위에서 점검할 때 | 실행 템플릿 |
 | `release-preflight.md` | **릴리즈·배포 전 점검** | 버전 업·`npm run build`·`CHANGELOG`/`README`/스크린샷/`todo-sync` 최종 점검할 때 | 실행 템플릿 |
+
+---
+
+> `bug-triage`, `code-review`, `release-preflight`는 `.agents/skills/`에 스킬로도 등록되어 있어, "버그 원인", "diff 리뷰", "배포 전 점검" 같은 요청 시 자동으로 해당 파일을 따릅니다. 규칙의 원본은 이 `prompt/` 파일입니다.
 
 ---
 
@@ -32,7 +37,7 @@
          ↓
   [3. 구조/슬롭]  @prompt/refactor.md → @prompt/slop-audit.md → @prompt/ux-copy-audit.md
          ↓
-  [4. 검증/배포]  @prompt/code-review.md → @prompt/release-preflight.md (+ 내장 /learn)
+  [4. 검증/배포]  @prompt/code-review.md (+ @prompt/security-audit.md) → @prompt/release-preflight.md (+ 내장 /learn)
 ```
 
 ---
@@ -49,6 +54,8 @@
   `@prompt/ux-copy-audit.md 기준으로 현재 화면 문구/상태 전이가 표준 용어와 어긋난 곳이 있는지 점검해줘.`
 - **변경 후 리뷰**:
   `@prompt/code-review.md 기준으로 현재 git diff 리뷰해줘.`
+- **보안·프라이버시 점검**:
+  `@prompt/security-audit.md 기준으로 src/main/preload.js 와 src/main/ipc/ 를 점검해줘.`
 - **동기화·STT 모델 비교**:
   `@prompt/sync-benchmark.md 기준으로 Whisper base vs small 가사 싱크 정확도 A/B 실험해줘.`
 - **릴리즈 전 최종 확인**:

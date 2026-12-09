@@ -8,7 +8,7 @@
 ## 복붙용 프롬프트 (1단계: 감사 전용)
 
 ```text
-@AGENTS.md 와 @prompt/refactor.md 원칙에 따라 아래 대상 범위에서 AI 슬롭(AI Slop)을 감사해줘.
+@prompt/refactor.md 원칙에 따라 아래 대상 범위에서 AI 슬롭(AI Slop)을 감사해줘.
 대상 범위: [예: src/renderer/modules/playlist-manager.js, src/renderer/app.js]
 
 코드는 아직 수정하지 말고, 아래 4가지 기준에 해당하는 항목만 찾아 표로 보고해줘.
