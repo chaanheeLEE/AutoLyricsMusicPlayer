@@ -47,6 +47,20 @@
 
 ---
 
+## Sync Accuracy & Performance
+
+The built-in local forced alignment engine (based on `Whisper Small`) reduces **mean start error by ~4.5x** and runs **~2.1x faster** than the previous cloud-assisted `AI Transcription + AI Lyrics Alignment` pipeline — completely offline with zero API calls.
+
+| Method | Mean Error (Median) | Within ±0.5s | Within ±1.0s | 6-Track Total Time | External API |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Local Forced Alignment (`Small` · Recommended)** | **`0.27s` (`0.15s`)** | **`82.3%`** | **`96.8%`** | **`60.6s` (~10s/track)** | **None (Offline)** |
+| Local Forced Alignment (`Base` · Lightweight) | `0.54s` (`0.20s`) | `77.1%` | `93.7%` | `62.4s` | None (Offline) |
+| Previous Pipeline (`Small` STT + Gemini Alignment) | `1.24s` (`0.30s`) | `64.3%` | `75.4%` | `128.8s` | Gemini API required |
+
+> Measured on an internal 6-track benchmark (141 lines across Korean, English, and Japanese — including ballads, rock, long instrumental interludes, and repeated choruses) on a local NVIDIA CUDA GPU. Processing times on CPU-only machines will be longer. See [docs/sync-benchmark.md](docs/sync-benchmark.md) for per-track results and architecture decisions.
+
+---
+
 ## Optional Enhancements
 
 - **Cloud AI Transcription & Lyrics Alignment (`Gemini API Key`)**: Optionally provide your own Google AI Studio Gemini API key in Settings to use cloud transcription or AI lyrics alignment.
