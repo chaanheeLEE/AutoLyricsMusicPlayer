@@ -1,5 +1,7 @@
 # ALP — Auto Lyrics Player
 
+<p align="right"><strong>한국어</strong> | <a href="README.en.md">English</a></p>
+
 <p align="center">
   <img src="src/assets/app.png" alt="Auto Lyrics Player App Screenshot" width="94%" />
 </p>
@@ -94,3 +96,12 @@ npm run build
 ## 문서 및 변경 이력
 - 버전별 변경 이력: [CHANGELOG.md](CHANGELOG.md)
 - 향후 개발 및 개선 로드맵: [docs/todo.md](docs/todo.md)
+- 코드 서명 및 개인정보 처리방침: [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)
+
+---
+
+## 라이선스, 개인정보 및 코드 서명
+- **라이선스**: 이 프로젝트는 **GNU General Public License v3.0 (`GPL-3.0`)**에 따라 배포됩니다. 전문은 [LICENSE](LICENSE)를 참고하세요.
+- **주요 오픈소스 구성 요소**: Electron(MIT), `faster-whisper`(MIT), `FFmpeg`([GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg), GPL-3.0), ONNX Runtime(MIT), `@google/genai`(Apache-2.0)
+- **개인정보 보호**: 텔레메트리나 사용 통계를 수집하지 않으며 기본 동작은 오프라인 로컬 처리입니다. 외부 통신은 사용자가 설정에서 허용한 온라인 가사 조회(LRCLIB), 직접 입력한 Gemini API 키 기반 기능, 모델·CUDA 팩 수동 다운로드 시에만 발생합니다.
+- **코드 서명**: Windows 공식 릴리즈 설치 파일의 코드 서명 정책은 [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)에 명시되어 있습니다. *(Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).)*
