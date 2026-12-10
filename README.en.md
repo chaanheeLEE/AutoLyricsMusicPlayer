@@ -13,6 +13,8 @@
 > `Windows 10/11 (64-bit)` · `MP3 / FLAC / WAV / M4A / OGG` · `Offline Local-First (No audio uploaded by default)`
 >
 > *Note: The current application UI is primarily in Korean. Multi-language (i18n) UI support is planned on the [roadmap](docs/todo.md).*
+>
+> *SmartScreen: Windows SmartScreen may show a warning because the installer is not yet code-signed. Click **More info → Run anyway** to proceed, and verify file integrity using the `SHA256SUMS.txt` attached to each release.*
 
 ---
 
@@ -111,12 +113,11 @@ npm run build
 - Release History: [CHANGELOG.md](CHANGELOG.md)
 - Roadmap & Backlog: [docs/todo.md](docs/todo.md)
 - Architecture Overview: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Code Signing & Privacy Policy: [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)
+- Privacy Policy & Open-Source Notices: [docs/PRIVACY.md](docs/PRIVACY.md)
 
 ---
 
-## License, Privacy & Code Signing
+## License & Privacy
 - **License**: Distributed under the **GNU General Public License v3.0 (`GPL-3.0`)**. See [LICENSE](LICENSE) for full details.
 - **Key Open-Source Components**: Electron (MIT), `faster-whisper` (MIT), `FFmpeg` ([GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg), GPL-3.0), ONNX Runtime (MIT), `@google/genai` (Apache-2.0).
-- **Privacy**: ALP collects no telemetry or usage analytics and operates offline by default. External requests occur only for user-configurable LRCLIB lyrics lookup, optional user-supplied Gemini API calls, and manual model/CUDA pack downloads.
-- **Code Signing**: See [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) for our Windows release signing policy. *Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).*
+- **Privacy**: ALP collects no telemetry or usage analytics and operates offline by default. External requests occur only for user-configurable LRCLIB lyrics lookup, optional user-supplied Gemini API calls, and manual model/CUDA pack downloads. See [docs/PRIVACY.md](docs/PRIVACY.md) for details.

@@ -1,26 +1,6 @@
-# Code Signing Policy & Privacy Policy
+# Privacy Policy & Open-Source Notices
 
-This document describes the code signing, build provenance, privacy, and open-source licensing policies for **ALP (Auto Lyrics Player)**.
-
----
-
-## Code Signing Policy
-
-Free code signing for Windows releases is provided by [SignPath.io](https://signpath.io/), with certificates issued by the [SignPath Foundation](https://signpath.org/).
-
-### Build Origin & Signed Artifacts
-- **Repository:** [chaanheeLEE/AutoLyricsMusicPlayer](https://github.com/chaanheeLEE/AutoLyricsMusicPlayer)
-- **Build Origin:** All signed binaries are built exclusively by automated, verifiable GitHub Actions workflows (`.github/workflows/release.yml`) from public source code in this repository. Binaries built on local developer machines are never submitted for release signing.
-- **Signed Artifacts:** Official Windows installer packages (`AutoLyricsPlayer Setup <version>.exe`) published on [GitHub Releases](https://github.com/chaanheeLEE/AutoLyricsMusicPlayer/releases).
-- **Bundled Third-Party Binaries:** Third-party open-source tools bundled at build time (such as `ffmpeg.exe`) are fetched from their official public releases during CI builds and are not proprietary software.
-
-### Team Roles & Security
-- **Committers & Reviewers:** `@chaanheeLEE` — maintains the codebase and reviews/merges changes via pull requests into `main`.
-- **Approvers:** `@chaanheeLEE` — reviews and approves release signing requests in SignPath.
-- **Account Security:** Multi-factor authentication (MFA/2FA) is enforced on both GitHub and SignPath accounts for all maintainers and approvers.
-
-### Verification
-Once a signed release is published, you can verify the signature on Windows by right-clicking the installer `.exe` → **Properties** → **Digital Signatures** and confirming the certificate chains to **SignPath Foundation**.
+This document describes the privacy policy, local storage behavior, and open-source licensing notices for **ALP (Auto Lyrics Player)**.
 
 ---
 
@@ -35,6 +15,7 @@ Once a signed release is published, you can verify the signature on Windows by r
   2. **Cloud AI Transcription / Lyrics Alignment (Google Gemini API):** Only triggered if the user voluntarily enters their own Gemini API key in Settings and selects Gemini STT or runs AI Lyrics Alignment.
   3. **Optional Model & Runtime Downloads:** Downloading local Whisper models (Hugging Face), vocal separation models, or the optional NVIDIA CUDA runtime pack (GitHub Releases) only happens when explicitly requested by the user in Settings or onboarding.
 - **Local Storage:** Settings, lyrics cache, downloaded models, and API keys (if configured) are stored locally under the user's OS application data folder (`%APPDATA%\auto-lyrics-player`).
+- **Contact / Repository:** For privacy inquiries or bug reports, please open an issue at [chaanheeLEE/AutoLyricsMusicPlayer Issues](https://github.com/chaanheeLEE/AutoLyricsMusicPlayer/issues).
 
 ---
 
