@@ -104,6 +104,20 @@ jobs:
           Compress-Archive -Path 'temp_nvidia_dlls/nvidia/*' -DestinationPath 'dist/cuda-runtime-win64.zip' -Force
         shell: pwsh
 
+      - name: Generate SHA256 Checksums
+        if: steps.meta.outputs.should_release == 'true'
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path "dist" -File | Where-Object {
+            $_.Name -like "*.exe" -or $_.Name -eq "cuda-runtime-win64.zip"
+          } | Sort-Object Name
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          [System.IO.File]::WriteAllLines((Join-Path (Get-Location) "dist/SHA256SUMS.txt"), $lines, (New-Object System.Text.UTF8Encoding($false)))
+          Get-Content "dist/SHA256SUMS.txt"
+
       - name: Create and Push Release Tag
         if: steps.meta.outputs.should_release == 'true' && steps.meta.outputs.tag_exists != 'true'
         shell: pwsh
@@ -126,6 +140,7 @@ jobs:
             dist/*.exe
             dist/*.blockmap
             dist/cuda-runtime-win64.zip
+            dist/SHA256SUMS.txt
           draft: false
           prerelease: false
           generate_release_notes: false
@@ -142,6 +157,7 @@ jobs:
             dist/*.exe
             dist/*.blockmap
             dist/cuda-runtime-win64.zip
+            dist/SHA256SUMS.txt
           draft: false
           prerelease: false
           generate_release_notes: true
