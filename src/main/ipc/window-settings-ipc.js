@@ -47,6 +47,11 @@ function registerWindowSettingsIpc({
     }
   });
 
+  ipcMain.on(IPC_CHANNELS.FLOATING_PREVIEW_VISUALS, (_event, settings) => {
+    if (!settings || typeof settings !== "object") return;
+    windowManager.applyVisualsToFloating(settings);
+  });
+
   ipcMain.on(IPC_CHANNELS.PLAYBACK_COMMAND, (_event, command) => {
     const mainWindow = windowManager.getMainWindow();
     if (mainWindow && !mainWindow.isDestroyed()) {

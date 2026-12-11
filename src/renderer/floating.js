@@ -138,29 +138,25 @@ updateIgnoreMouseEvents(false);
 
 // 메인 프로세스(app.js)로부터 설정창 비주얼 설정을 전달받아 CSS 변수 실시간 바인딩
 window.lyricsPlayer.onApplyVisuals((settings) => {
-  if (!settings) return;
+  if (!settings || !window.lyricsCore?.computeFloatingVisualTokens) return;
+  const tokens = window.lyricsCore.computeFloatingVisualTokens(settings);
   const root = document.documentElement;
-  
-  if (settings.fontSize) {
-    root.style.setProperty("--floating-font-size", `${settings.fontSize}px`);
-  }
-  if (settings.opacity !== undefined) {
-    root.style.setProperty("--floating-bg-opacity", settings.opacity);
-  }
-  if (settings.bgColor) {
-    root.style.setProperty("--floating-bg-color", settings.bgColor);
-  }
-  if (settings.fontColor) {
-    root.style.setProperty("--floating-font-color", settings.fontColor);
-  }
-  if (settings.align) {
-    root.style.setProperty("--floating-text-align", settings.align);
-  }
-  if (window.lyricsCore?.resolveLyricsFontFamily) {
-    const fontFamily = window.lyricsCore.resolveLyricsFontFamily(
-      settings.fontPreset || settings.floatingFontPreset || "default",
-      settings.fontCustom || settings.floatingFontCustom || ""
-    );
-    root.style.setProperty("--floating-font-family", fontFamily);
+
+  root.style.setProperty("--floating-font-size", `${tokens.fontSize}px`);
+  root.style.setProperty("--floating-bg-opacity", String(tokens.opacity));
+  root.style.setProperty("--floating-bg-color", tokens.bgColor);
+  root.style.setProperty("--floating-font-color", tokens.fontColor);
+  root.style.setProperty("--floating-text-align", tokens.align);
+  root.style.setProperty("--floating-font-family", tokens.fontFamily);
+  root.style.setProperty("--floating-border-opacity", String(tokens.borderOpacity));
+  root.style.setProperty("--floating-controls-bg-opacity", String(tokens.controlsBgOpacity));
+  root.style.setProperty("--floating-controls-hover-bg-opacity", String(tokens.controlsHoverBgOpacity));
+  root.style.setProperty("--floating-controls-hover-border-opacity", String(tokens.controlsHoverBorderOpacity));
+  root.style.setProperty("--floating-backdrop-blur", tokens.backdropBlur);
+  root.style.setProperty("--floating-text-shadow", tokens.textShadow);
+
+  if (elCard) {
+    elCard.dataset.align = tokens.align;
+    elCard.dataset.controlsPosition = tokens.controlsPosition;
   }
 });

@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS = {
   floatingBgColor: "#0b0d11",
   floatingFontColor: "#ffffff",
   floatingAlign: "center",
+  floatingControlsPosition: "bottom-left",
   shortcuts: {
     togglePlay: "Space",
     seekBackward: "ArrowLeft",
@@ -83,6 +84,21 @@ function normalizeCustomFont(value) {
   return typeof value === "string" ? value.trim().slice(0, 120) : "";
 }
 
+const FLOATING_CONTROLS_POSITIONS = new Set([
+  "bottom-left",
+  "bottom-center",
+  "bottom-right",
+  "top-left",
+  "top-center",
+  "top-right",
+]);
+
+function normalizeFloatingControlsPosition(value) {
+  return FLOATING_CONTROLS_POSITIONS.has(value)
+    ? value
+    : DEFAULT_SETTINGS.floatingControlsPosition;
+}
+
 async function saveSettings(settings) {
   const fontSizeVal = Number(settings.floatingFontSize);
   const opacityVal = Number(settings.floatingOpacity);
@@ -108,6 +124,7 @@ async function saveSettings(settings) {
     floatingBgColor: settings.floatingBgColor || DEFAULT_SETTINGS.floatingBgColor,
     floatingFontColor: settings.floatingFontColor || DEFAULT_SETTINGS.floatingFontColor,
     floatingAlign: settings.floatingAlign || DEFAULT_SETTINGS.floatingAlign,
+    floatingControlsPosition: normalizeFloatingControlsPosition(settings.floatingControlsPosition),
     shortcuts: settings.shortcuts || DEFAULT_SETTINGS.shortcuts,
   };
   await fs.writeFile(getSettingsPath(), JSON.stringify(safe, null, 2), "utf8");

@@ -21,6 +21,7 @@ const mainAiMoreMenu = document.querySelector("#mainAiMoreMenu");
 const menuPlainLyricsBtn = document.querySelector("#menuPlainLyricsBtn");
 const menuReanalyzeBtn = document.querySelector("#menuReanalyzeBtn");
 const menuFallbackSttBtn = document.querySelector("#menuFallbackSttBtn");
+const menuFallbackSttAlignBtn = document.querySelector("#menuFallbackSttAlignBtn");
 const mainAlignButton = document.querySelector("#mainAlignButton");
 const menuVocalDivider = document.querySelector("#menuVocalDivider");
 const menuCacheDivider = document.querySelector("#menuCacheDivider");
@@ -175,6 +176,7 @@ function updateTrackStatusBadge() {
     plainLyricsModal.setEnabled(Boolean(state.track) && !state.isTranscribing);
   }
   if (!trackStatusBadge) return;
+  const isLowConfidence = Boolean(state.lastAlignmentQuality?.isLowConfidence);
   const badge = window.lyricsCore.describeLyricsBadgeState({
     hasTrack: Boolean(state.track),
     isTranscribing: Boolean(state.isTranscribing),
@@ -183,9 +185,13 @@ function updateTrackStatusBadge() {
     lyricsSource: state.lyricsSource,
     plainLyricsCount: Array.isArray(state.embeddedLyricsLines) ? state.embeddedLyricsLines.length : 0,
     plainLyricsSource: state.plainLyricsSource,
-    isLowConfidence: Boolean(state.lastAlignmentQuality?.isLowConfidence)
+    isLowConfidence
   });
   trackStatusBadge.textContent = badge.text;
+  const detailedNotice = isLowConfidence
+    ? window.lyricsCore.formatLowConfidenceNotice(state.lastAlignmentQuality)
+    : "";
+  trackStatusBadge.title = detailedNotice || badge.text;
   trackStatusBadge.className = badge.variant
     ? `track-status-badge ${badge.variant}`
     : "track-status-badge";
@@ -263,11 +269,10 @@ function updateAlignmentNotice() {
       alignmentNoticeIcon.innerHTML =
         '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
     }
-    const reason = state.lastAlignmentQuality?.reason || null;
     if (alignmentNoticeText) {
-      alignmentNoticeText.textContent = reason === "unaligned_tail"
-        ? "후반부 싱크가 어긋납니다. 가사 확인 또는 AI 전사를 시도해 보세요."
-        : "싱크 정확도가 낮습니다. 가사 편집으로 조정하거나 보컬 분리·AI 전사를 시도해 보세요.";
+      alignmentNoticeText.textContent =
+        window.lyricsCore.formatLowConfidenceNotice(state.lastAlignmentQuality) ||
+        "싱크 정확도가 낮습니다. 가사 편집으로 조정하거나 보컬 분리·AI 전사를 시도해 보세요.";
     }
     const canOfferVocalRetry =
       state.settings?.sttEngine !== "gemini" &&
@@ -800,12 +805,21 @@ if (menuFallbackSttBtn) {
     lyricsJobManager.handleAnalyzeClick({ isAuto: false, skipForcedAlign: true });
   });
 }
+if (menuFallbackSttAlignBtn) {
+  menuFallbackSttAlignBtn.addEventListener("click", () => {
+    lyricsJobManager.handleAnalyzeClick({
+      isAuto: false,
+      skipForcedAlign: true,
+      autoAlignAfterFallback: true
+    });
+  });
+}
 if (menuDeleteCacheBtn) {
   menuDeleteCacheBtn.addEventListener("click", handleDeleteCurrentTrackCache);
 }
 
-function getButtonStateDescriptors() {
-  return window.lyricsCore.describeAnalysisButtonsState({
+function getMenuStateOptions() {
+  return {
     hasTrack: Boolean(state.track),
     isTranscribing: Boolean(state.isTranscribing),
     sttEngine: state.settings?.sttEngine || "whisper",
@@ -814,11 +828,17 @@ function getButtonStateDescriptors() {
     lyricsSource: state.lyricsSource,
     plainLyricsCount: Array.isArray(state.embeddedLyricsLines) ? state.embeddedLyricsLines.length : 0,
     alignSuggested: state.alignSuggestedTrackKey === state.track?.cacheKey
-  });
+  };
+}
+
+function getButtonStateDescriptors() {
+  return window.lyricsCore.describeAnalysisButtonsState(getMenuStateOptions());
 }
 
 function updateAnalyzeButtonState() {
-  const { analyze } = getButtonStateDescriptors();
+  const menuOptions = getMenuStateOptions();
+  const { analyze } = window.lyricsCore.describeAnalysisButtonsState(menuOptions);
+  const menuState = window.lyricsCore.describeMoreMenuState(menuOptions);
   if (analyzeButton) {
     analyzeButton.classList.toggle("reanalyze-state", analyze.reanalyze);
     analyzeButton.textContent = analyze.label;
@@ -826,16 +846,9 @@ function updateAnalyzeButtonState() {
   }
 
   const cta = window.lyricsCore.describeMainCtaState({
-    hasTrack: Boolean(state.track),
-    isTranscribing: Boolean(state.isTranscribing),
+    ...menuOptions,
     isFileMissing: isCurrentTrackMissing(),
-    sttEngine: state.settings?.sttEngine || "whisper",
-    hasGeminiKey: Boolean((state.settings?.geminiApiKey || "").trim()),
-    lyricsCount: Array.isArray(state.lyrics) ? state.lyrics.length : 0,
-    lyricsSource: state.lyricsSource,
-    plainLyricsCount: Array.isArray(state.embeddedLyricsLines) ? state.embeddedLyricsLines.length : 0,
-    isLowConfidence: Boolean(state.lastAlignmentQuality?.isLowConfidence),
-    alignSuggested: state.alignSuggestedTrackKey === state.track?.cacheKey
+    isLowConfidence: Boolean(state.lastAlignmentQuality?.isLowConfidence)
   });
   currentMainCtaAction = cta.action;
 
@@ -871,22 +884,33 @@ function updateAnalyzeButtonState() {
   }
 
   if (menuReanalyzeBtn) {
-    menuReanalyzeBtn.textContent = analyze.label;
-    menuReanalyzeBtn.disabled = !state.track || Boolean(state.isTranscribing);
+    menuReanalyzeBtn.textContent = menuState.reanalyze.label;
+    menuReanalyzeBtn.title = menuState.reanalyze.title;
+    menuReanalyzeBtn.disabled = menuState.reanalyze.disabled;
   }
   if (menuFallbackSttBtn) {
-    const isGeminiEngine = (state.settings?.sttEngine || "whisper") === "gemini";
-    menuFallbackSttBtn.style.display = isGeminiEngine ? "none" : "";
-    menuFallbackSttBtn.disabled = !state.track || Boolean(state.isTranscribing);
+    menuFallbackSttBtn.style.display = menuState.fallbackStt.show ? "" : "none";
+    menuFallbackSttBtn.textContent = menuState.fallbackStt.label;
+    menuFallbackSttBtn.title = menuState.fallbackStt.title;
+    menuFallbackSttBtn.disabled = menuState.fallbackStt.disabled;
+  }
+  if (menuFallbackSttAlignBtn) {
+    menuFallbackSttAlignBtn.style.display = menuState.fallbackSttAlign.show ? "" : "none";
+    menuFallbackSttAlignBtn.textContent = menuState.fallbackSttAlign.label;
+    menuFallbackSttAlignBtn.title = menuState.fallbackSttAlign.title;
+    menuFallbackSttAlignBtn.disabled = menuState.fallbackSttAlign.disabled;
   }
   if (menuPlainLyricsBtn) {
-    menuPlainLyricsBtn.disabled = !state.track || Boolean(state.isTranscribing);
+    menuPlainLyricsBtn.disabled = menuState.plainLyrics.disabled;
   }
 }
 
 function updateAlignButtonState() {
-  const { align } = getButtonStateDescriptors();
+  const menuOptions = getMenuStateOptions();
+  const { align } = window.lyricsCore.describeAnalysisButtonsState(menuOptions);
+  const { align: menuAlign } = window.lyricsCore.describeMoreMenuState(menuOptions);
   if (alignButton) {
+    alignButton.style.display = align.show ? "" : "none";
     alignButton.classList.toggle("realign-state", align.realign);
     alignButton.classList.toggle("align-suggested", align.suggested);
     alignButton.disabled = align.disabled;
@@ -894,9 +918,10 @@ function updateAlignButtonState() {
     alignButton.textContent = align.label;
   }
   if (mainAlignButton) {
-    mainAlignButton.disabled = align.disabled;
-    mainAlignButton.title = align.title;
-    mainAlignButton.textContent = align.label;
+    mainAlignButton.style.display = menuAlign.show ? "" : "none";
+    mainAlignButton.disabled = menuAlign.disabled;
+    mainAlignButton.title = menuAlign.title;
+    mainAlignButton.textContent = menuAlign.label;
   }
 }
 

@@ -54,6 +54,7 @@ const IPC_CHANNELS = Object.freeze({
   FLOATING_SET_IGNORE_MOUSE: "floating:set-ignore-mouse",
   FLOATING_CLOSED: "floating:closed",
   FLOATING_APPLY_VISUALS: "floating:apply-visuals",
+  FLOATING_PREVIEW_VISUALS: "floating:preview-visuals",
 
   PLAYBACK_COMMAND: "playback:command",
 

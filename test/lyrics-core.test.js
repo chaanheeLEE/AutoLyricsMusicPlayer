@@ -7,6 +7,7 @@ const {
   resolveTrackMeta,
   syncShuffleQueue,
   resolveLyricsFontFamily,
+  computeFloatingVisualTokens,
   LYRICS_SOURCE,
   isEmbeddedAudioSource,
   isPlainOnlyLyricsSource,
@@ -15,8 +16,10 @@ const {
   normalizePlainLyricsLines,
   buildPlainLyricsPlaceholderLines,
   evaluateForcedAlignmentQuality,
+  formatLowConfidenceNotice,
   describeLyricsBadgeState,
   describeAnalysisButtonsState,
+  describeMoreMenuState,
   describeMainCtaState,
   describeLibraryLyricsStatus
 } = require("../src/shared/lyrics-core");
@@ -167,7 +170,9 @@ test("evaluateForcedAlignmentQuality detects high confidence, unaligned tails, l
     zeroConfidenceCount: 0,
     zeroConfidenceRatio: 0,
     isLowConfidence: false,
-    reason: null
+    reason: null,
+    unalignedRange: null,
+    lowConfidenceRange: null
   });
 
   const noConfidence = evaluateForcedAlignmentQuality([
@@ -177,6 +182,8 @@ test("evaluateForcedAlignmentQuality detects high confidence, unaligned tails, l
   assert.equal(noConfidence.totalCount, 2);
   assert.equal(noConfidence.isLowConfidence, false);
   assert.equal(noConfidence.reason, null);
+  assert.equal(noConfidence.unalignedRange, null);
+  assert.equal(noConfidence.lowConfidenceRange, null);
 
   const healthy = evaluateForcedAlignmentQuality([
     { confidence: 0.72 },
@@ -188,14 +195,38 @@ test("evaluateForcedAlignmentQuality detects high confidence, unaligned tails, l
   assert.equal(healthy.reason, null);
 
   const unalignedTail = evaluateForcedAlignmentQuality([
-    { confidence: 0.8 },
-    { confidence: 0.7 },
-    { confidence: 0.6 },
-    { confidence: 0.5 },
-    { confidence: 0 }
+    { start: 10, end: 14, confidence: 0.8 },
+    { start: 15, end: 19, confidence: 0.7 },
+    { start: 20, end: 24, confidence: 0.6 },
+    { start: 25, end: 29, confidence: 0.5 },
+    { start: 120, end: 135, confidence: 0 }
   ]);
   assert.equal(unalignedTail.isLowConfidence, true);
   assert.equal(unalignedTail.reason, "unaligned_tail");
+  assert.deepEqual(unalignedTail.unalignedRange, {
+    startLine: 5,
+    endLine: 5,
+    startTime: 120,
+    endTime: 135,
+    count: 1,
+    blockCount: 1,
+    isTail: true
+  });
+
+  const unalignedMiddle = evaluateForcedAlignmentQuality([
+    { start: 5, end: 10, confidence: 0.8 },
+    { start: 12, end: 15, confidence: 0 },
+    { start: 16, end: 22, confidence: 0 },
+    { start: 30, end: 35, confidence: 0.8 },
+    { start: 40, end: 45, confidence: 0.8 },
+    { start: 50, end: 55, confidence: 0.8 },
+    { start: 60, end: 65, confidence: 0.8 },
+    { start: 70, end: 75, confidence: 0.8 }
+  ]);
+  assert.equal(unalignedMiddle.reason, "unaligned_tail");
+  assert.equal(unalignedMiddle.unalignedRange.startLine, 2);
+  assert.equal(unalignedMiddle.unalignedRange.endLine, 3);
+  assert.equal(unalignedMiddle.unalignedRange.isTail, false);
 
   const lowAvg = evaluateForcedAlignmentQuality([
     { confidence: 0.1 },
@@ -274,6 +305,7 @@ test("describeAnalysisButtonsState labels sync and align actions clearly", () =>
   });
   assert.equal(plainLocal.analyze.label, "가사 싱크 맞추기");
   assert.equal(plainLocal.analyze.reanalyze, false);
+  assert.equal(plainLocal.align.show, false);
   assert.equal(plainLocal.align.disabled, true);
 
   // Forced-align output uses id "align_001", which previously tricked the old prefix check into showing "AI 가사 다시 보정".
@@ -289,6 +321,7 @@ test("describeAnalysisButtonsState labels sync and align actions clearly", () =>
   assert.equal(forcedAligned.analyze.label, "싱크 다시 맞추기");
   assert.equal(forcedAligned.analyze.reanalyze, true);
   assert.equal(forcedAligned.align.label, "AI 가사 보정");
+  assert.equal(forcedAligned.align.show, true);
   assert.equal(forcedAligned.align.realign, false);
   assert.equal(forcedAligned.align.suggested, false);
 
@@ -432,4 +465,136 @@ test("describeLibraryLyricsStatus classifies synced, warning, plain, and none st
     describeLibraryLyricsStatus({ lyricsCount: 12, lyricsSource: LYRICS_SOURCE.WHISPER }),
     { kind: "synced", label: "Y", tooltip: "싱크 완료" }
   );
+});
+
+test("formatLowConfidenceNotice formats line and time ranges for tail, middle, intro, and low-average notices", () => {
+  assert.equal(formatLowConfidenceNotice(null), "");
+  assert.equal(formatLowConfidenceNotice({ isLowConfidence: false }), "");
+
+  const tailQuality = evaluateForcedAlignmentQuality([
+    { start: 10, end: 15, confidence: 0.8 },
+    { start: 20, end: 25, confidence: 0.8 },
+    { start: 30, end: 35, confidence: 0.8 },
+    { start: 130, end: 140, confidence: 0 },
+    { start: 145, end: 160, confidence: 0 }
+  ]);
+  const tailMsg = formatLowConfidenceNotice(tailQuality);
+  assert.match(tailMsg, /후반부 싱크가 어긋납니다/);
+  assert.match(tailMsg, /4~5번 줄/);
+  assert.match(tailMsg, /2:10~2:40/);
+
+  const introQuality = evaluateForcedAlignmentQuality([
+    { start: 2, end: 4, confidence: 0 },
+    { start: 20, end: 25, confidence: 0.8 },
+    { start: 30, end: 35, confidence: 0.8 },
+    { start: 40, end: 45, confidence: 0.8 },
+    { start: 50, end: 55, confidence: 0.8 }
+  ]);
+  const introMsg = formatLowConfidenceNotice(introQuality);
+  assert.match(introMsg, /초반부 싱크가 어긋납니다/);
+  assert.match(introMsg, /1번 줄 · 0:02 부근/);
+
+  const weakQuality = evaluateForcedAlignmentQuality([
+    { start: 12, end: 18, confidence: 0.1 },
+    { start: 19, end: 25, confidence: 0.2 },
+    { start: 30, end: 35, confidence: 0.25 },
+    { start: 40, end: 45, confidence: 0.3 }
+  ]);
+  const weakMsg = formatLowConfidenceNotice(weakQuality);
+  assert.match(weakMsg, /싱크 정확도가 낮습니다/);
+  assert.match(weakMsg, /주요 확인 구간: 1~2번 줄 · 0:12~0:25/);
+});
+
+test("computeFloatingVisualTokens synchronizes surface opacity, zero-opacity border hide, hover minimum, and contrast shadow", () => {
+  const transparentTokens = computeFloatingVisualTokens({
+    floatingBgColor: "#112233",
+    floatingFontColor: "#ffffff",
+    floatingOpacity: 0,
+    floatingAlign: "right",
+    floatingFontSize: 22
+  });
+  assert.equal(transparentTokens.bgColor, "#112233");
+  assert.equal(transparentTokens.fontColor, "#ffffff");
+  assert.equal(transparentTokens.opacity, 0);
+  assert.equal(transparentTokens.borderOpacity, 0);
+  assert.equal(transparentTokens.controlsBgOpacity, 0);
+  assert.equal(transparentTokens.controlsHoverBgOpacity, 0.72);
+  assert.equal(transparentTokens.controlsHoverBorderOpacity, 0.18);
+  assert.equal(transparentTokens.backdropBlur, "0px");
+  assert.equal(transparentTokens.align, "right");
+  assert.equal(transparentTokens.controlsPosition, "bottom-left");
+  assert.equal(transparentTokens.fontSize, 22);
+  assert.match(transparentTokens.textShadow, /rgba\(0, 0, 0, 0\.72\)/);
+
+  const topRightTokens = computeFloatingVisualTokens({
+    floatingControlsPosition: "top-right",
+    floatingAlign: "center"
+  });
+  assert.equal(topRightTokens.controlsPosition, "top-right");
+  assert.equal(topRightTokens.align, "center");
+
+  const invalidPosTokens = computeFloatingVisualTokens({
+    controlsPosition: "middle-nowhere"
+  });
+  assert.equal(invalidPosTokens.controlsPosition, "bottom-left");
+
+  const lightTokens = computeFloatingVisualTokens({
+    bgColor: "#ffffff",
+    fontColor: "#111111",
+    opacity: 0.9
+  });
+  assert.equal(lightTokens.controlsBgOpacity, 0.9);
+  assert.equal(lightTokens.controlsHoverBgOpacity, 0.9);
+  assert.equal(lightTokens.backdropBlur, "12px");
+  assert.match(lightTokens.textShadow, /rgba\(0, 0, 0, 0\.18\)/);
+
+  const darkTextOnTransparent = computeFloatingVisualTokens({
+    bgColor: "#ffffff",
+    fontColor: "#111111",
+    opacity: 0.1
+  });
+  assert.match(darkTextOnTransparent.textShadow, /rgba\(255, 255, 255, 0\.72\)/);
+});
+
+test("describeMoreMenuState exposes fallback STT and fallback STT+align actions according to engine and API key", () => {
+  const localNoKey = describeMoreMenuState({
+    hasTrack: true,
+    sttEngine: "whisper",
+    hasGeminiKey: false,
+    lyricsCount: 10,
+    lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+    plainLyricsCount: 10
+  });
+  assert.equal(localNoKey.reanalyze.label, "싱크 다시 맞추기");
+  assert.equal(localNoKey.fallbackStt.show, true);
+  assert.equal(localNoKey.fallbackStt.label, "AI 전사");
+  assert.equal(localNoKey.fallbackStt.disabled, false);
+  assert.equal(localNoKey.fallbackSttAlign.show, false);
+  assert.equal(localNoKey.align.show, false);
+  assert.equal(localNoKey.align.disabled, true);
+
+  const localWithKey = describeMoreMenuState({
+    hasTrack: true,
+    sttEngine: "whisper",
+    hasGeminiKey: true,
+    lyricsCount: 10,
+    lyricsSource: LYRICS_SOURCE.FORCED_ALIGN
+  });
+  assert.equal(localWithKey.fallbackStt.show, true);
+  assert.equal(localWithKey.fallbackSttAlign.show, true);
+  assert.equal(localWithKey.fallbackSttAlign.label, "AI 전사 후 보정");
+  assert.equal(localWithKey.fallbackSttAlign.disabled, false);
+  assert.equal(localWithKey.align.show, true);
+  assert.equal(localWithKey.align.disabled, false);
+
+  const geminiWithKey = describeMoreMenuState({
+    hasTrack: true,
+    sttEngine: "gemini",
+    hasGeminiKey: true,
+    lyricsCount: 0
+  });
+  assert.equal(geminiWithKey.fallbackStt.show, false);
+  assert.equal(geminiWithKey.fallbackSttAlign.show, true);
+  assert.equal(geminiWithKey.align.show, true);
+  assert.equal(geminiWithKey.align.disabled, true);
 });

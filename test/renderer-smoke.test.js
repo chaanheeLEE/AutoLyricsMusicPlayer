@@ -197,7 +197,9 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
   const ipcCalls = {
     loadCachedLyrics: [],
     toggleFloating: [],
-    checkTrackExists: []
+    checkTrackExists: [],
+    previewFloatingVisuals: [],
+    startTranscription: []
   };
 
   const settings = {
@@ -246,7 +248,13 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
     onFloatingLocked: () => {},
     onPlaybackCommand: () => {},
     onApplyVisuals: () => {},
-    startTranscription: async () => ({ ok: false, cancelled: true }),
+    previewFloatingVisuals: (next) => {
+      ipcCalls.previewFloatingVisuals.push(next);
+    },
+    startTranscription: async (track, options) => {
+      ipcCalls.startTranscription.push({ track, options });
+      return { ok: false, cancelled: true };
+    },
     cancelTranscription: async () => {},
     onTranscriptionProgress: () => {},
     loadSettings: async () => ({ ...settings }),
@@ -409,6 +417,9 @@ test("renderer smoke: real app.js boots, restores volume & cached lyrics, activa
 
   elementsById.get("mainAiMoreBtn").click();
   assert.equal(elementsById.get("mainAiMoreMenu").classList.contains("show"), true);
+  assert.equal(elementsById.get("alignButton").style.display, "none");
+  assert.equal(elementsById.get("mainAlignButton").style.display, "none");
+  assert.equal(elementsById.get("menuFallbackSttAlignBtn").style.display, "none");
 });
 
 test("static no-undef checker passes cleanly on renderer and catches undeclared references without false positives", () => {
@@ -472,4 +483,98 @@ test("describeOnboardingSelection maps presets, install state, cloud notice, and
   assert.equal(cloud.statusText, "설치 불필요");
   assert.equal(cloud.showCloudNotice, true);
   assert.equal(cloud.confirmLabel, "클라우드 모드로 시작");
+});
+
+test("renderer smoke: low-confidence notice shows range details, more-menu exposes STT+align with API key, and floating preview reverts on close", async () => {
+  const playlist = [
+    {
+      cacheKey: "trk-lowconf",
+      path: "C:\\music\\tail_issue.mp3",
+      url: "file:///C:/music/tail_issue.mp3",
+      title: "Tail Issue",
+      artist: "Tester",
+      duration: 210,
+      metadataLoaded: true
+    }
+  ];
+
+  const booted = bootRendererApp({
+    localStorageSeed: {
+      playlist: JSON.stringify(playlist),
+      playlist_index: "0"
+    },
+    settingsOverride: {
+      geminiApiKey: "test-api-key",
+      floatingOpacity: 0.8,
+      floatingBgColor: "#101218",
+      floatingFontColor: "#eeeeee",
+      floatingAlign: "center",
+      floatingFontSize: 20
+    },
+    cachedByKey: {
+      "trk-lowconf": {
+        lyrics: [
+          { id: "align_001", start: 10, end: 15, text: "Line 1", confidence: 0.9 },
+          { id: "align_002", start: 20, end: 25, text: "Line 2", confidence: 0.85 },
+          { id: "align_003", start: 30, end: 35, text: "Line 3", confidence: 0.8 },
+          { id: "align_004", start: 130, end: 145, text: "Line 4", confidence: 0 },
+          { id: "align_005", start: 150, end: 165, text: "Line 5", confidence: 0 }
+        ],
+        syncOffset: 0,
+        embeddedPlainLyrics: ["Line 1", "Line 2", "Line 3", "Line 4", "Line 5"],
+        plainLyricsSource: "lrclib_cached",
+        metadata: { source: "forced_align" }
+      }
+    }
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  const { elementsById, ipcCalls } = booted;
+
+  // 1. Low-confidence banner & badge tooltip include exact line & time range
+  assert.equal(elementsById.get("trackStatusBadge").textContent, "싱크 확인 필요 (5줄)");
+  assert.match(elementsById.get("alignmentNoticeText").textContent, /4~5번 줄 · 2:10~2:45/);
+  assert.match(elementsById.get("trackStatusBadge").title, /4~5번 줄 · 2:10~2:45/);
+
+  // 2. More menu exposes "AI 전사", "AI 가사 보정", and "AI 전사 후 보정" when Gemini API key is configured
+  const sttBtn = elementsById.get("menuFallbackSttBtn");
+  const mainAlignBtn = elementsById.get("mainAlignButton");
+  const sttAlignBtn = elementsById.get("menuFallbackSttAlignBtn");
+  assert.equal(sttBtn.style.display, "");
+  assert.equal(sttBtn.textContent, "AI 전사");
+  assert.equal(elementsById.get("alignButton").style.display, "");
+  assert.equal(mainAlignBtn.style.display, "");
+  assert.equal(sttAlignBtn.style.display, "");
+  assert.equal(sttAlignBtn.textContent, "AI 전사 후 보정");
+
+  sttAlignBtn.click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(ipcCalls.startTranscription.length, 1);
+  assert.equal(ipcCalls.startTranscription[0].options.skipForcedAlign, true);
+
+  // 3. Live floating preview updates immediately and reverts to saved settings on dialog close
+  const opacityInput = elementsById.get("settingFloatingOpacity");
+  const bgInput = elementsById.get("settingFloatingBgColor");
+  const controlsPosSelect = elementsById.get("settingFloatingControlsPosition");
+  opacityInput.value = "0.15";
+  opacityInput.dispatchEvent({ type: "input" });
+  bgInput.value = "#abcdef";
+  bgInput.dispatchEvent({ type: "input" });
+  controlsPosSelect.value = "top-right";
+  controlsPosSelect.dispatchEvent({ type: "change" });
+
+  assert.equal(ipcCalls.previewFloatingVisuals.length >= 3, true);
+  const latestPreview = ipcCalls.previewFloatingVisuals[ipcCalls.previewFloatingVisuals.length - 1];
+  assert.equal(latestPreview.floatingOpacity, 0.15);
+  assert.equal(latestPreview.floatingBgColor, "#abcdef");
+  assert.equal(latestPreview.floatingControlsPosition, "top-right");
+
+  elementsById.get("settingsDialog").dispatchEvent({ type: "close" });
+  const revertedPreview = ipcCalls.previewFloatingVisuals[ipcCalls.previewFloatingVisuals.length - 1];
+  assert.equal(revertedPreview.floatingOpacity, 0.8);
+  assert.equal(revertedPreview.floatingBgColor, "#101218");
+  assert.equal(revertedPreview.floatingControlsPosition, "bottom-left");
+  assert.equal(controlsPosSelect.value, "bottom-left");
+  assert.equal(opacityInput.value, 0.8);
 });

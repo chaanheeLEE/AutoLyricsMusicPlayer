@@ -229,6 +229,109 @@
     "ui-rounded",
   ]);
 
+  function normalizeHexColor(value, fallback) {
+    const raw = typeof value === "string" ? value.trim() : "";
+    if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
+      return raw.toLowerCase();
+    }
+    const shortMatch = raw.match(/^#([0-9a-fA-F]{3})$/);
+    if (shortMatch) {
+      const [r, g, b] = shortMatch[1].split("");
+      return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+    }
+    return fallback;
+  }
+
+  function getRelativeLuminance(hexColor) {
+    const hex = normalizeHexColor(hexColor, "#000000").slice(1);
+    const channels = [0, 2, 4].map((offset) => {
+      const srgb = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+      return srgb <= 0.03928 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  }
+
+  const FLOATING_CONTROLS_POSITIONS = new Set([
+    "bottom-left",
+    "bottom-center",
+    "bottom-right",
+    "top-left",
+    "top-center",
+    "top-right",
+  ]);
+
+  function computeFloatingVisualTokens(settings = {}) {
+    const src = settings && typeof settings === "object" ? settings : {};
+    const bgColor = normalizeHexColor(src.bgColor ?? src.floatingBgColor, "#0b0d11");
+    const fontColor = normalizeHexColor(src.fontColor ?? src.floatingFontColor, "#ffffff");
+
+    const rawOpacity = src.opacity !== undefined ? src.opacity : src.floatingOpacity;
+    const opacity = (
+      rawOpacity !== undefined &&
+      rawOpacity !== null &&
+      rawOpacity !== "" &&
+      Number.isFinite(Number(rawOpacity))
+    )
+      ? Math.min(1, Math.max(0, Number(rawOpacity)))
+      : 0.85;
+
+    const rawAlign = src.align ?? src.floatingAlign;
+    const align = ["left", "center", "right"].includes(rawAlign) ? rawAlign : "center";
+
+    const rawControlsPos = src.controlsPosition ?? src.floatingControlsPosition;
+    const controlsPosition = FLOATING_CONTROLS_POSITIONS.has(rawControlsPos) ? rawControlsPos : "bottom-left";
+
+    const rawFontSize = src.fontSize !== undefined ? src.fontSize : src.floatingFontSize;
+    const fontSize = (
+      rawFontSize !== undefined &&
+      rawFontSize !== null &&
+      rawFontSize !== "" &&
+      Number.isFinite(Number(rawFontSize)) &&
+      Number(rawFontSize) > 0
+    )
+      ? Math.min(48, Math.max(10, Math.round(Number(rawFontSize))))
+      : 18;
+
+    const fontPreset = src.fontPreset || src.floatingFontPreset || "default";
+    const fontCustom = src.fontCustom ?? src.floatingFontCustom ?? "";
+    const fontFamily = resolveLyricsFontFamily(fontPreset, fontCustom);
+
+    const borderOpacity = Number((opacity * 0.18).toFixed(3));
+    const controlsBgOpacity = opacity;
+    const controlsHoverBgOpacity = Number(Math.max(opacity, 0.72).toFixed(3));
+    const controlsHoverBorderOpacity = Number(Math.max(borderOpacity, 0.18).toFixed(3));
+    const backdropBlur = opacity > 0 ? "12px" : "0px";
+
+    const fontLum = getRelativeLuminance(fontColor);
+    const bgLum = getRelativeLuminance(bgColor);
+    let textShadow;
+    if (opacity < 0.25) {
+      textShadow = fontLum > 0.45
+        ? "0 2px 10px rgba(0, 0, 0, 0.72)"
+        : "0 1px 6px rgba(255, 255, 255, 0.72)";
+    } else {
+      textShadow = bgLum > 0.55
+        ? "0 1px 4px rgba(0, 0, 0, 0.18)"
+        : "0 2px 10px rgba(0, 0, 0, 0.6)";
+    }
+
+    return {
+      bgColor,
+      fontColor,
+      opacity,
+      align,
+      controlsPosition,
+      fontSize,
+      fontFamily,
+      borderOpacity,
+      controlsBgOpacity,
+      controlsHoverBgOpacity,
+      controlsHoverBorderOpacity,
+      backdropBlur,
+      textShadow
+    };
+  }
+
   function resolveLyricsFontFamily(preset = "default", customFont = "") {
     if (preset === "custom") {
       const sanitized = String(customFont || "")
@@ -320,6 +423,126 @@
     }));
   }
 
+  function hasNumericConfidence(line) {
+    return (
+      line?.confidence !== undefined &&
+      line?.confidence !== null &&
+      line?.confidence !== "" &&
+      Number.isFinite(Number(line.confidence))
+    );
+  }
+
+  function clampConfidenceValue(value) {
+    return Math.min(1, Math.max(0, Number(value)));
+  }
+
+  function findLongestConfidenceRange(lines, predicate, totalCount) {
+    if (!Array.isArray(lines) || lines.length === 0) return null;
+
+    let totalMatched = 0;
+    let bestStart = -1;
+    let bestEnd = -1;
+    let bestLen = 0;
+    let curStart = -1;
+
+    for (let i = 0; i < lines.length; i++) {
+      if (predicate(lines[i])) {
+        totalMatched += 1;
+        if (curStart === -1) curStart = i;
+      } else if (curStart !== -1) {
+        const curEnd = i - 1;
+        const curLen = curEnd - curStart + 1;
+        if (curLen > bestLen || (curLen === bestLen && curStart > bestStart)) {
+          bestStart = curStart;
+          bestEnd = curEnd;
+          bestLen = curLen;
+        }
+        curStart = -1;
+      }
+    }
+
+    if (curStart !== -1) {
+      const curEnd = lines.length - 1;
+      const curLen = curEnd - curStart + 1;
+      if (curLen > bestLen || (curLen === bestLen && curStart > bestStart)) {
+        bestStart = curStart;
+        bestEnd = curEnd;
+        bestLen = curLen;
+      }
+    }
+
+    if (bestStart === -1) return null;
+
+    let startTime = null;
+    for (let i = bestStart; i <= bestEnd; i++) {
+      if (Number.isFinite(Number(lines[i]?.start))) {
+        startTime = Number(lines[i].start);
+        break;
+      }
+    }
+
+    let endTime = null;
+    for (let i = bestEnd; i >= bestStart; i--) {
+      if (Number.isFinite(Number(lines[i]?.end))) {
+        endTime = Number(lines[i].end);
+        break;
+      }
+      if (Number.isFinite(Number(lines[i]?.start))) {
+        endTime = Number(lines[i].start);
+        break;
+      }
+    }
+
+    const tailCutoff = totalCount - Math.max(1, Math.ceil(totalCount * 0.15));
+    const isTail = bestEnd >= tailCutoff || bestStart >= totalCount * 0.5;
+
+    return {
+      startLine: bestStart + 1,
+      endLine: bestEnd + 1,
+      startTime,
+      endTime,
+      count: totalMatched,
+      blockCount: bestLen,
+      isTail
+    };
+  }
+
+  function formatRangeDetail(range) {
+    if (!range) return "";
+    const lineRange = range.startLine === range.endLine
+      ? `${range.startLine}번 줄`
+      : `${range.startLine}~${range.endLine}번 줄`;
+    if (Number.isFinite(range.startTime)) {
+      const timeRange = Number.isFinite(range.endTime) && range.endTime - range.startTime >= 3
+        ? `${formatClock(range.startTime)}~${formatClock(range.endTime)}`
+        : `${formatClock(range.startTime)} 부근`;
+      return `${lineRange} · ${timeRange}`;
+    }
+    return lineRange;
+  }
+
+  function formatLowConfidenceNotice(quality) {
+    if (!quality || !quality.isLowConfidence) {
+      return "";
+    }
+    if (quality.reason === "unaligned_tail") {
+      if (quality.unalignedRange) {
+        const rangeText = formatRangeDetail(quality.unalignedRange);
+        const total = Number(quality.totalCount) || 0;
+        const posLabel = quality.unalignedRange.isTail
+          ? "후반부"
+          : (total > 0 && quality.unalignedRange.startLine <= Math.ceil(total * 0.25) ? "초반부" : "중간 구간");
+        return `${posLabel} 싱크가 어긋납니다 (${rangeText}). 가사 텍스트를 확인하거나 AI 전사를 시도해 보세요.`;
+      }
+      return "후반부 싱크가 어긋납니다. 가사 확인 또는 AI 전사를 시도해 보세요.";
+    }
+    if (quality.lowConfidenceRange) {
+      const rangeText = formatRangeDetail(quality.lowConfidenceRange);
+      return `싱크 정확도가 낮습니다 (주요 확인 구간: ${rangeText}). 가사 편집으로 조정하거나 보컬 분리·AI 전사를 시도해 보세요.`;
+    }
+    return "싱크 정확도가 낮습니다. 가사 편집으로 조정하거나 보컬 분리·AI 전사를 시도해 보세요.";
+  }
+
   function evaluateForcedAlignmentQuality(lines) {
     if (!Array.isArray(lines) || lines.length === 0) {
       return {
@@ -330,7 +553,9 @@
         zeroConfidenceCount: 0,
         zeroConfidenceRatio: 0,
         isLowConfidence: false,
-        reason: null
+        reason: null,
+        unalignedRange: null,
+        lowConfidenceRange: null
       };
     }
 
@@ -341,15 +566,11 @@
     let zeroConfidenceCount = 0;
 
     for (const line of lines) {
-      const hasNumericConf =
-        line?.confidence !== undefined &&
-        line?.confidence !== null &&
-        Number.isFinite(Number(line.confidence));
-      if (!hasNumericConf) {
+      if (!hasNumericConfidence(line)) {
         continue;
       }
       measuredCount += 1;
-      const conf = Math.min(1, Math.max(0, Number(line.confidence)));
+      const conf = clampConfidenceValue(line.confidence);
       sumConfidence += conf;
       if (conf === 0) {
         zeroConfidenceCount += 1;
@@ -368,7 +589,9 @@
         zeroConfidenceCount: 0,
         zeroConfidenceRatio: 0,
         isLowConfidence: false,
-        reason: null
+        reason: null,
+        unalignedRange: null,
+        lowConfidenceRange: null
       };
     }
 
@@ -385,6 +608,17 @@
       reason = "many_low_confidence_lines";
     }
 
+    const unalignedRange = findLongestConfidenceRange(
+      lines,
+      (line) => hasNumericConfidence(line) && clampConfidenceValue(line.confidence) === 0,
+      totalCount
+    );
+    const lowConfidenceRange = findLongestConfidenceRange(
+      lines,
+      (line) => hasNumericConfidence(line) && clampConfidenceValue(line.confidence) < 0.25,
+      totalCount
+    );
+
     return {
       totalCount,
       avgConfidence,
@@ -393,7 +627,9 @@
       zeroConfidenceCount,
       zeroConfidenceRatio,
       isLowConfidence: Boolean(reason),
-      reason
+      reason,
+      unalignedRange,
+      lowConfidenceRange
     };
   }
 
@@ -501,11 +737,65 @@
     return {
       analyze,
       align: {
+        show: Boolean(hasGeminiKey),
         label: isGeminiAligned ? "AI 가사 다시 보정" : "AI 가사 보정",
         title: alignTitle,
         disabled,
         realign: isGeminiAligned,
         suggested
+      }
+    };
+  }
+
+  function describeMoreMenuState({
+    hasTrack = false,
+    isTranscribing = false,
+    sttEngine = "whisper",
+    hasGeminiKey = false,
+    lyricsCount = 0,
+    lyricsSource = null,
+    plainLyricsCount = 0,
+    alignSuggested = false
+  } = {}) {
+    const { analyze, align } = describeAnalysisButtonsState({
+      hasTrack,
+      isTranscribing,
+      sttEngine,
+      hasGeminiKey,
+      lyricsCount,
+      lyricsSource,
+      plainLyricsCount,
+      alignSuggested
+    });
+    const busyOrEmpty = !hasTrack || Boolean(isTranscribing);
+
+    return {
+      plainLyrics: {
+        disabled: busyOrEmpty
+      },
+      reanalyze: {
+        label: analyze.label,
+        title: analyze.title,
+        disabled: busyOrEmpty
+      },
+      fallbackStt: {
+        show: sttEngine !== "gemini",
+        label: "AI 전사",
+        title: "공식 가사 싱크 맞추기를 건너뛰고 로컬 AI 전사만 실행합니다",
+        disabled: busyOrEmpty
+      },
+      fallbackSttAlign: {
+        show: Boolean(hasGeminiKey),
+        label: "AI 전사 후 보정",
+        title: "AI 전사를 실행한 뒤 공식 가사 텍스트에 맞춰 AI 가사 보정까지 이어서 수행합니다",
+        disabled: busyOrEmpty
+      },
+      align: {
+        show: align.show,
+        label: align.label,
+        title: align.title,
+        disabled: align.disabled,
+        realign: align.realign
       }
     };
   }
@@ -700,6 +990,7 @@
     syncShuffleQueue,
     LYRICS_FONT_PRESETS,
     resolveLyricsFontFamily,
+    computeFloatingVisualTokens,
     LYRICS_SOURCE,
     isEmbeddedAudioSource,
     isPlainOnlyLyricsSource,
@@ -708,8 +999,10 @@
     normalizePlainLyricsLines,
     buildPlainLyricsPlaceholderLines,
     evaluateForcedAlignmentQuality,
+    formatLowConfidenceNotice,
     describeLyricsBadgeState,
     describeAnalysisButtonsState,
+    describeMoreMenuState,
     describeMainCtaState,
     describeLibraryLyricsStatus
   };
