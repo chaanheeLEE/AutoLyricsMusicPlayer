@@ -30,6 +30,7 @@ function applyVisualsToFloating(settings) {
       bgColor: settings.floatingBgColor,
       fontColor: settings.floatingFontColor,
       align: settings.floatingAlign,
+      controlsPosition: settings.floatingControlsPosition || "bottom-left",
       lyricsFontPreset: settings.lyricsFontPreset || "default",
       lyricsFontCustom: settings.lyricsFontCustom || "",
       fontPreset: settings.floatingFontPreset || "default",

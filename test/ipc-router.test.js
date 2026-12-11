@@ -175,7 +175,7 @@ test("IPC_CHANNELS matches all preload.js channels and registers every invoke/se
   const constantValues = Object.values(IPC_CHANNELS);
 
   assert.equal(constantValues.length, new Set(constantValues).size);
-  assert.equal(constantValues.length, 48);
+  assert.equal(constantValues.length, 49);
 
   for (const channel of allPreloadChannels) {
     assert.ok(constantValues.includes(channel), `Missing preload channel in IPC_CHANNELS: ${channel}`);
@@ -614,6 +614,12 @@ test("window-settings-ipc toggles floating state, updates lock/visuals, clears c
   const saved = await ipcMain.invoke(IPC_CHANNELS.SETTINGS_SAVE, { floatingOpacity: 0.9 });
   assert.equal(saved.saved, true);
   assert.equal(appliedVisuals.length, 1);
+
+  ipcMain.emitOn(IPC_CHANNELS.FLOATING_PREVIEW_VISUALS, { floatingOpacity: 0.25, floatingBgColor: "#123456" });
+  ipcMain.emitOn(IPC_CHANNELS.FLOATING_PREVIEW_VISUALS, null);
+  assert.equal(appliedVisuals.length, 2);
+  assert.equal(appliedVisuals[1].floatingOpacity, 0.25);
+  assert.equal(appliedVisuals[1].floatingBgColor, "#123456");
 
   assert.deepEqual(await ipcMain.invoke(IPC_CHANNELS.CACHE_CLEAR), { ok: true });
   assert.equal(await ipcMain.invoke(IPC_CHANNELS.APP_GET_DATA_PATH), "/mock/userData");

@@ -73,10 +73,11 @@
                     <div id="mainAiMoreMenu" class="dropdown-menu ai-more-menu" role="menu">
                       <button id="menuPlainLyricsBtn" type="button" role="menuitem">가사 텍스트 입력 / 수정</button>
                       <button id="menuReanalyzeBtn" type="button" role="menuitem">가사 다시 생성</button>
-                      <button id="menuFallbackSttBtn" type="button" role="menuitem">AI 전사로 생성</button>
-                      <button id="mainAlignButton" type="button" role="menuitem" disabled title="보조 기능: 공식 가사와 타임스탬프를 AI로 보정합니다">
+                      <button id="menuFallbackSttBtn" type="button" role="menuitem">AI 전사</button>
+                      <button id="mainAlignButton" type="button" role="menuitem" style="display: none;" disabled title="보조 기능: 공식 가사와 타임스탬프를 AI로 보정합니다">
                         AI 가사 보정
                       </button>
+                      <button id="menuFallbackSttAlignBtn" type="button" role="menuitem" style="display: none;">AI 전사 후 보정</button>
                       <div class="ai-more-divider" id="menuVocalDivider" style="display: none;"></div>
                       <button id="mainVocalIsolationToggle" type="button" role="menuitem" style="display: none;" aria-pressed="false" title="AI 전사 전 반주에서 보컬을 분리합니다 (가사 싱크 맞추기 시 자동 우회)">
                         <span class="vocal-chip-label">보컬 분리: OFF</span>
@@ -256,7 +257,7 @@
                   <button id="cancelButton" class="edit-btn danger" type="button" disabled style="display: none;">
                     작업 취소
                   </button>
-                  <button id="alignButton" class="edit-btn accent" type="button" disabled style="flex: 1;">
+                  <button id="alignButton" class="edit-btn accent" type="button" disabled style="flex: 1; display: none;">
                     AI 가사 보정
                   </button>
                 </div>
@@ -799,6 +800,23 @@
                   <option value="left">Left (왼쪽)</option>
                   <option value="center" selected>Center (가운데)</option>
                   <option value="right">Right (오른쪽)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-info">
+                <label for="settingFloatingControlsPosition">컨트롤 버튼 위치</label>
+                <p>플로팅 가사창의 재생·잠금 버튼 탭 위치를 선택합니다.</p>
+              </div>
+              <div class="settings-control">
+                <select id="settingFloatingControlsPosition" name="floatingControlsPosition">
+                  <option value="top-left">왼쪽 상단</option>
+                  <option value="top-center">가운데 상단</option>
+                  <option value="top-right">오른쪽 상단</option>
+                  <option value="bottom-left" selected>왼쪽 하단 (기본)</option>
+                  <option value="bottom-center">가운데 하단</option>
+                  <option value="bottom-right">오른쪽 하단</option>
                 </select>
               </div>
             </div>

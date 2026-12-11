@@ -15,11 +15,16 @@
   width: 100vw;
   height: 100vh;
   box-sizing: border-box;
-  padding-bottom: 12px;
+  padding: 0 0 12px 0;
   background: transparent;
   border: none;
   box-shadow: none;
   backdrop-filter: none;
+}
+
+.floating-card[data-controls-position^="top-"] {
+  flex-direction: column-reverse;
+  padding: 12px 0 0 0;
 }
 
 .floating-lines {
@@ -33,13 +38,31 @@
   padding: 7px 14px;
   text-align: var(--floating-text-align, center);
   background: rgba(from var(--floating-bg-color, #0b0d11) r g b / var(--floating-bg-opacity, 0.85));
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid color-mix(in srgb, var(--floating-font-color, #ffffff) calc(var(--floating-border-opacity, 0.15) * 100%), transparent);
+  backdrop-filter: blur(var(--floating-backdrop-blur, 12px));
   border-radius: 16px 16px 16px 0;
   box-shadow: none;
   -webkit-app-region: drag;
   font-family: var(--floating-font-family, var(--lyrics-font-family));
   font-size: var(--floating-font-size, 18px);
   color: var(--floating-font-color, #ffffff);
+}
+
+.floating-card[data-controls-position="bottom-center"] .floating-lines,
+.floating-card[data-controls-position="top-center"] .floating-lines {
+  border-radius: 16px;
+}
+
+.floating-card[data-controls-position="bottom-right"] .floating-lines {
+  border-radius: 16px 16px 0 16px;
+}
+
+.floating-card[data-controls-position="top-left"] .floating-lines {
+  border-radius: 0 16px 16px 16px;
+}
+
+.floating-card[data-controls-position="top-right"] .floating-lines {
+  border-radius: 16px 0 16px 16px;
 }
 
 .floating-lines h1 {
@@ -51,7 +74,7 @@
   font-size: 1.15em;
   font-weight: 500;
   line-height: 1.15;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  text-shadow: var(--floating-text-shadow, 0 2px 10px rgba(0, 0, 0, 0.6));
 }
 
 .floating-context {
@@ -68,41 +91,72 @@
 .floating-controls {
   display: flex;
   justify-content: flex-start;
+  align-self: flex-start;
   gap: 6px;
   padding: 3px 12px 6px 12px;
   margin-top: -1px;
   margin-left: 0;
   width: fit-content;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid color-mix(in srgb, var(--floating-font-color, #ffffff) calc(var(--floating-border-opacity, 0.15) * 100%), transparent);
   border-top: none;
   border-radius: 0 0 16px 16px;
-  background: rgba(11, 13, 17, 0.85);
-  backdrop-filter: blur(12px);
+  background: rgba(from var(--floating-bg-color, #0b0d11) r g b / var(--floating-controls-bg-opacity, 0.85));
+  backdrop-filter: blur(var(--floating-backdrop-blur, 12px));
   box-shadow: none;
-  opacity: 0.8;
-  transition: opacity 160ms ease, background-color 160ms ease;
+  opacity: 1;
+  transition: background-color 160ms ease, border-color 160ms ease;
   -webkit-app-region: no-drag;
 }
 
+.floating-card[data-controls-position="bottom-center"] .floating-controls,
+.floating-card[data-controls-position="top-center"] .floating-controls {
+  align-self: center;
+}
+
+.floating-card[data-controls-position="bottom-right"] .floating-controls,
+.floating-card[data-controls-position="top-right"] .floating-controls {
+  align-self: flex-end;
+}
+
+.floating-card[data-controls-position^="top-"] .floating-controls {
+  margin-top: 0;
+  margin-bottom: -1px;
+  border: 1px solid color-mix(in srgb, var(--floating-font-color, #ffffff) calc(var(--floating-border-opacity, 0.15) * 100%), transparent);
+  border-bottom: none;
+  border-radius: 16px 16px 0 0;
+  padding: 6px 12px 3px 12px;
+}
+
 .floating-card.mouse-over .floating-controls {
-  opacity: 1;
-  background: rgba(11, 13, 17, 0.95);
+  background: rgba(from var(--floating-bg-color, #0b0d11) r g b / var(--floating-controls-hover-bg-opacity, 0.85));
+  border-color: color-mix(in srgb, var(--floating-font-color, #ffffff) calc(var(--floating-controls-hover-border-opacity, 0.18) * 100%), transparent);
+  backdrop-filter: blur(12px);
+}
+
+.floating-card.mouse-over[data-controls-position^="top-"] .floating-controls {
+  border-bottom: none;
 }
 
 .floating-controls button {
   min-height: 23px;
   padding: 3px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid color-mix(in srgb, var(--floating-font-color, #ffffff) 22%, transparent);
   border-radius: 6px;
-  background: rgba(28, 32, 42, 0.9);
-  color: #fff;
+  background: color-mix(in srgb, var(--floating-font-color, #ffffff) 12%, var(--floating-bg-color, #0b0d11));
+  color: var(--floating-font-color, #ffffff);
   font-size: 0.66rem;
+  white-space: nowrap;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 160ms ease;
+  transition: opacity 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+.floating-controls button:hover {
+  background: color-mix(in srgb, var(--floating-font-color, #ffffff) 22%, var(--floating-bg-color, #0b0d11));
 }
 
 .floating-controls button svg {

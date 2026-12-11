@@ -41,6 +41,7 @@ class SettingsView {
     this.settingFloatingBgColor = document.querySelector("#settingFloatingBgColor");
     this.settingFloatingFontColor = document.querySelector("#settingFloatingFontColor");
     this.settingFloatingAlign = document.querySelector("#settingFloatingAlign");
+    this.settingFloatingControlsPosition = document.querySelector("#settingFloatingControlsPosition");
     
     this.valFloatingFontSize = document.querySelector("#valFloatingFontSize");
     this.valFloatingOpacity = document.querySelector("#valFloatingOpacity");
@@ -95,6 +96,35 @@ class SettingsView {
           this.settingFloatingFontCustom.value = savedFloatingFontCustom;
         }
         this._syncFloatingFontUI(savedFloatingFontPreset);
+        const savedFloatingFontSize = this.state.settings?.floatingFontSize ?? 18;
+        if (this.settingFloatingFontSize) {
+          this.settingFloatingFontSize.value = savedFloatingFontSize;
+        }
+        if (this.valFloatingFontSize) {
+          this.valFloatingFontSize.textContent = savedFloatingFontSize;
+        }
+        const savedFloatingOpacity = this.state.settings?.floatingOpacity !== undefined
+          ? this.state.settings.floatingOpacity
+          : 0.85;
+        if (this.settingFloatingOpacity) {
+          this.settingFloatingOpacity.value = savedFloatingOpacity;
+        }
+        if (this.valFloatingOpacity) {
+          this.valFloatingOpacity.textContent = savedFloatingOpacity;
+        }
+        if (this.settingFloatingBgColor) {
+          this.settingFloatingBgColor.value = this.state.settings?.floatingBgColor || "#0b0d11";
+        }
+        if (this.settingFloatingFontColor) {
+          this.settingFloatingFontColor.value = this.state.settings?.floatingFontColor || "#ffffff";
+        }
+        if (this.settingFloatingAlign) {
+          this.settingFloatingAlign.value = this.state.settings?.floatingAlign || "center";
+        }
+        if (this.settingFloatingControlsPosition) {
+          this.settingFloatingControlsPosition.value = this.state.settings?.floatingControlsPosition || "bottom-left";
+        }
+        this._previewFloatingVisuals();
       });
     }
 
@@ -107,11 +137,26 @@ class SettingsView {
 
     this.settingFloatingFontSize.addEventListener("input", () => {
       this.valFloatingFontSize.textContent = this.settingFloatingFontSize.value;
+      this._previewFloatingVisuals();
     });
     
     this.settingFloatingOpacity.addEventListener("input", () => {
       this.valFloatingOpacity.textContent = this.settingFloatingOpacity.value;
+      this._previewFloatingVisuals();
     });
+
+    if (this.settingFloatingBgColor) {
+      this.settingFloatingBgColor.addEventListener("input", () => this._previewFloatingVisuals());
+    }
+    if (this.settingFloatingFontColor) {
+      this.settingFloatingFontColor.addEventListener("input", () => this._previewFloatingVisuals());
+    }
+    if (this.settingFloatingAlign) {
+      this.settingFloatingAlign.addEventListener("change", () => this._previewFloatingVisuals());
+    }
+    if (this.settingFloatingControlsPosition) {
+      this.settingFloatingControlsPosition.addEventListener("change", () => this._previewFloatingVisuals());
+    }
 
     if (this.settingTheme) {
       this.settingTheme.addEventListener("change", () => {
@@ -140,6 +185,13 @@ class SettingsView {
     if (this.settingFloatingFont) {
       this.settingFloatingFont.addEventListener("change", () => {
         this._syncFloatingFontUI(this.settingFloatingFont.value);
+        this._previewFloatingVisuals();
+      });
+    }
+
+    if (this.settingFloatingFontCustom) {
+      this.settingFloatingFontCustom.addEventListener("input", () => {
+        this._previewFloatingVisuals();
       });
     }
 
@@ -243,6 +295,27 @@ class SettingsView {
     this.toggleVisibility(this.customFloatingFontGroup, preset === "custom");
   }
 
+  _collectFloatingPreviewSettings() {
+    return {
+      floatingFontSize: Number(this.settingFloatingFontSize?.value) || 18,
+      floatingOpacity: this.settingFloatingOpacity?.value !== undefined
+        ? Number(this.settingFloatingOpacity.value)
+        : 0.85,
+      floatingBgColor: this.settingFloatingBgColor?.value || "#0b0d11",
+      floatingFontColor: this.settingFloatingFontColor?.value || "#ffffff",
+      floatingAlign: this.settingFloatingAlign?.value || "center",
+      floatingControlsPosition: this.settingFloatingControlsPosition?.value || "bottom-left",
+      floatingFontPreset: this.settingFloatingFont?.value || "default",
+      floatingFontCustom: this.settingFloatingFontCustom?.value?.trim() || "",
+      lyricsFontPreset: this.settingLyricsFont?.value || this.state.settings?.lyricsFontPreset || "default",
+      lyricsFontCustom: this.settingLyricsFontCustom?.value?.trim() || this.state.settings?.lyricsFontCustom || "",
+    };
+  }
+
+  _previewFloatingVisuals(settingsOverride = null) {
+    window.lyricsPlayer?.previewFloatingVisuals?.(settingsOverride || this._collectFloatingPreviewSettings());
+  }
+
   toggleVisibility(element, show) {
     if (element) {
       element.style.display = show ? "" : "none";
@@ -295,6 +368,7 @@ class SettingsView {
       floatingBgColor: this.settingFloatingBgColor.value,
       floatingFontColor: this.settingFloatingFontColor.value,
       floatingAlign: this.settingFloatingAlign.value,
+      floatingControlsPosition: this.settingFloatingControlsPosition?.value || "bottom-left",
       shortcuts: this.tempShortcuts,
     };
     const saved = await window.lyricsPlayer.saveSettings(next);
@@ -367,6 +441,9 @@ class SettingsView {
     this.settingFloatingBgColor.value = settings.floatingBgColor || "#0b0d11";
     this.settingFloatingFontColor.value = settings.floatingFontColor || "#ffffff";
     this.settingFloatingAlign.value = settings.floatingAlign || "center";
+    if (this.settingFloatingControlsPosition) {
+      this.settingFloatingControlsPosition.value = settings.floatingControlsPosition || "bottom-left";
+    }
 
     // 단축키 UI 값 맵핑
     this.tempShortcuts = { ...(settings.shortcuts || {}) };

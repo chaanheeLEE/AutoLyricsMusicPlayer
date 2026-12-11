@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld("lyricsPlayer", {
   onApplyVisuals: (callback) => {
     ipcRenderer.on("floating:apply-visuals", (_event, settings) => callback(settings));
   },
+  previewFloatingVisuals: (settings) => ipcRenderer.send("floating:preview-visuals", settings),
   startTranscription: (track, options) =>
     ipcRenderer.invoke("transcription:start", { track, options }),
   cancelTranscription: () => ipcRenderer.invoke("transcription:cancel"),
