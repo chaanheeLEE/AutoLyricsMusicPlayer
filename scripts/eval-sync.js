@@ -7,6 +7,7 @@ const { spawn } = require("node:child_process");
 const { parseLrc, parseFfmetadata, parseRawLyricsText } = require("../src/main/services/lyrics-sources");
 const { calculateBigramSimilarity } = require("../src/main/services/lyrics-scraper");
 const { resolveFfmpeg } = require("../src/main/services/transcription-worker");
+const { evaluateForcedAlignmentQuality } = require("../src/shared/lyrics-core");
 
 const AUDIO_EXTS = new Set([".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus"]);
 const LYRICS_EXTS = new Set([".lrc", ".vtt", ".json"]);
@@ -104,6 +105,127 @@ function loadLyricsDocument(filePath) {
 
 function normalizeEvalText(text) {
   return String(text || "").toLowerCase().replace(/[\s.,!?'"()\[\]-]+/g, "");
+}
+
+function hasNumericConfidence(line) {
+  return (
+    line?.confidence !== undefined &&
+    line?.confidence !== null &&
+    line?.confidence !== "" &&
+    Number.isFinite(Number(line.confidence))
+  );
+}
+
+/**
+ * Compute character error rate (CER) between normalized reference and predicted lyric texts.
+ */
+function computeCer(referenceLines, predictedLines) {
+  const refStr = (Array.isArray(referenceLines) ? referenceLines : [])
+    .map((line) => normalizeEvalText(line?.text))
+    .join("");
+  if (refStr.length === 0) return null;
+
+  const predStr = (Array.isArray(predictedLines) ? predictedLines : [])
+    .map((line) => normalizeEvalText(line?.text))
+    .join("");
+
+  const n = refStr.length;
+  const m = predStr.length;
+  let prev = new Uint32Array(m + 1);
+  let curr = new Uint32Array(m + 1);
+  for (let j = 0; j <= m; j += 1) prev[j] = j;
+
+  for (let i = 1; i <= n; i += 1) {
+    curr[0] = i;
+    const rc = refStr.charCodeAt(i - 1);
+    for (let j = 1; j <= m; j += 1) {
+      const cost = rc === predStr.charCodeAt(j - 1) ? 0 : 1;
+      const del = prev[j] + 1;
+      const ins = curr[j - 1] + 1;
+      const sub = prev[j - 1] + cost;
+      curr[j] = Math.min(del, ins, sub);
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+
+  return roundMetric(prev[m] / n, 4);
+}
+
+/**
+ * Count predicted lyric lines placed inside non-vocal intro/interlude/outro zones
+ * derived from reference timestamps.
+ */
+function countNonVocalHallucinations(referenceLines, predictedLines, options = {}) {
+  const ref = Array.isArray(referenceLines)
+    ? referenceLines.filter((line) => Number.isFinite(Number(line?.start)))
+    : [];
+  const pred = Array.isArray(predictedLines) ? predictedLines : [];
+  if (ref.length === 0) return { count: 0, zoneCount: 0 };
+
+  const minGapSec = Number.isFinite(Number(options.minGapSec)) ? Number(options.minGapSec) : 8.0;
+  const margin = Number.isFinite(Number(options.margin)) ? Number(options.margin) : 2.0;
+  const trackDuration = Number.isFinite(Number(options.trackDuration)) ? Number(options.trackDuration) : null;
+
+  const refIntervals = ref.map((line, idx) => {
+    const start = Number(line.start);
+    const hasEnd = Number.isFinite(Number(line.end)) && Number(line.end) > start;
+    let endEst;
+    if (hasEnd) {
+      endEst = Number(line.end);
+    } else if (idx < ref.length - 1) {
+      endEst = Math.min(Number(ref[idx + 1].start), start + 6.0);
+    } else if (trackDuration !== null) {
+      endEst = Math.min(trackDuration, start + 6.0);
+    } else {
+      endEst = start + 6.0;
+    }
+    return { start, end: Math.max(start, endEst) };
+  });
+
+  const zones = [];
+  if (refIntervals[0].start >= minGapSec && refIntervals[0].start - margin > 0) {
+    zones.push([0, refIntervals[0].start - margin]);
+  }
+  for (let i = 0; i < refIntervals.length - 1; i += 1) {
+    const gap = refIntervals[i + 1].start - refIntervals[i].end;
+    if (gap >= minGapSec) {
+      const zStart = refIntervals[i].end + margin;
+      const zEnd = refIntervals[i + 1].start - margin;
+      if (zEnd > zStart) zones.push([zStart, zEnd]);
+    }
+  }
+  const lastEnd = refIntervals[refIntervals.length - 1].end;
+  if (trackDuration !== null && trackDuration - lastEnd >= minGapSec) {
+    const zStart = lastEnd + margin;
+    if (trackDuration > zStart) zones.push([zStart, trackDuration]);
+  }
+
+  if (zones.length === 0) return { count: 0, zoneCount: 0 };
+
+  let count = 0;
+  for (const p of pred) {
+    const pStart = Number(p?.start);
+    if (!Number.isFinite(pStart)) continue;
+    const inZone = zones.some(([zStart, zEnd]) => pStart >= zStart && pStart <= zEnd);
+    if (!inZone) continue;
+
+    let minDist = Infinity;
+    for (const interval of refIntervals) {
+      if (pStart >= interval.start && pStart <= interval.end) {
+        minDist = 0;
+        break;
+      }
+      const dist = Math.min(Math.abs(pStart - interval.start), Math.abs(pStart - interval.end));
+      if (dist < minDist) minDist = dist;
+    }
+    if (minDist > 2.0) {
+      count += 1;
+    }
+  }
+
+  return { count, zoneCount: zones.length };
 }
 
 /**
@@ -213,6 +335,10 @@ function evaluateTrackSync(referenceLines, predictedLines, options = {}) {
     hasExplicitEnd = false,
     metrics = null,
     latencyMs = null,
+    trackDuration = null,
+    peakRssMb = null,
+    peakVramMb = null,
+    includeAllLines = false,
   } = options;
 
   const ref = Array.isArray(referenceLines) ? referenceLines : [];
@@ -223,12 +349,24 @@ function evaluateTrackSync(referenceLines, predictedLines, options = {}) {
   const signedStartErrors = [];
   const absEndErrors = [];
   const lineDetails = [];
+  const lineComparison = includeAllLines ? [] : null;
+  let outliersGt2s = 0;
+  let outliersGt5s = 0;
+  let firstDriftLine = null;
 
   for (const pair of pairs) {
     const signedErr = pair.pred.start - pair.ref.start;
     const absErr = Math.abs(signedErr);
     signedStartErrors.push(signedErr);
     absStartErrors.push(absErr);
+
+    if (absErr > 2.0) {
+      outliersGt2s += 1;
+      if (firstDriftLine === null) firstDriftLine = pair.refIndex;
+    }
+    if (absErr > 5.0) {
+      outliersGt5s += 1;
+    }
 
     if (hasExplicitEnd && Number.isFinite(pair.ref.end) && Number.isFinite(pair.pred.end)) {
       absEndErrors.push(Math.abs(pair.pred.end - pair.ref.end));
@@ -242,6 +380,19 @@ function evaluateTrackSync(referenceLines, predictedLines, options = {}) {
       absError: roundMetric(absErr, 3),
       signedError: roundMetric(signedErr, 3),
     });
+
+    if (lineComparison) {
+      lineComparison.push({
+        index: pair.refIndex,
+        refText: pair.ref.text,
+        predText: pair.pred.text,
+        refStart: roundMetric(pair.ref.start, 3),
+        predStart: roundMetric(pair.pred.start, 3),
+        absError: roundMetric(absErr, 3),
+        signedError: roundMetric(signedErr, 3),
+        confidence: hasNumericConfidence(pair.pred) ? roundMetric(Number(pair.pred.confidence), 3) : null,
+      });
+    }
   }
 
   const sortedAbs = [...absStartErrors].sort((a, b) => a - b);
@@ -250,7 +401,23 @@ function evaluateTrackSync(referenceLines, predictedLines, options = {}) {
 
   lineDetails.sort((a, b) => b.absError - a.absError);
 
-  return {
+  const hasConfidence = pred.some((line) => hasNumericConfidence(line));
+  let appQuality = null;
+  if (hasConfidence) {
+    const q = evaluateForcedAlignmentQuality(pred);
+    appQuality = {
+      avgConfidence: q.avgConfidence,
+      lowConfidenceCount: q.lowConfidenceCount,
+      zeroConfidenceCount: q.zeroConfidenceCount,
+      isLowConfidence: q.isLowConfidence,
+      reason: q.reason,
+    };
+  }
+
+  const cer = computeCer(ref, pred);
+  const nonVocalHallucinationCount = countNonVocalHallucinations(ref, pred, { trackDuration }).count;
+
+  const result = {
     trackName,
     pairCount,
     referenceCount: ref.length,
@@ -265,6 +432,14 @@ function evaluateTrackSync(referenceLines, predictedLines, options = {}) {
     within03: countWithin(0.3),
     within05: countWithin(0.5),
     within10: countWithin(1.0),
+    outliersGt2s,
+    outliersGt5s,
+    firstDriftLine,
+    cer,
+    nonVocalHallucinationCount,
+    appQuality,
+    peakRssMb: Number.isFinite(peakRssMb) ? roundMetric(peakRssMb, 1) : null,
+    peakVramMb: Number.isFinite(peakVramMb) ? roundMetric(peakVramMb, 1) : null,
     worstLines: lineDetails.slice(0, 3),
     anchorMatchRate: Number.isFinite(metrics?.anchorMatchRate) ? metrics.anchorMatchRate : null,
     duplicateSplitCount: Number.isFinite(metrics?.duplicateSplitCount) ? metrics.duplicateSplitCount : 0,
@@ -272,6 +447,12 @@ function evaluateTrackSync(referenceLines, predictedLines, options = {}) {
     interpolatedCount: Number.isFinite(metrics?.interpolatedCount) ? metrics.interpolatedCount : 0,
     latencyMs: latencyMs ?? (Number.isFinite(metrics?.durationMs) ? metrics.durationMs : null),
   };
+
+  if (lineComparison) {
+    result.lineComparison = lineComparison;
+  }
+
+  return result;
 }
 
 /**
@@ -280,7 +461,12 @@ function evaluateTrackSync(referenceLines, predictedLines, options = {}) {
 function aggregateEvaluation(trackResults) {
   const tracks = Array.isArray(trackResults) ? trackResults : [];
   const sumField = (key) => tracks.reduce((acc, t) => acc + (Number.isFinite(t[key]) ? t[key] : 0), 0);
+  const maxOrNull = (key) => {
+    const vals = tracks.map((t) => t[key]).filter((v) => Number.isFinite(v));
+    return vals.length > 0 ? roundMetric(Math.max(...vals), 1) : null;
+  };
   const latencies = tracks.map((t) => t.latencyMs).filter((v) => Number.isFinite(v));
+  const totalLatencyMs = latencies.length > 0 ? Math.round(latencies.reduce((a, b) => a + b, 0)) : null;
 
   return {
     trackCount: tracks.length,
@@ -299,11 +485,19 @@ function aggregateEvaluation(trackResults) {
     within03: averageOrNull(tracks.map((t) => t.within03), 2),
     within05: averageOrNull(tracks.map((t) => t.within05), 2),
     within10: averageOrNull(tracks.map((t) => t.within10), 2),
+    outliersGt2s: sumField("outliersGt2s"),
+    outliersGt5s: sumField("outliersGt5s"),
+    cer: averageOrNull(tracks.map((t) => t.cer)),
+    nonVocalHallucinationCount: sumField("nonVocalHallucinationCount"),
+    appWarningCount: tracks.filter((t) => t.appQuality?.isLowConfidence === true).length,
     anchorMatchRate: averageOrNull(tracks.map((t) => t.anchorMatchRate)),
     duplicateSplitCount: sumField("duplicateSplitCount"),
     invalidatedCount: sumField("invalidatedCount"),
     interpolatedCount: sumField("interpolatedCount"),
-    latencyMs: latencies.length > 0 ? Math.round(latencies.reduce((a, b) => a + b, 0)) : null,
+    latencyMs: totalLatencyMs,
+    avgLatencyMs: latencies.length > 0 ? Math.round(totalLatencyMs / latencies.length) : null,
+    peakRssMb: maxOrNull("peakRssMb"),
+    peakVramMb: maxOrNull("peakVramMb"),
   };
 }
 
@@ -320,15 +514,23 @@ function compareReports(baselineReport, candidateReport) {
   const cSum = candidateReport?.summary || {};
   const summaryDelta = {
     startMae: diffOrNull(cSum.startMae, bSum.startMae),
+    startMedian: diffOrNull(cSum.startMedian, bSum.startMedian),
     startP90: diffOrNull(cSum.startP90, bSum.startP90),
     endMae: diffOrNull(cSum.endMae, bSum.endMae),
     within03: diffOrNull(cSum.within03, bSum.within03, 2),
     within05: diffOrNull(cSum.within05, bSum.within05, 2),
     within10: diffOrNull(cSum.within10, bSum.within10, 2),
+    outliersGt2s: diffOrNull(cSum.outliersGt2s, bSum.outliersGt2s, 0),
+    outliersGt5s: diffOrNull(cSum.outliersGt5s, bSum.outliersGt5s, 0),
+    cer: diffOrNull(cSum.cer, bSum.cer),
+    nonVocalHallucinationCount: diffOrNull(cSum.nonVocalHallucinationCount, bSum.nonVocalHallucinationCount, 0),
+    appWarningCount: diffOrNull(cSum.appWarningCount, bSum.appWarningCount, 0),
     anchorMatchRate: diffOrNull(cSum.anchorMatchRate, bSum.anchorMatchRate),
     duplicateSplitCount: diffOrNull(cSum.duplicateSplitCount, bSum.duplicateSplitCount, 0),
     invalidatedCount: diffOrNull(cSum.invalidatedCount, bSum.invalidatedCount, 0),
     latencyMs: diffOrNull(cSum.latencyMs, bSum.latencyMs, 0),
+    peakRssMb: diffOrNull(cSum.peakRssMb, bSum.peakRssMb, 1),
+    peakVramMb: diffOrNull(cSum.peakVramMb, bSum.peakVramMb, 1),
   };
 
   const bTracks = new Map((baselineReport?.tracks || []).map((t) => [t.trackName, t]));
@@ -368,27 +570,40 @@ function fmtDelta(val, suffix = "", digits = 3) {
   return `${sign}${val.toFixed(digits)}${suffix}`;
 }
 
+function fmtIntOrDash(val) {
+  if (!Number.isFinite(val)) return "-";
+  return String(Math.round(val));
+}
+
+function fmtMemPair(rss, vram) {
+  const rssText = Number.isFinite(rss) ? `${rss.toFixed(0)}MB` : "-";
+  const vramText = Number.isFinite(vram) ? `${vram.toFixed(0)}MB` : "-";
+  return `${rssText}/${vramText}`;
+}
+
 function formatEvaluationMarkdown(report) {
   const s = report?.summary || {};
   const lines = [
     "### Sync Accuracy Benchmark Report",
     "",
     `- **Tracks**: ${s.trackCount ?? 0} (${s.pairCount ?? 0}/${s.referenceCount ?? 0} lines matched, coverage ${fmtNum((s.lineCoverage ?? 0) * 100, "%", 1)})`,
-    `- **Start MAE / P90 / Max**: ${fmtNum(s.startMae, "s")} / ${fmtNum(s.startP90, "s")} / ${fmtNum(s.startMax, "s")} (Bias ${fmtDelta(s.startBias, "s")})`,
+    `- **Start MAE / Median / P90 / Max**: ${fmtNum(s.startMae, "s")} / ${fmtNum(s.startMedian, "s")} / ${fmtNum(s.startP90, "s")} / ${fmtNum(s.startMax, "s")} (Bias ${fmtDelta(s.startBias, "s")})`,
     `- **End MAE**: ${fmtNum(s.endMae, "s")} | **Within ±0.3s / ±0.5s / ±1.0s**: ${fmtNum(s.within03, "%", 1)} / ${fmtNum(s.within05, "%", 1)} / ${fmtNum(s.within10, "%", 1)}`,
-    `- **Anchor Match Rate**: ${s.anchorMatchRate !== null ? fmtNum(s.anchorMatchRate * 100, "%", 1) : "-"} | **Split Duplicate**: ${s.duplicateSplitCount ?? 0} | **Invalidated**: ${s.invalidatedCount ?? 0} | **Latency**: ${s.latencyMs !== null ? `${s.latencyMs}ms` : "-"}`,
+    `- **Outliers (>2s / >5s)**: ${fmtIntOrDash(s.outliersGt2s)} / ${fmtIntOrDash(s.outliersGt5s)} | **CER**: ${fmtNum(s.cer, "", 4)} | **Halluc**: ${fmtIntOrDash(s.nonVocalHallucinationCount)} | **AppWarn**: ${fmtIntOrDash(s.appWarningCount)}/${s.trackCount ?? 0}`,
+    `- **Anchor Match Rate**: ${s.anchorMatchRate !== null ? fmtNum(s.anchorMatchRate * 100, "%", 1) : "-"} | **Split Duplicate**: ${s.duplicateSplitCount ?? 0} | **Invalidated**: ${s.invalidatedCount ?? 0} | **Latency**: ${s.latencyMs !== null ? `${s.latencyMs}ms` : "-"} | **RAM/VRAM**: ${fmtMemPair(s.peakRssMb, s.peakVramMb)}`,
   ];
 
   const tracks = report?.tracks || [];
   if (tracks.length > 0) {
     lines.push(
       "",
-      "| Track | Pairs | Start MAE | P90 | ±0.5s | Anchor % | Split | Rev | Latency |",
-      "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |"
+      "| Track | Pairs | Start MAE | Median | P90 | ±0.5s | >2s/>5s | CER | Halluc | AppWarn | RAM/VRAM | Latency |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |"
     );
     for (const t of tracks) {
+      const warnLabel = t.appQuality ? (t.appQuality.isLowConfidence ? `Y(${t.appQuality.reason || "warn"})` : "N") : "-";
       lines.push(
-        `| ${t.trackName} | ${t.pairCount}/${t.referenceCount} | ${fmtNum(t.startMae, "s")} | ${fmtNum(t.startP90, "s")} | ${fmtNum(t.within05, "%", 1)} | ${t.anchorMatchRate !== null ? fmtNum(t.anchorMatchRate * 100, "%", 1) : "-"} | ${t.duplicateSplitCount} | ${t.invalidatedCount} | ${t.latencyMs !== null ? `${t.latencyMs}ms` : "-"} |`
+        `| ${t.trackName} | ${t.pairCount}/${t.referenceCount} | ${fmtNum(t.startMae, "s")} | ${fmtNum(t.startMedian, "s")} | ${fmtNum(t.startP90, "s")} | ${fmtNum(t.within05, "%", 1)} | ${fmtIntOrDash(t.outliersGt2s)}/${fmtIntOrDash(t.outliersGt5s)} | ${fmtNum(t.cer, "", 4)} | ${fmtIntOrDash(t.nonVocalHallucinationCount)} | ${warnLabel} | ${fmtMemPair(t.peakRssMb, t.peakVramMb)} | ${t.latencyMs !== null ? `${t.latencyMs}ms` : "-"} |`
       );
     }
   }
@@ -407,14 +622,22 @@ function formatComparisonMarkdown(comparison) {
     "| Metric | Baseline | Current | Delta |",
     "| :--- | :---: | :---: | :---: |",
     `| Start MAE | ${fmtNum(b.startMae, "s")} | ${fmtNum(c.startMae, "s")} | ${fmtDelta(d.startMae, "s")} |`,
+    `| Median Error | ${fmtNum(b.startMedian, "s")} | ${fmtNum(c.startMedian, "s")} | ${fmtDelta(d.startMedian, "s")} |`,
     `| P90 Error | ${fmtNum(b.startP90, "s")} | ${fmtNum(c.startP90, "s")} | ${fmtDelta(d.startP90, "s")} |`,
     `| End MAE | ${fmtNum(b.endMae, "s")} | ${fmtNum(c.endMae, "s")} | ${fmtDelta(d.endMae, "s")} |`,
     `| Within ±0.3s | ${fmtNum(b.within03, "%", 1)} | ${fmtNum(c.within03, "%", 1)} | ${fmtDelta(d.within03, "%", 1)} |`,
     `| Within ±0.5s | ${fmtNum(b.within05, "%", 1)} | ${fmtNum(c.within05, "%", 1)} | ${fmtDelta(d.within05, "%", 1)} |`,
     `| Within ±1.0s | ${fmtNum(b.within10, "%", 1)} | ${fmtNum(c.within10, "%", 1)} | ${fmtDelta(d.within10, "%", 1)} |`,
+    `| Outliers >2s | ${fmtIntOrDash(b.outliersGt2s)} | ${fmtIntOrDash(c.outliersGt2s)} | ${fmtDelta(d.outliersGt2s, "", 0)} |`,
+    `| Outliers >5s | ${fmtIntOrDash(b.outliersGt5s)} | ${fmtIntOrDash(c.outliersGt5s)} | ${fmtDelta(d.outliersGt5s, "", 0)} |`,
+    `| CER | ${fmtNum(b.cer, "", 4)} | ${fmtNum(c.cer, "", 4)} | ${fmtDelta(d.cer, "", 4)} |`,
+    `| Halluc | ${fmtIntOrDash(b.nonVocalHallucinationCount)} | ${fmtIntOrDash(c.nonVocalHallucinationCount)} | ${fmtDelta(d.nonVocalHallucinationCount, "", 0)} |`,
+    `| AppWarn | ${fmtIntOrDash(b.appWarningCount)} | ${fmtIntOrDash(c.appWarningCount)} | ${fmtDelta(d.appWarningCount, "", 0)} |`,
     `| Anchor Match Rate | ${b.anchorMatchRate !== null ? fmtNum(b.anchorMatchRate * 100, "%", 1) : "-"} | ${c.anchorMatchRate !== null ? fmtNum(c.anchorMatchRate * 100, "%", 1) : "-"} | ${d.anchorMatchRate !== null ? fmtDelta(d.anchorMatchRate * 100, "%", 1) : "-"} |`,
     `| Split Duplicate | ${b.duplicateSplitCount ?? "-"} | ${c.duplicateSplitCount ?? "-"} | ${fmtDelta(d.duplicateSplitCount, "", 0)} |`,
     `| Invalidated | ${b.invalidatedCount ?? "-"} | ${c.invalidatedCount ?? "-"} | ${fmtDelta(d.invalidatedCount, "", 0)} |`,
+    `| Peak RAM (MB) | ${fmtNum(b.peakRssMb, "", 1)} | ${fmtNum(c.peakRssMb, "", 1)} | ${fmtDelta(d.peakRssMb, "", 1)} |`,
+    `| Peak VRAM (MB) | ${fmtNum(b.peakVramMb, "", 1)} | ${fmtNum(c.peakVramMb, "", 1)} | ${fmtDelta(d.peakVramMb, "", 1)} |`,
   ];
 
   if (comparison.trackDeltas.length > 0) {
@@ -636,6 +859,15 @@ async function runBenchmarkSuite(flags) {
   const device = String(flags.device || "auto");
   const useAlign = Boolean(flags.align);
   const useForcedAlign = Boolean(flags["forced-align"]);
+  const dumpPredDir = typeof flags["dump-pred"] === "string" && flags["dump-pred"].trim()
+    ? path.resolve(flags["dump-pred"].trim())
+    : null;
+  const rawTraceDir = flags["debug-trace"] || flags.debug_trace;
+  const debugTraceDir = typeof rawTraceDir === "string" && rawTraceDir.trim()
+    ? path.resolve(rawTraceDir.trim())
+    : null;
+  if (dumpPredDir) fs.mkdirSync(dumpPredDir, { recursive: true });
+  if (debugTraceDir) fs.mkdirSync(debugTraceDir, { recursive: true });
   const vocalModelPath = typeof flags["vocal-model"] === "string" ? flags["vocal-model"] : null;
   const vocalIsolation = Boolean(vocalModelPath || flags.vocal);
   const rawLineGap = flags["line-gap"] !== undefined ? Number(flags["line-gap"]) : NaN;
@@ -677,9 +909,9 @@ async function runBenchmarkSuite(flags) {
     let trackDuration = null;
     let initialPrompt = null;
 
+    const probed = await probeAudioEmbeddedAndDuration(audioFile);
+    trackDuration = probed.duration;
     if (useAlign || useForcedAlign) {
-      const probed = await probeAudioEmbeddedAndDuration(audioFile);
-      trackDuration = probed.duration;
       if (probed.embeddedLines && probed.embeddedLines.length > 0) {
         officialLines = probed.embeddedLines;
         plainLyricsSource = probed.plainLyricsSource || "embedded_plain";
@@ -689,6 +921,7 @@ async function runBenchmarkSuite(flags) {
       }
     }
 
+    const debugTracePath = debugTraceDir ? path.join(debugTraceDir, `${base}.trace.json`) : null;
     const tStart = Date.now();
     const workerOpts = {
       model,
@@ -700,9 +933,21 @@ async function runBenchmarkSuite(flags) {
       beamSize,
       ...(lineGap !== null ? { lineGap } : {}),
       ...(useForcedAlign ? { alignLyricsLines: officialLines } : {}),
+      ...(debugTracePath ? { debugTracePath } : {}),
     };
 
-    const job = startTranscription({ path: audioFile, fileName: path.basename(audioFile) }, workerOpts);
+    let peakRssMb = null;
+    let peakVramMb = null;
+    const job = startTranscription(
+      { path: audioFile, fileName: path.basename(audioFile) },
+      workerOpts,
+      (msg) => {
+        if (msg?.type === "done") {
+          if (Number.isFinite(msg.peakRssMb)) peakRssMb = msg.peakRssMb;
+          if (Number.isFinite(msg.peakVramMb)) peakVramMb = msg.peakVramMb;
+        }
+      }
+    );
     const whisperLines = await job.promise;
 
     let predictedLines = whisperLines;
@@ -736,7 +981,39 @@ async function runBenchmarkSuite(flags) {
       hasExplicitEnd: refDoc.hasExplicitEnd,
       metrics: alignMetrics,
       latencyMs,
+      trackDuration,
+      peakRssMb,
+      peakVramMb,
+      includeAllLines: Boolean(dumpPredDir),
     });
+    if (dumpPredDir) {
+      const { lineComparison, ...summaryMetrics } = trackEval;
+      fs.writeFileSync(
+        path.join(dumpPredDir, `${base}.pred.json`),
+        JSON.stringify(
+          {
+            trackName: base,
+            meta: {
+              model,
+              device,
+              vocalIsolation,
+              forcedAlign: useForcedAlign,
+              useAlign,
+              trackDuration,
+              peakRssMb,
+              peakVramMb,
+            },
+            metrics: summaryMetrics,
+            predictedLines,
+            lineComparison: lineComparison || [],
+          },
+          null,
+          2
+        ),
+        "utf8"
+      );
+      delete trackEval.lineComparison;
+    }
     console.error(
       `[eval-sync] [${i + 1}/${entries.length}] Done ${base}: Start MAE=${fmtNum(trackEval.startMae, "s")}, ±0.5s=${fmtNum(trackEval.within05, "%", 1)}, pairs=${trackEval.pairCount}/${trackEval.referenceCount}, time=${latencyMs}ms`
     );
@@ -812,6 +1089,8 @@ module.exports = {
   parseVtt,
   loadLyricsDocument,
   alignEvaluationPairs,
+  computeCer,
+  countNonVocalHallucinations,
   evaluateTrackSync,
   aggregateEvaluation,
   compareReports,

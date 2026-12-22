@@ -192,6 +192,24 @@ def align_token_batch(
     return chunk_dur, aligned_lines
 
 
+def _summarize_trace_batch(aligned_batch, line_cursor, limit=3):
+    """Build a compact snapshot of the top aligned batch items for diagnostic traces."""
+    snapshot = []
+    for offset in range(min(limit, len(aligned_batch or []))):
+        item = aligned_batch[offset]
+        snapshot.append(
+            {
+                "idx": line_cursor + offset,
+                "start_rel": round(float(item["start_rel"]), 3),
+                "end_rel": round(float(item["end_rel"]), 3),
+                "prob": round(float(item["prob"]), 3),
+                "active_span": round(float(item["active_span"]), 3),
+                "is_valid": bool(item["is_valid"]),
+            }
+        )
+    return snapshot
+
+
 def refine_long_interlude_boundaries(
     whisper_model,
     tokenizer,
@@ -203,6 +221,7 @@ def refine_long_interlude_boundaries(
     results,
     gap_threshold=10.0,
     low_conf_threshold=0.45,
+    trace_events=None,
 ):
     """Re-probe weak lines stranded before long instrumental gaps from the end of the gap backwards."""
     for i in range(len(results) - 2, -1, -1):
@@ -210,7 +229,8 @@ def refine_long_interlude_boundaries(
         nxt = results[i + 1]
         if curr is None or nxt is None:
             continue
-        if (nxt["start"] - curr["end"]) < gap_threshold:
+        gap_sec = nxt["start"] - curr["end"]
+        if gap_sec < gap_threshold:
             continue
         if curr["confidence"] >= low_conf_threshold:
             continue
@@ -235,13 +255,27 @@ def refine_long_interlude_boundaries(
         p0 = probe_batch[0]
         cand_start = probe_seek + p0["start_rel"]
         cand_end = probe_seek + max(p0["end_rel"], p0["start_rel"] + 0.4)
-        if (
+        applied = bool(
             p0["is_valid"]
             and p0["prob"] > curr["confidence"] + 0.12
             and cand_start >= prev_end - 0.3
             and cand_start < nxt["start"] - 0.3
             and (nxt["start"] - cand_end) < 6.0
-        ):
+        )
+        if trace_events is not None:
+            trace_events.append(
+                {
+                    "event": "interlude_refine",
+                    "line_idx": i,
+                    "gap_sec": round(float(gap_sec), 3),
+                    "old_start": curr["start"],
+                    "old_prob": curr["confidence"],
+                    "new_start": round(float(cand_start), 3),
+                    "new_prob": round(float(p0["prob"]), 3),
+                    "applied": applied,
+                }
+            )
+        if applied:
             curr["start"] = round(max(prev_end, cand_start), 3)
             curr["end"] = round(min(nxt["start"], max(cand_end, curr["start"] + 0.4)), 3)
             curr["confidence"] = round(p0["prob"], 3)
@@ -256,6 +290,7 @@ def forced_align_lyrics(
     progress_end=0.98,
     device_label=None,
     emit_fn=None,
+    trace_events=None,
 ):
     """Run sliding-window DTW Forced Alignment over official_lines on 16kHz audio or audio file path."""
     from faster_whisper.audio import decode_audio
@@ -289,6 +324,15 @@ def forced_align_lyrics(
 
     all_line_tokens = [tokenizer.encode(" " + line) for line in clean_lines]
     total_lines = len(clean_lines)
+    if trace_events is not None:
+        trace_events.append(
+            {
+                "event": "init",
+                "total_lines": total_lines,
+                "duration": round(duration, 3),
+                "language": resolved_language,
+            }
+        )
     results = [None] * total_lines
     line_cursor = 0
     seek_sec = 0.0
@@ -297,7 +341,7 @@ def forced_align_lyrics(
     last_emitted_pct = progress_start
     max_iters = max(80, total_lines * 8)
 
-    for _ in range(max_iters):
+    for loop_iter in range(max_iters):
         if line_cursor >= total_lines or seek_sec >= duration - 0.5:
             break
 
@@ -307,6 +351,17 @@ def forced_align_lyrics(
             whisper_model, tokenizer, features, seek_sec, content_frames, upcoming_tokens, upcoming_texts
         )
         if not aligned_batch or chunk_dur <= 0.5:
+            if trace_events is not None:
+                trace_events.append(
+                    {
+                        "event": "break_empty",
+                        "iter": loop_iter,
+                        "line_cursor": line_cursor,
+                        "seek_sec": round(seek_sec, 3),
+                        "chunk_dur": round(chunk_dur, 3),
+                        "batch": _summarize_trace_batch(aligned_batch, line_cursor),
+                    }
+                )
             break
 
         s0_rel = aligned_batch[0]["start_rel"]
@@ -320,8 +375,32 @@ def forced_align_lyrics(
                     if (aligned_batch[0]["prob"] >= 0.14 and s0_rel >= chunk_dur - 2.0)
                     else 8.0
                 )
-                seek_sec = min(duration - 1.5, seek_sec + step)
+                next_seek = min(duration - 1.5, seek_sec + step)
+                if trace_events is not None:
+                    trace_events.append(
+                        {
+                            "event": "skip",
+                            "iter": loop_iter,
+                            "line_cursor": line_cursor,
+                            "seek_sec": round(seek_sec, 3),
+                            "chunk_dur": round(chunk_dur, 3),
+                            "next_seek_sec": round(next_seek, 3),
+                            "batch": _summarize_trace_batch(aligned_batch, line_cursor),
+                        }
+                    )
+                seek_sec = next_seek
                 continue
+            if trace_events is not None:
+                trace_events.append(
+                    {
+                        "event": "break_unaligned",
+                        "iter": loop_iter,
+                        "line_cursor": line_cursor,
+                        "seek_sec": round(seek_sec, 3),
+                        "chunk_dur": round(chunk_dur, 3),
+                        "batch": _summarize_trace_batch(aligned_batch, line_cursor),
+                    }
+                )
             break
 
         # 2. Giant-gap re-center verification probe (prevents intro/interlude line-0 drag-back)
@@ -344,14 +423,39 @@ def forced_align_lyrics(
                     and (len(probe_batch) < 2 or (probe_batch[1]["start_rel"] - probe_batch[0]["end_rel"]) < 4.5)
                     and probe_batch[0]["prob"] >= max(0.16, aligned_batch[0]["prob"] * 0.65)
                 ):
+                    if trace_events is not None:
+                        trace_events.append(
+                            {
+                                "event": "probe_recenter",
+                                "iter": loop_iter,
+                                "line_cursor": line_cursor,
+                                "seek_sec": round(seek_sec, 3),
+                                "chunk_dur": round(chunk_dur, 3),
+                                "probe_seek": round(probe_seek, 3),
+                                "batch": _summarize_trace_batch(aligned_batch, line_cursor),
+                            }
+                        )
                     seek_sec = probe_seek
                     recentered_cursor = line_cursor
                     continue
 
         # 3. Re-center verse cleanly inside the 30s window
         if s0_rel > 10.0 and recentered_cursor != line_cursor and (seek_sec + s0_rel - 2.0) < (duration - 4.0):
+            next_seek = max(0.0, seek_sec + s0_rel - 2.0)
+            if trace_events is not None:
+                trace_events.append(
+                    {
+                        "event": "recenter",
+                        "iter": loop_iter,
+                        "line_cursor": line_cursor,
+                        "seek_sec": round(seek_sec, 3),
+                        "chunk_dur": round(chunk_dur, 3),
+                        "next_seek_sec": round(next_seek, 3),
+                        "batch": _summarize_trace_batch(aligned_batch, line_cursor),
+                    }
+                )
             recentered_cursor = line_cursor
-            seek_sec = max(0.0, seek_sec + s0_rel - 2.0)
+            seek_sec = next_seek
             continue
 
         # 4. Accept consecutive valid lines ending cleanly within this chunk
@@ -370,15 +474,41 @@ def forced_align_lyrics(
                     break
             accepted.append(item)
 
+        used_fallback_advance = False
         if not accepted:
             if recentered_cursor == line_cursor or near_audio_end:
                 if aligned_batch[0]["is_valid"]:
                     accepted = [aligned_batch[0]]
+                    used_fallback_advance = True
                 else:
+                    if trace_events is not None:
+                        trace_events.append(
+                            {
+                                "event": "break_unaligned",
+                                "iter": loop_iter,
+                                "line_cursor": line_cursor,
+                                "seek_sec": round(seek_sec, 3),
+                                "chunk_dur": round(chunk_dur, 3),
+                                "batch": _summarize_trace_batch(aligned_batch, line_cursor),
+                            }
+                        )
                     break
             else:
+                next_seek = min(duration - 1.5, seek_sec + max(5.0, min(14.0, chunk_dur * 0.45)))
+                if trace_events is not None:
+                    trace_events.append(
+                        {
+                            "event": "recenter",
+                            "iter": loop_iter,
+                            "line_cursor": line_cursor,
+                            "seek_sec": round(seek_sec, 3),
+                            "chunk_dur": round(chunk_dur, 3),
+                            "next_seek_sec": round(next_seek, 3),
+                            "batch": _summarize_trace_batch(aligned_batch, line_cursor),
+                        }
+                    )
                 recentered_cursor = line_cursor
-                seek_sec = min(duration - 1.5, seek_sec + max(5.0, min(14.0, chunk_dur * 0.45)))
+                seek_sec = next_seek
                 continue
 
         for m, item in enumerate(accepted):
@@ -395,8 +525,22 @@ def forced_align_lyrics(
             }
 
         last_end_abs = results[line_cursor + len(accepted) - 1]["end"]
+        next_seek = max(seek_sec + 0.5, last_end_abs - 0.5)
+        if trace_events is not None:
+            trace_events.append(
+                {
+                    "event": "fallback_advance" if used_fallback_advance else "accept",
+                    "iter": loop_iter,
+                    "line_cursor": line_cursor,
+                    "seek_sec": round(seek_sec, 3),
+                    "chunk_dur": round(chunk_dur, 3),
+                    "accepted_count": len(accepted),
+                    "next_seek_sec": round(next_seek, 3),
+                    "batch": _summarize_trace_batch(aligned_batch, line_cursor),
+                }
+            )
         line_cursor += len(accepted)
-        seek_sec = max(seek_sec + 0.5, last_end_abs - 0.5)
+        seek_sec = next_seek
 
         if emit_fn is not None and total_lines > 0:
             ratio = max(0.0, min(1.0, line_cursor / total_lines))
@@ -421,6 +565,7 @@ def forced_align_lyrics(
         all_line_tokens,
         clean_lines,
         results,
+        trace_events=trace_events,
     )
 
     # Monotonic enforcement & proportional fallback for any unaligned tail
@@ -442,6 +587,17 @@ def forced_align_lyrics(
                 i += 1
             count = i - start_none
             span_end = min(duration, prev_end + count * 3.0)
+            if trace_events is not None:
+                trace_events.append(
+                    {
+                        "event": "unaligned_fallback",
+                        "start_idx": start_none,
+                        "end_idx": i - 1,
+                        "count": count,
+                        "span_start": round(prev_end, 3),
+                        "span_end": round(span_end, 3),
+                    }
+                )
             step_dur = max(0.4, (span_end - prev_end) / count)
             cursor = prev_end
             for k in range(start_none, i):

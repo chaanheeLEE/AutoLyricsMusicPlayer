@@ -7,6 +7,8 @@ const {
   parseVtt,
   loadLyricsDocument,
   alignEvaluationPairs,
+  computeCer,
+  countNonVocalHallucinations,
   evaluateTrackSync,
   aggregateEvaluation,
   compareReports,
@@ -184,4 +186,117 @@ test("alignAndInterpolateLyrics includes structured alignment telemetry metrics"
   assert.equal(res.metrics.duplicateSplitCount, 1);
   assert.equal(res.metrics.interpolatedCount, 1);
   assert.equal(typeof res.metrics.durationMs, "number");
+});
+
+test("computeCer normalizes punctuation/whitespace and handles edge cases", () => {
+  const ref = [{ text: "Hello, World!" }, { text: "안녕 하세요." }];
+  assert.equal(computeCer(ref, [{ text: "hello world" }, { text: "안녕하세요" }]), 0);
+  // "helloworld안녕하세요" (15 chars) vs "helloworld안녕하세" (14 chars, 1 deletion)
+  assert.equal(computeCer(ref, [{ text: "hello world" }, { text: "안녕하세" }]), 0.0667);
+  assert.equal(computeCer([], [{ text: "anything" }]), null);
+});
+
+test("countNonVocalHallucinations detects intro, interlude, and outro hallucinations only", () => {
+  const ref = [
+    { start: 15.0, end: 20.0, text: "첫 줄" },
+    { start: 40.0, end: 45.0, text: "둘째 줄" },
+  ];
+  const pred = [
+    { start: 3.0, text: "전주 환각" }, // intro zone [0, 13] -> count
+    { start: 14.5, text: "정상 인접" }, // near ref[0] -> ignore
+    { start: 30.0, text: "간주 환각" }, // interlude zone [22, 38] -> count
+    { start: 44.0, text: "정상" }, // inside ref[1] -> ignore
+    { start: 60.0, text: "후주 환각" }, // outro zone [47, 70] -> count
+  ];
+  const res = countNonVocalHallucinations(ref, pred, { trackDuration: 70 });
+  assert.equal(res.zoneCount, 3);
+  assert.equal(res.count, 3);
+});
+
+test("evaluateTrackSync computes extended diagnostics, appQuality, and optional lineComparison", () => {
+  const ref = [
+    { start: 10.0, end: 13.0, text: "첫 번째 가사" },
+    { start: 20.0, end: 23.0, text: "두 번째 가사" },
+    { start: 30.0, end: 33.0, text: "세 번째 가사" },
+  ];
+  const pred = [
+    { start: 10.1, end: 13.1, text: "첫 번째 가사", confidence: 0.8 },
+    { start: 22.5, end: 25.5, text: "두 번째 가사", confidence: 0.1 }, // >2s
+    { start: 36.0, end: 39.0, text: "세 번째", confidence: 0.0 }, // >5s + zero conf
+  ];
+
+  const ev = evaluateTrackSync(ref, pred, {
+    trackName: "ext_track",
+    trackDuration: 50,
+    peakRssMb: 512.34,
+    peakVramMb: 1024.56,
+    includeAllLines: true,
+  });
+
+  assert.equal(ev.outliersGt2s, 2);
+  assert.equal(ev.outliersGt5s, 1);
+  assert.equal(ev.firstDriftLine, 1);
+  assert.equal(ev.nonVocalHallucinationCount, 1); // 36.0s lands inside outro non-vocal zone [35, 50]
+  assert.ok(ev.cer > 0);
+  assert.equal(ev.appQuality.isLowConfidence, true);
+  assert.equal(ev.peakRssMb, 512.3);
+  assert.equal(ev.peakVramMb, 1024.6);
+  assert.equal(ev.lineComparison.length, 3);
+  assert.equal(ev.lineComparison[2].confidence, 0);
+
+  const summary = aggregateEvaluation([ev]);
+  assert.equal(summary.outliersGt2s, 2);
+  assert.equal(summary.outliersGt5s, 1);
+  assert.equal(summary.appWarningCount, 1);
+  assert.equal(summary.peakRssMb, 512.3);
+  assert.equal(summary.peakVramMb, 1024.6);
+});
+
+test("compareReports and formatComparisonMarkdown remain backward-compatible with legacy JSON reports", () => {
+  const legacyBase = {
+    meta: {},
+    summary: {
+      trackCount: 1,
+      pairCount: 2,
+      referenceCount: 2,
+      startMae: 1.0,
+      startP90: 1.5,
+      endMae: null,
+      within03: 0,
+      within05: 0,
+      within10: 50,
+      anchorMatchRate: null,
+      duplicateSplitCount: 0,
+      invalidatedCount: 0,
+      latencyMs: 1000,
+    },
+    tracks: [{ trackName: "song1", startMae: 1.0, within05: 0 }],
+  };
+  const curr = {
+    meta: {},
+    summary: {
+      ...legacyBase.summary,
+      startMae: 0.2,
+      startMedian: 0.2,
+      outliersGt2s: 0,
+      outliersGt5s: 0,
+      cer: 0.05,
+      nonVocalHallucinationCount: 0,
+      appWarningCount: 0,
+      peakRssMb: 400,
+      peakVramMb: null,
+    },
+    tracks: [{ trackName: "song1", startMae: 0.2, within05: 100 }],
+  };
+
+  const comp = compareReports(legacyBase, curr);
+  assert.equal(comp.summaryDelta.startMae, -0.8);
+  assert.equal(comp.summaryDelta.cer, null);
+  assert.equal(comp.summaryDelta.peakRssMb, null);
+  assert.equal(comp.summaryDelta.outliersGt2s, null);
+
+  const md = formatComparisonMarkdown(comp);
+  assert.match(md, /Benchmark A\/B Comparison/);
+  assert.match(md, /-0\.800s/);
+  assert.match(md, /\| CER \| - \| 0\.0500 \| - \|/);
 });

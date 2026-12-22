@@ -14,6 +14,7 @@ import gc
 import json
 import os
 import platform
+import subprocess
 import sys
 import time
 import traceback
@@ -40,6 +41,7 @@ def parse_args(argv=None):
     parser.add_argument("--line_gap", type=float, default=1.2, help="Silence gap in seconds to split lyric lines")
     parser.add_argument("--vocal_model", default=None, help="Optional ONNX MDX-Net vocal separation model path")
     parser.add_argument("--align_lyrics_file", default=None, help="Optional JSON file path containing official plain lyric lines for forced alignment")
+    parser.add_argument("--debug_trace", default=None, help="Optional JSON file path to dump forced alignment diagnostic trace events")
     return parser.parse_args(argv)
 
 
@@ -572,6 +574,72 @@ def run_transcription(target_model, audio_input, resolved_device, args, has_voca
     return output_lines, info_obj
 
 
+def collect_memory_metrics(resolved_device):
+    """Best-effort peak RSS and GPU VRAM (MB) collector without extra dependencies."""
+    peak_rss_mb = None
+    peak_vram_mb = None
+
+    try:
+        if platform.system() == "Windows":
+            from ctypes import wintypes
+
+            class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            counters = PROCESS_MEMORY_COUNTERS()
+            counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
+            handle = ctypes.windll.kernel32.GetCurrentProcess()
+            get_mem = getattr(ctypes.windll.kernel32, "K32GetProcessMemoryInfo", None)
+            if get_mem is None:
+                get_mem = ctypes.windll.psapi.GetProcessMemoryInfo
+            if get_mem(handle, ctypes.byref(counters), counters.cb):
+                peak_rss_mb = round(counters.PeakWorkingSetSize / (1024 * 1024), 1)
+        else:
+            import resource
+
+            ru_maxrss = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+            divisor = (1024 * 1024) if sys.platform == "darwin" else 1024
+            peak_rss_mb = round(ru_maxrss / divisor, 1)
+    except Exception:
+        peak_rss_mb = None
+
+    if resolved_device == "cuda":
+        try:
+            proc = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--query-compute-apps=pid,used_gpu_memory",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                target_pid = str(os.getpid())
+                for raw_line in proc.stdout.splitlines():
+                    parts = [p.strip() for p in raw_line.split(",")]
+                    if len(parts) >= 2 and parts[0] == target_pid:
+                        peak_vram_mb = round(float(parts[1]), 1)
+                        break
+        except Exception:
+            peak_vram_mb = None
+
+    return peak_rss_mb, peak_vram_mb
+
+
 def run_forced_alignment(target_model, audio_input, resolved_device, args, official_lines, has_vocal_audio=False, emit_fn=emit):
     """평문 공식 가사를 오디오에 직접 강제 정렬합니다."""
     services_dir = os.path.dirname(os.path.abspath(__file__))
@@ -589,16 +657,41 @@ def run_forced_alignment(target_model, audio_input, resolved_device, args, offic
         "deviceLabel": device_label,
     })
 
-    lines, detected_lang = forced_align_lyrics(
-        target_model,
-        audio_input,
-        official_lines,
-        language=args.language,
-        progress_start=progress_start,
-        progress_end=0.98,
-        device_label=device_label,
-        emit_fn=emit_fn,
-    )
+    debug_trace_path = getattr(args, "debug_trace", None)
+    trace_events = [] if debug_trace_path else None
+    lines = []
+    detected_lang = args.language or "unknown"
+    try:
+        lines, detected_lang = forced_align_lyrics(
+            target_model,
+            audio_input,
+            official_lines,
+            language=args.language,
+            progress_start=progress_start,
+            progress_end=0.98,
+            device_label=device_label,
+            emit_fn=emit_fn,
+            trace_events=trace_events,
+        )
+    finally:
+        if debug_trace_path and trace_events is not None:
+            parent_dir = os.path.dirname(os.path.abspath(debug_trace_path))
+            if parent_dir:
+                os.makedirs(parent_dir, exist_ok=True)
+            with open(debug_trace_path, "w", encoding="utf-8") as trace_fh:
+                json.dump(
+                    {
+                        "version": 1,
+                        "audioPath": args.audio_path,
+                        "model": args.model,
+                        "device": resolved_device,
+                        "language": detected_lang,
+                        "events": trace_events,
+                    },
+                    trace_fh,
+                    ensure_ascii=False,
+                    indent=2,
+                )
     return lines, detected_lang
 
 
@@ -696,7 +789,15 @@ def main():
         for line in lines:
             emit(line)
 
-        emit({"type": "done", "count": len(lines), "language": detected_language})
+        peak_rss_mb, peak_vram_mb = collect_memory_metrics(resolved_device)
+        emit({
+            "type": "done",
+            "count": len(lines),
+            "language": detected_language,
+            "device": resolved_device,
+            "peakRssMb": peak_rss_mb,
+            "peakVramMb": peak_vram_mb,
+        })
 
     except FileNotFoundError as exc:
         if not os.path.exists(args.audio_path):
