@@ -13,6 +13,7 @@
   - CI Node.js 버전 상향: `.github/workflows/pr-check.yml`, `.github/workflows/release.yml`의 `node-version`을 `20` → `'22'`로 상향.
   - `ctranslate2` + CUDA: `ctranslate2` `4.8.1` → `4.9.4` (MIT), `nvidia-cudnn-cu12` `9.24.0.43` → `9.29.0.40` (`nvidia-cublas-cu12` `12.9.2.10` 최신 유지). `scripts/copy-nvidia-dlls.py`에 cuDNN 9 DLL 화이트리스트(`cudnn_ops64_9`, `cudnn_cnn64_9`) 보완.
   - `pyinstaller`: `6.21.0` → `6.22.3` (`pyinstaller-hooks-contrib` `2026.6` → `2026.11`).
+  - 보안 점검(`npm audit fix`, 비파괴): 프로덕션(`--omit=dev`) 취약점 2건(High 1 `ws`, Moderate 1 `protobufjs`) → **0건** 해결. 잔여 10건은 모두 빌드 전용 `electron-builder@26.18.1` 하위(`devDependencies`)로 런타임 미포함.
 
 ---
 
