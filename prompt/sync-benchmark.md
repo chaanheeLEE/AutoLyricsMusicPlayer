@@ -26,9 +26,9 @@
    - node scripts/eval-sync.js run --dir out/benchmark-kit --model <모델> [--forced-align] --out benchmark/<실험명>.json 실행
    - node scripts/eval-sync.js compare --base benchmark/a4-forced-align-small-v2.json --curr benchmark/<실험명>.json 실행
 3. 결과 보고 (사실만 수치로)
-   - 전체 지표 비교표: Start MAE, Median, P90, Max, ±0.3s, ±0.5s, ±1.0s, 총 Latency
-   - 트랙별 비교표 (01~06 전 트랙)
-   - 어느 한 트랙이라도 Start MAE가 0.15s 이상 악화되거나 P90이 크게 튀면 worstLines 원인을 분석
+   - 전체 지표 비교표: Start MAE, Median, P90, Max, ±0.3s, ±0.5s, ±1.0s, 총 Latency (확장 지표 도입 시 대형 이탈 줄 수, 앱 저신뢰 경고, RAM/VRAM, STT 모드 CER·비보컬 환각 줄 수 포함)
+   - 트랙별 비교표 (골든 셋 01~06 전 트랙; 실사용 실패 곡셋 병행 시 실패 셋 결과도 별도 표로 구분)
+   - 어느 한 트랙이라도 Start MAE가 0.15s 이상 악화되거나 P90이 크게 튀면 worstLines 원인을 분석 (`--debug_trace` / 예측 원문 덤프 활용)
    - 최종 판정: [채택 / 조건부 보완 / 롤백] 및 근거
 4. 마일스톤 문서 누적 (유의미한 결론이 난 경우)
    - 채택/기각 의사결정이 확정된 마일스톤 실험이면 docs/sync-benchmark.md 의 요약표(1행)와 ADR에 누적할 초안을 제안해줘.
@@ -36,4 +36,4 @@
 
 > 주의: `--use-align` 옵션은 유료 Gemini API를 호출하므로 꼭 필요할 때만 명시적으로 지시할 것.
 
-> **로컬 전용 파일**: `benchmark/`와 `out/benchmark-kit`(골든 6트랙)은 `.gitignore` 대상이라 저장소에 없습니다. 클론 직후에는 존재하지 않으므로, 없으면 실험 전에 사용자에게 골든 셋 위치를 확인하고 임의로 대체 데이터를 만들지 마십시오. 기준선 수치의 공식 기록은 [docs/sync-benchmark.md](../docs/sync-benchmark.md) 요약표입니다.
+> **로컬 전용 파일**: `benchmark/`와 `out/benchmark-kit`(골든 6트랙), 실사용 실패 곡셋(예: `out/toCheck`)은 `.gitignore` 대상이라 저장소에 없습니다. 클론 직후에는 존재하지 않으므로, 없으면 실험 전에 사용자에게 곡셋 위치를 확인하고 임의로 대체 데이터를 만들지 마십시오. 알고리즘 변경 시에는 **골든 셋 무회귀 + 실패 곡셋 개선**을 함께 검증합니다. 기준선 수치의 공식 기록은 [docs/sync-benchmark.md](../docs/sync-benchmark.md) 요약표입니다.

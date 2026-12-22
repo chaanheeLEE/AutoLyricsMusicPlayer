@@ -85,7 +85,7 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
 ## 5. 문서 및 작업별 참고 지도
 - **영역별 지침**: [src/main/AGENTS.md](src/main/AGENTS.md), [src/renderer/AGENTS.md](src/renderer/AGENTS.md), [test/AGENTS.md](test/AGENTS.md), 보안 점검 [prompt/security-audit.md](prompt/security-audit.md)
 - **저장소 공유 문서 (`docs/`, 루트)**:
-  - [docs/todo.md](docs/todo.md): 버전 로드맵(`v1.3.0`~`v1.5.0`) 및 백로그
+  - [docs/todo.md](docs/todo.md): 버전 로드맵(`v1.2.3`~`v1.5.0`) 및 백로그
   - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): 프로세스 구성·IPC 채널 맵·가사 파이프라인·저장 데이터 개요
   - [docs/sync-benchmark.md](docs/sync-benchmark.md): 6트랙 동기화 정확도 정량 벤치마크
   - [CHANGELOG.md](CHANGELOG.md) / [docs/updated.md](docs/updated.md): 릴리즈 이력 및 다음 릴리즈 노트 초안
