@@ -417,7 +417,7 @@ async function transcribeAudioWithGemini(apiKey, filePath, duration = null, gemi
     uploadResult = await withAbortAndTimeout(
       () => ai.files.upload({
         file: tempFilePath,
-        mimeType: mimeType
+        config: { mimeType }
       }),
       { signal, timeoutMs }
     );

@@ -4,6 +4,18 @@
 
 ---
 
+## Unreleased
+
+- **의존성 업그레이드 (5단계 통합)**:
+  - `electron-builder`: `^26.15.3` → `^26.18.1` (MIT, NSIS LZMA2 결정적 블록 크기 수정 포함).
+  - `electron`: `^31.7.7` → `^45.8.2` (MIT, Chromium 156 / Node.js 24, 64-bit 전용). `postinstall` 제거·`install-electron` bin 추가 및 `engines.node >= 22.12.0` 대응.
+  - `@google/genai`: `^2.10.0` → `^3.12.0` (Apache-2.0, `engines.node >= 22.0.0`). `src/main/services/gemini-service.js`의 `ai.files.upload` 호출부를 `config: { mimeType }` 3.x 시그니처에 맞게 수정.
+  - CI Node.js 버전 상향: `.github/workflows/pr-check.yml`, `.github/workflows/release.yml`의 `node-version`을 `20` → `'22'`로 상향.
+  - `ctranslate2` + CUDA: `ctranslate2` `4.8.1` → `4.9.4` (MIT), `nvidia-cudnn-cu12` `9.24.0.43` → `9.29.0.40` (`nvidia-cublas-cu12` `12.9.2.10` 최신 유지). `scripts/copy-nvidia-dlls.py`에 cuDNN 9 DLL 화이트리스트(`cudnn_ops64_9`, `cudnn_cnn64_9`) 보완.
+  - `pyinstaller`: `6.21.0` → `6.22.3` (`pyinstaller-hooks-contrib` `2026.6` → `2026.11`).
+
+---
+
 ## v1.2.2 (2026-12-11)
 
 ## 2026-12-11 — v1.2.2 UX 마감 및 배포 신뢰성 보강
