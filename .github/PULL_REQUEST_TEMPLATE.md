@@ -26,5 +26,12 @@
 
 ---
 
-## 테스트 및 참고사항 (Notes / Screenshots)
+## 검증 결과 (실측 & 미실행 구분)
+- **실행한 명령 및 결과**: 
+- **미실행 항목 및 사유**: 
+
+## 고위험 변경 확인
+- `preload.js`/Electron 보안, Gemini 외부 전송·API 키, `selectionSeq`/`jobId` 동시성, `setup-binaries.js`/CI 변경 해당 여부 및 직접 검토 여부: 
+
+## 참고사항 및 스크린샷 (Notes / Screenshots)
 - 
