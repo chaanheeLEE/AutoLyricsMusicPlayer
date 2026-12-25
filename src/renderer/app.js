@@ -43,6 +43,10 @@ const resetSyncButton = document.querySelector("#resetSyncButton");
 const exportLrcButton = document.querySelector("#exportLrcButton");
 const exportVttButton = document.querySelector("#exportVttButton");
 const deleteCacheButton = document.querySelector("#deleteCacheButton");
+const devBatchAlignBtn = document.querySelector("#devBatchAlignBtn");
+const devBatchAlignBar = document.querySelector("#devBatchAlignBar");
+const devBatchAlignText = document.querySelector("#devBatchAlignText");
+const devBatchAlignCloseBtn = document.querySelector("#devBatchAlignCloseBtn");
 const playlistList = document.querySelector("#playlistList");
 
 // Persistent Player Bar Elements
@@ -85,6 +89,7 @@ const state = {
   shuffleQueue: [],
   repeatMode: "all",
   isAutoAnalyzing: false,
+  isDevBatchAligning: false,
   alignSuggestedTrackKey: null,
   lastAlignmentQuality: null,
   syncReviewed: false,
@@ -428,6 +433,7 @@ const playlist = new PlaylistManager(state, {
   },
   onPlaylistChange: () => {
     updateAlignButtonState();
+    updateDevBatchAlignBtnState();
     trackController.prefetchNextTrack();
   },
   onTrackMetadataUpdated: (updatedTrack) => {
@@ -470,6 +476,7 @@ const playlist = new PlaylistManager(state, {
     updateAlignmentNotice();
     lyricsViewer.render();
     updateAlignButtonState();
+    updateDevBatchAlignBtnState();
   }
 });
 
@@ -624,6 +631,65 @@ if (dismissAlignmentNoticeBtn) {
     updateAlignmentNotice();
   });
 }
+
+const isDevMode = Boolean(window.lyricsPlayer?.isDevMode);
+
+function updateDevBatchAlignBtnState() {
+  if (!devBatchAlignBtn) return;
+  if (!isDevMode) {
+    devBatchAlignBtn.style.display = "none";
+    devBatchAlignBtn.disabled = true;
+    return;
+  }
+  devBatchAlignBtn.style.display = "";
+  devBatchAlignBtn.disabled = !state.isDevBatchAligning && state.playlist.length === 0;
+}
+
+if (devBatchAlignBtn) {
+  devBatchAlignBtn.addEventListener("click", () => {
+    if (!isDevMode) return;
+    if (lyricsJobManager.devBatchActive) {
+      lyricsJobManager.cancelDevBatchForcedAlign();
+      return;
+    }
+    lyricsJobManager.runDevBatchForcedAlign(state.playlist, {
+      onTrackStart: ({ index, total, title }) => {
+        devBatchAlignBtn.textContent = `[DEV] 일괄 중지 (${index + 1}/${total})`;
+        devBatchAlignBtn.classList.add("danger");
+        devBatchAlignBtn.disabled = false;
+        if (devBatchAlignBar && devBatchAlignText) {
+          devBatchAlignText.textContent = `[DEV] ${index + 1}/${total} 싱크 맞추는 중 · ${title}`;
+          devBatchAlignBar.style.display = "flex";
+        }
+      },
+      onTrackComplete: () => {
+        playlist.refreshLibraryLyricsStatuses?.();
+      },
+      onFinish: (summary) => {
+        devBatchAlignBtn.textContent = "[DEV] 전곡 싱크 맞추기";
+        devBatchAlignBtn.classList.remove("danger");
+        updateDevBatchAlignBtnState();
+        if (devBatchAlignBar && devBatchAlignText) {
+          const stateLabel = summary.cancelled ? "중단" : "완료";
+          devBatchAlignText.textContent = `[DEV] 전곡 싱크 맞추기 ${stateLabel} — 성공 ${summary.synced} · 확인 필요 ${summary.lowConfidence} · 건너뜀 ${summary.skipped} · 실패 ${summary.failed}`;
+          devBatchAlignBar.style.display = "flex";
+        }
+        playlist.refreshLibraryLyricsStatuses?.();
+        if (Array.isArray(summary.rows) && summary.rows.length > 0 && typeof console.table === "function") {
+          console.table(summary.rows);
+        }
+      }
+    });
+  });
+}
+
+if (devBatchAlignCloseBtn && devBatchAlignBar) {
+  devBatchAlignCloseBtn.addEventListener("click", () => {
+    devBatchAlignBar.style.display = "none";
+  });
+}
+
+updateDevBatchAlignBtnState();
 
 const onboardingManager = new OnboardingManager(state);
 
@@ -1125,6 +1191,7 @@ exportVttButton.addEventListener("click", () => {
   }
 
   updateAlignButtonState();
+  updateDevBatchAlignBtnState();
 
   // 첫 실행 시 온보딩 모달 표시
   if (!loaded.firstRunCompleted) {

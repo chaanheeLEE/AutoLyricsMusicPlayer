@@ -305,8 +305,14 @@
               <option value="year">발매 연도순</option>
               <option value="duration">재생 길이순</option>
             </select>
+            <button id="devBatchAlignBtn" class="edit-btn secondary dev-batch-align-btn" type="button" style="display: none;" title="[DEV] 목록 전곡의 로컬 가사 싱크 맞추기(강제 정렬)를 순차 실행합니다">[DEV] 전곡 싱크 맞추기</button>
             <button id="libraryClearBtn" class="edit-btn danger" type="button">비우기</button>
           </div>
+        </div>
+
+        <div id="devBatchAlignBar" class="dev-batch-align-bar" role="status" aria-live="polite" style="display: none;">
+          <span id="devBatchAlignText" class="dev-batch-align-text"></span>
+          <button id="devBatchAlignCloseBtn" class="dev-batch-align-close" type="button" aria-label="일괄 결과 닫기" title="닫기">×</button>
         </div>
 
         <div class="library-table-container">

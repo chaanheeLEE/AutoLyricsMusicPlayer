@@ -498,3 +498,91 @@ test("skipForcedAlign suggests AI align when geminiApiKey is set and auto-chains
   assert.equal(h.state.alignSuggestedTrackKey, null);
   assert.match(h.elements["#trackStatus"].textContent, /AI 가사 보정 완료/);
 });
+
+test("runDevBatchForcedAlign processes tracks sequentially, protects editMode, aggregates outcomes, and supports cancel", async () => {
+  const h = createTestHarness({ cacheKey: "t1", path: "/m/1.mp3", title: "Song 1", duration: 180 });
+  const tracks = [
+    { cacheKey: "t1", path: "/m/1.mp3", title: "Song 1", duration: 180 },
+    { cacheKey: "t2", path: "/m/2.mp3", title: "Song 2", duration: 180 },
+    { cacheKey: "t3", path: "/m/3.mp3", title: "Song 3", duration: 180 },
+    { cacheKey: "t4", path: "/m/4.mp3", title: "Song 4", duration: 180 }
+  ];
+  const cacheMap = {
+    t1: { embeddedPlainLyrics: ["a", "b"], plainLyricsSource: "embedded_plain" },
+    t2: { lyrics: [{ text: "whisper only" }], metadata: { source: "whisper" } },
+    t3: { embeddedPlainLyrics: ["c", "d"], plainLyricsSource: "lrclib_cached" },
+    t4: { embeddedPlainLyrics: ["e", "f"], plainLyricsSource: "embedded_plain" }
+  };
+  h.manager.api.loadCachedLyrics = async (trk) => cacheMap[trk.cacheKey] || null;
+
+  const startedKeys = [];
+  h.setStartHandler(async (trk, opts) => {
+    startedKeys.push(trk.cacheKey);
+    assert.equal(opts.forcedAlignOnly, true);
+    if (trk.cacheKey === "t1") {
+      return {
+        ok: true,
+        source: "forced_align",
+        lyrics: [
+          { id: "align_001", start: 1, end: 2, text: "a", confidence: 0.9 },
+          { id: "align_002", start: 3, end: 4, text: "b", confidence: 0.85 }
+        ]
+      };
+    }
+    if (trk.cacheKey === "t2") {
+      return { ok: false, skipped: true, reason: "no_plain_lyrics" };
+    }
+    if (trk.cacheKey === "t3") {
+      return {
+        ok: true,
+        source: "forced_align",
+        lyrics: [
+          { id: "align_001", start: 1, end: 2, text: "c", confidence: 0 },
+          { id: "align_002", start: 3, end: 4, text: "d", confidence: 0 }
+        ]
+      };
+    }
+    return { ok: false, error: "boom" };
+  });
+
+  // editMode true protects active track state from being overwritten
+  h.state.editMode = true;
+  h.state.lyrics = [{ id: "keep", start: 0, end: 1, text: "Editing line" }];
+  const summaryEdit = await h.manager.runDevBatchForcedAlign(tracks);
+  assert.deepEqual(startedKeys, ["t1", "t2", "t3", "t4"]);
+  assert.equal(summaryEdit.synced, 1);
+  assert.equal(summaryEdit.skipped, 1);
+  assert.equal(summaryEdit.lowConfidence, 1);
+  assert.equal(summaryEdit.failed, 1);
+  assert.equal(summaryEdit.cancelled, false);
+  assert.equal(h.state.lyrics[0].id, "keep");
+  assert.equal(h.persisted.length, 2);
+  assert.equal(h.persisted[0].metadata.source, "forced_align");
+
+  // editMode false updates active track state
+  h.state.editMode = false;
+  await h.manager.runDevBatchForcedAlign([tracks[0]]);
+  assert.equal(h.state.lyricsSource, "forced_align");
+  assert.equal(h.state.lyrics[0].id, "align_001");
+
+  // Cancellation stops before starting next track
+  const gate = createDeferred();
+  const cancelKeys = [];
+  h.setStartHandler(async (trk) => {
+    cancelKeys.push(trk.cacheKey);
+    if (trk.cacheKey === "t1") {
+      await gate.promise;
+      return { ok: false, cancelled: true };
+    }
+    return { ok: true, source: "forced_align", lyrics: [{ id: "align_001", start: 1, end: 2, text: "x", confidence: 0.9 }] };
+  });
+
+  const batchPromise = h.manager.runDevBatchForcedAlign(tracks);
+  await new Promise((r) => setTimeout(r, 10));
+  await h.manager.cancelDevBatchForcedAlign();
+  gate.resolve();
+  const cancelledSummary = await batchPromise;
+  assert.equal(cancelledSummary.cancelled, true);
+  assert.deepEqual(cancelKeys, ["t1"]);
+  assert.equal(h.manager.devBatchActive, false);
+});

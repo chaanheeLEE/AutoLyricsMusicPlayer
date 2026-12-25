@@ -119,7 +119,7 @@ function createVirtualElement(id = "", initial = {}) {
   return el;
 }
 
-function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedByKey = {} } = {}) {
+function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedByKey = {}, isDevMode = false } = {}) {
   const htmlPath = path.join(ROOT_DIR, "src", "renderer", "index.html");
   const html = fs.readFileSync(htmlPath, "utf8");
 
@@ -218,6 +218,7 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
   };
 
   const lyricsPlayer = {
+    isDevMode,
     openTrack: async () => [],
     getTrackAlbumArt: async () => null,
     getTrackMetadata: async () => null,
@@ -577,4 +578,14 @@ test("renderer smoke: low-confidence notice shows range details, more-menu expos
   assert.equal(revertedPreview.floatingControlsPosition, "bottom-left");
   assert.equal(controlsPosSelect.value, "bottom-left");
   assert.equal(opacityInput.value, 0.8);
+});
+
+test("renderer smoke: dev batch forced-align button is hidden in production and visible only with isDevMode", async () => {
+  const prodBoot = bootRendererApp({ isDevMode: false });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(prodBoot.elementsById.get("devBatchAlignBtn").style.display, "none");
+
+  const devBoot = bootRendererApp({ isDevMode: true });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(devBoot.elementsById.get("devBatchAlignBtn").style.display, "");
 });

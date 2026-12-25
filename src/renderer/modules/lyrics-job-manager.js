@@ -195,6 +195,8 @@
       this.activeJobId = null;
       this.activeTrackKey = null;
       this.activeStage = null;
+      this.devBatchActive = false;
+      this.devBatchCancelled = false;
 
       this._initEvents();
     }
@@ -397,6 +399,10 @@
       skipForcedAlign = false,
       autoAlignAfterFallback = false
     } = {}) {
+      if (this.devBatchActive) {
+        this.state.isAutoAnalyzing = false;
+        return;
+      }
       if (!this.state.track) {
         this.state.isAutoAnalyzing = false;
         return;
@@ -822,6 +828,197 @@
       } finally {
         this._finishJobIfCurrent(jobId);
       }
+    }
+
+    async cancelDevBatchForcedAlign() {
+      if (!this.devBatchActive) return;
+      this.devBatchCancelled = true;
+      this.activeJobId = null;
+      this.hideProgress();
+      if (this.api?.cancelTranscription) {
+        try {
+          await this.api.cancelTranscription();
+        } catch (err) {
+          console.warn("[JobManager] cancelDevBatchForcedAlign failed:", err);
+        }
+      }
+    }
+
+    async runDevBatchForcedAlign(tracks, callbacks = {}) {
+      if (this.devBatchActive) return null;
+      const queue = Array.isArray(tracks) ? tracks.filter((t) => t && t.path) : [];
+      const summary = {
+        total: queue.length,
+        synced: 0,
+        lowConfidence: 0,
+        skipped: 0,
+        failed: 0,
+        cancelled: false,
+        rows: []
+      };
+      if (queue.length === 0) {
+        callbacks.onFinish?.(summary);
+        return summary;
+      }
+
+      await this.cancelActiveJob({ silent: true });
+      this.devBatchActive = true;
+      this.devBatchCancelled = false;
+      this.state.isDevBatchAligning = true;
+
+      const lyricsSourceEnum = this.lyricsCore?.LYRICS_SOURCE || {};
+      const forcedAlignSource = lyricsSourceEnum.FORCED_ALIGN || "forced_align";
+      const lrclibCachedSource = lyricsSourceEnum.LRCLIB_CACHED || "lrclib_cached";
+
+      try {
+        for (let i = 0; i < queue.length; i += 1) {
+          if (this.devBatchCancelled) {
+            summary.cancelled = true;
+            break;
+          }
+          const targetTrack = { ...queue[i] };
+          const title =
+            this.lyricsCore?.resolveTrackMeta?.(targetTrack)?.title ||
+            targetTrack.title ||
+            targetTrack.fileName ||
+            targetTrack.path;
+
+          callbacks.onTrackStart?.({ index: i, total: queue.length, track: targetTrack, title });
+
+          let cached = null;
+          if (this.api?.loadCachedLyrics) {
+            try {
+              cached = await this.api.loadCachedLyrics(targetTrack);
+            } catch (err) {
+              console.warn(`[JobManager] Dev batch loadCachedLyrics failed (${title}):`, err);
+              cached = null;
+            }
+          }
+          if (this.devBatchCancelled) {
+            summary.cancelled = true;
+            break;
+          }
+
+          const extracted = this.lyricsCore?.extractPlainLyricsForForcedAlign
+            ? this.lyricsCore.extractPlainLyricsForForcedAlign(cached)
+            : { lines: [], source: null };
+
+          const jobId = ++this.jobSeq;
+          this.activeJobId = jobId;
+          this.activeTrackKey = targetTrack.cacheKey || null;
+
+          let res;
+          try {
+            res = await this.api.startTranscription(targetTrack, {
+              model: this.state.settings?.model || "small",
+              whisperDevice: this.state.settings?.whisperDevice || "auto",
+              language: this.state.settings?.language || null,
+              beamSize: 2,
+              forcedAlignOnly: true,
+              alignLyricsLines: extracted.lines,
+              plainLyricsSource: extracted.source,
+              lrclibPreLookup: this.state.settings?.lrclibPreLookup !== false,
+              jobId
+            });
+          } catch (err) {
+            res = { ok: false, error: err?.message || "unknown_error" };
+          }
+
+          if (this.devBatchCancelled || res?.cancelled) {
+            summary.cancelled = true;
+            break;
+          }
+
+          if (res?.skipped) {
+            summary.skipped += 1;
+            summary.rows.push({
+              track: title,
+              status: "skipped",
+              reason: res.reason || "no_plain_lyrics",
+              lines: 0,
+              avgConf: "-"
+            });
+            callbacks.onTrackComplete?.({ index: i, total: queue.length, track: targetTrack, summary });
+            continue;
+          }
+
+          if (!res?.ok || !Array.isArray(res.lyrics) || res.lyrics.length === 0) {
+            summary.failed += 1;
+            summary.rows.push({
+              track: title,
+              status: "failed",
+              reason: res?.errorCode || res?.error || "error",
+              lines: 0,
+              avgConf: "-"
+            });
+            callbacks.onTrackComplete?.({ index: i, total: queue.length, track: targetTrack, summary });
+            continue;
+          }
+
+          const persistedPlain = resolvePersistedPlainLyrics(
+            extracted.lines,
+            extracted.source,
+            res.officialLyricsLines,
+            lrclibCachedSource
+          );
+          const quality =
+            res.alignmentQuality ||
+            (this.lyricsCore?.evaluateForcedAlignmentQuality
+              ? this.lyricsCore.evaluateForcedAlignmentQuality(res.lyrics)
+              : null);
+
+          await this._saveBackgroundResult(
+            targetTrack,
+            res.lyrics,
+            persistedPlain.lines,
+            forcedAlignSource,
+            persistedPlain.source
+          );
+
+          if (this.state.track?.cacheKey === targetTrack.cacheKey && !this.state.editMode) {
+            this.state.lyrics = res.lyrics;
+            this.state.syncOffset = 0;
+            this.state.lyricsSource = forcedAlignSource;
+            this.state.embeddedLyricsLines = persistedPlain.lines;
+            this.state.plainLyricsSource = persistedPlain.source;
+            this.state.syncReviewed = false;
+            this.state.lastAlignmentQuality = quality;
+            this.state.alignmentNoticeDismissedTrackKey = null;
+            this.lyricsViewer?.setOffset?.(0, { silent: true });
+            this.lyricsViewer?.render?.();
+            this.lyricsViewer?.updateActive?.(this.player?.getCurrentTime?.(), this.player?.isPlaying?.());
+            this.callbacks.updateTrackStatusBadge?.();
+            this.callbacks.updateAnalyzeButtonState?.();
+            this.callbacks.updateAlignButtonState?.();
+            this.callbacks.updateAlignmentNotice?.();
+            this.callbacks.updateDeleteCacheButtonState?.();
+          }
+
+          if (quality?.isLowConfidence) {
+            summary.lowConfidence += 1;
+          } else {
+            summary.synced += 1;
+          }
+          summary.rows.push({
+            track: title,
+            status: quality?.isLowConfidence ? "warning" : "synced",
+            reason: quality?.reason || "ok",
+            lines: res.lyrics.length,
+            avgConf: quality?.avgConfidence ?? "-"
+          });
+          callbacks.onTrackComplete?.({ index: i, total: queue.length, track: targetTrack, summary });
+        }
+      } finally {
+        this.activeJobId = null;
+        this.activeTrackKey = null;
+        this.devBatchActive = false;
+        this.devBatchCancelled = false;
+        this.state.isDevBatchAligning = false;
+        this.hideProgress();
+        callbacks.onFinish?.(summary);
+      }
+
+      return summary;
     }
   }
 
