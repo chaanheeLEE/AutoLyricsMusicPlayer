@@ -4,8 +4,24 @@
 
 ---
 
-## Unreleased
+## v1.2.3 (2026-12-25)
 
+### 개선
+- **강제 정렬(`forced_aligner.py`) 1~2줄 Lookahead Soft-Skip 및 내부 갭 양방향 보간 적용**:
+  - 짧은 감탄사·한/영 혼용·잘린 구절 등 저신뢰 줄 하나가 커서를 영구 정지시켜 후반부 전체가 `unaligned_tail`로 붕괴하던 문제를 해결했습니다(강한 후속 앵커 확인 시 `recenter` 기회 후 보류 전진, 보류된 줄은 인접 정렬 구간 사이에서 양방향 보간).
+  - 좁은 내부 갭에서 보간 줄이 후속 앵커 시작 시각이나 곡 길이를 침범하지 않도록 클램프를 보완했습니다.
+  - 실사용 실패 7곡(`out/toCheck`) 기준 `Start MAE 6.018s → 0.615s`, `±1.0s 44.1% → 89.8%`, 앱 저신뢰 경고 `7/7 → 1/7`(청취 가능 6/6곡 완전 복구)로 크게 개선되었으며, 기존 6트랙 골든 셋 무회귀(`Start MAE 0.274s`, `±0.5s 82.3% → 82.8%`)를 확인했습니다.
+- **사이드카 안정화 및 IPC 경계 보안 강화 (`transcription-ipc.js`, `transcription-worker.js`, `transcribe.py`)**:
+  - Renderer IPC 경계에서 CLI 전용 옵션(`debugTracePath`, `collectMetrics`)을 차단했습니다.
+  - `run_forced_alignment` `finally`의 디버그 트레이스 쓰기 실패가 정렬 결과나 CUDA→CPU 자동 폴백을 덮어쓰지 않도록 보호했습니다.
+  - 프로덕션 일반 분석 시 불필요한 `nvidia-smi` 호출을 생략(`--collect_metrics` / `--debug_trace` 옵트인)하고 Windows `CREATE_NO_WINDOW` 플래그를 적용했습니다.
+
+### 도구·진단
+- **정량 벤치마크(`scripts/eval-sync.js`) 지표 확장 및 진단 트레이스(`--debug_trace`) 추가**:
+  - `Median`, `>2s`/`>5s` 대형 이탈 줄 수, `firstDriftLine`, 앱 저신뢰 경고 판정(`appQuality`, `AppWarn`), 추후 STT 비교용 `CER`·비보컬 구간 환각 줄 수, Windows Peak RAM 계측(64비트 `ctypes` 핸들 시그니처 보정 포함), `--dump-pred` 예측 원문/줄별 오차 덤프, `Total Latency` A/B 비교 행, `LRCs/` 하위 폴더 폴백을 추가했습니다(기존 리포트 JSON 하위 호환 유지).
+  - `forced_aligner.py` / `transcribe.py` / `transcription-worker.js`에 옵트인 `--debug_trace` 진단 트레이스 JSON 출력 기능을 연결하고, `test/forced_aligner_test.py`에 Soft-Skip·좁은 갭 보간·`soft_skip_recenter`·트레이스 실패 보호 회귀 테스트 4건을 추가했습니다.
+
+### 의존성·보안
 - **의존성 업그레이드 (5단계 통합)**:
   - `electron-builder`: `^26.15.3` → `^26.18.1` (MIT, NSIS LZMA2 결정적 블록 크기 수정 포함).
   - `electron`: `^31.7.7` → `^45.8.2` (MIT, Chromium 156 / Node.js 24, 64-bit 전용). `postinstall` 제거·`install-electron` bin 추가 및 `engines.node >= 22.12.0` 대응.
