@@ -165,7 +165,7 @@ function registerTranscriptionIpc({
       return { ok: false, cancelled: true, error: "cancelled" };
     }
 
-    if (options.sttEngine === "gemini") {
+    if (options.sttEngine === "gemini" && !options.forcedAlignOnly) {
       const apiKey = options.geminiApiKey;
       if (!apiKey || !apiKey.trim()) {
         return { ok: false, error: "missing_api_key" };
@@ -278,9 +278,21 @@ function registerTranscriptionIpc({
 
     // Layer 2: 로컬 강제 정렬 vs 일반 Whisper STT 실행
     const useForcedAlign = resolvedPlain.alignLyricsLines.length > 0;
+    if (options.forcedAlignOnly && !useForcedAlign) {
+      if (activeTranscriptionJob === jobHolder) {
+        activeTranscriptionJob = null;
+      }
+      return {
+        ok: false,
+        skipped: true,
+        reason: "no_plain_lyrics",
+        error: "강제 정렬할 가사 텍스트가 없습니다."
+      };
+    }
     const workerOptions = { ...options };
     delete workerOptions.debugTracePath;
     delete workerOptions.collectMetrics;
+    delete workerOptions.forcedAlignOnly;
     if (useForcedAlign) {
       workerOptions.alignLyricsLines = resolvedPlain.alignLyricsLines;
       // ADR-02: 강제 정렬 시에는 보컬 분리 자동 우회 (0.008s 차이 대비 2배 속도 저하 방지)

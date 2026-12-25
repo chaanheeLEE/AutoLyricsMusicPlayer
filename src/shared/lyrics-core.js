@@ -956,6 +956,41 @@
     };
   }
 
+  function extractPlainLyricsForForcedAlign(cached) {
+    if (!cached || typeof cached !== "object") {
+      return { lines: [], source: null };
+    }
+
+    const embeddedPlain = normalizePlainLyricsLines(cached.embeddedPlainLyrics);
+    if (embeddedPlain.length > 0) {
+      return {
+        lines: embeddedPlain,
+        source:
+          cached.plainLyricsSource ||
+          (cached.hasEmbeddedLyrics ? LYRICS_SOURCE.EMBEDDED_PLAIN : LYRICS_SOURCE.LRCLIB_CACHED)
+      };
+    }
+
+    if (Array.isArray(cached.lyrics) && cached.lyrics.length > 0) {
+      const src = cached.metadata?.source || cached.source || null;
+      if (src !== LYRICS_SOURCE.WHISPER && src !== LYRICS_SOURCE.GEMINI && src !== "local") {
+        const lines = normalizePlainLyricsLines(
+          cached.lyrics.map((line) => (typeof line === "string" ? line : line?.text))
+        );
+        if (lines.length > 0) {
+          return {
+            lines,
+            source: isPlainOnlyLyricsSource(src)
+              ? src
+              : (cached.hasEmbeddedLyrics ? LYRICS_SOURCE.EMBEDDED_PLAIN : src)
+          };
+        }
+      }
+    }
+
+    return { lines: [], source: null };
+  }
+
   function describeLibraryLyricsStatus({
     lyricsCount = 0,
     lyricsSource = null,
@@ -997,6 +1032,7 @@
     isAiAnalyzedLyricsSource,
     resolvePlainLyricsSourceLabel,
     normalizePlainLyricsLines,
+    extractPlainLyricsForForcedAlign,
     buildPlainLyricsPlaceholderLines,
     evaluateForcedAlignmentQuality,
     formatLowConfidenceNotice,

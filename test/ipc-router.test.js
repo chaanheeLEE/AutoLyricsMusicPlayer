@@ -756,3 +756,55 @@ test("transcription-ipc strips CLI-only debugTracePath and collectMetrics option
   assert.equal("collectMetrics" in capturedWorkerOptions, false);
   assert.deepEqual(capturedWorkerOptions.alignLyricsLines, ["line 1"]);
 });
+
+test("transcription-ipc honors forcedAlignOnly without calling Whisper or paid Gemini API", async () => {
+  let startCalled = 0;
+  let geminiCalled = 0;
+  let capturedOpts = null;
+
+  const { ipcMain } = createHarness({
+    startTranscription: (_track, opts) => {
+      startCalled += 1;
+      capturedOpts = opts;
+      return {
+        promise: Promise.resolve([{ id: "align_001", start: 1, end: 2, text: "line 1", confidence: 0.9 }]),
+        cancel() {}
+      };
+    },
+    transcribeAudioWithGemini: async () => {
+      geminiCalled += 1;
+      return [];
+    }
+  });
+
+  const skippedRes = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/audio/no_lyrics.mp3", title: "No Lyrics" },
+    options: {
+      forcedAlignOnly: true,
+      sttEngine: "gemini",
+      geminiApiKey: "secret-key",
+      lrclibPreLookup: false
+    }
+  });
+  assert.equal(skippedRes.ok, false);
+  assert.equal(skippedRes.skipped, true);
+  assert.equal(skippedRes.reason, "no_plain_lyrics");
+  assert.equal(startCalled, 0);
+  assert.equal(geminiCalled, 0);
+
+  const okRes = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/audio/with_lyrics.mp3", title: "With Lyrics" },
+    options: {
+      forcedAlignOnly: true,
+      sttEngine: "gemini",
+      geminiApiKey: "secret-key",
+      alignLyricsLines: ["line 1"]
+    }
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.source, "forced_align");
+  assert.equal(startCalled, 1);
+  assert.equal(geminiCalled, 0);
+  assert.equal("forcedAlignOnly" in capturedOpts, false);
+  assert.deepEqual(capturedOpts.alignLyricsLines, ["line 1"]);
+});

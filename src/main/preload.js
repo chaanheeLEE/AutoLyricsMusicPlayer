@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("lyricsPlayer", {
+  isDevMode: process.argv.includes("--alp-dev"),
   openTrack: () => ipcRenderer.invoke("track:open"),
   getTrackAlbumArt: (payload) => ipcRenderer.invoke("track:get-album-art", payload),
   getTrackMetadata: (payload) => ipcRenderer.invoke("track:get-metadata", payload),

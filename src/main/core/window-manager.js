@@ -44,6 +44,7 @@ function createMainWindow() {
   
   const iconPath = path.join(__dirname, "../../assets/icon.png");
 
+  const isDevMode = process.argv.includes("--dev");
   mainWindow = new BrowserWindow({
     width: 1180,
     height: 700,
@@ -56,13 +57,14 @@ function createMainWindow() {
     webPreferences: {
       preload: path.join(__dirname, "../preload.js"),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      additionalArguments: isDevMode ? ["--alp-dev"] : []
     }
   });
 
   mainWindow.loadFile(path.join(__dirname, "../../renderer/index.html"));
 
-  if (process.argv.includes("--dev")) {
+  if (isDevMode) {
     mainWindow.webContents.on("before-input-event", (event, input) => {
       if (input.type !== "keyDown") return;
 
