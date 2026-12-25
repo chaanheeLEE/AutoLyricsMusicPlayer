@@ -12,6 +12,15 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
 
 ---
 
+## 1-1. 에이전트 운영 게이트 · 검증 정직성 · 언어 경계
+- **모호성 확인**: 요구사항이 불명확하거나 문서 간 충돌이 있으면 추측해 구현하지 말고 누락된 입력·출력·예외·상태 경계를 먼저 질문하십시오.
+- **사전 승인 경계**: 명시적 승인 없이 Git 쓰기(`commit`, `push`, `PR`, `tag`), 미합의 의존성·프레임워크 도입/전환(TS/React/Vite/번들러 등), 유료 Gemini API 호출, 사용자 데이터·캐시·모델·음원 태그의 파괴적 변경, `npm run build` 등 대용량 작업을 실행하지 마십시오.
+- **2단계 게이트**: 신규 기능 기획(`feature-spec`), 대규모 리팩터링(`refactor`), 감사(`slop-audit`, `security-audit`, `ux-copy-audit`)는 **1단계(코드 수정 금지, 명세·감사 표 보고) → 승인 → 2단계(승인된 소배치 실행)** 순서를 따릅니다.
+- **의존성 추가 & ADR 준수**: 새 라이브러리·도구 도입 전 기존 스택·네이티브 API로 해결할 수 없는 이유를 먼저 설명하며, [docs/DECISIONS.md](docs/DECISIONS.md)의 `Accepted` 결정을 임의로 되돌리지 마십시오.
+- **검증 정직성 & 언어 경계**: 구문 검사(`npm run check`) 통과만으로 런타임/GUI 동작 검증 완료로 간주하지 않으며, 실행하지 않은 검증은 `미실행`과 사유를 명시합니다. 보고는 한국어(코드 식별자·경로는 원문 유지), 커밋 제목은 영어 명령형 Conventional Commits를 따릅니다.
+
+---
+
 ## 2. 코드베이스 아키텍처 경계 (버전은 `package.json` 기준)
 - 영역별 상세 규칙: [src/main/AGENTS.md](src/main/AGENTS.md), [src/renderer/AGENTS.md](src/renderer/AGENTS.md), [test/AGENTS.md](test/AGENTS.md)
 - **`src/main/`**:
@@ -25,7 +34,7 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
   - `index.html`, `app.js`, `floating.html`, `floating.js`
   - `modules/`: `player-controller.js`, `shell-controls.js`, `track-controller.js`, `playlist-manager.js`, `lyrics-viewer.js`, `lyrics-job-manager.js`, `plain-lyrics-modal.js`, `embed-manager.js`, `model-settings-panel.js`, `settings-view.js`, `onboarding-manager.js`
   - `css/`: `variables.css` 의미 기반 토큰(`lyra` / `emerald` 듀얼 테마) 사용, 컴포넌트 CSS 색상 하드코딩 금지
-- **`scripts/`**: `check-renderer-globals.js`(무의존 `no-undef` 정적 검사), `release-notes.js`, `todo-sync.js`, `eval-sync.js`, `setup-binaries.js`, `copy-nvidia-dlls.py`
+- **`scripts/`**: `check-syntax.js`, `check-renderer-globals.js`(무의존 `no-undef` 정적 검사), `release-notes.js`, `todo-sync.js`, `eval-sync.js`, `setup-binaries.js`, `copy-nvidia-dlls.py`
 
 ---
 
@@ -74,23 +83,35 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
 - **릴리즈·빌드·바이너리 PR 전 필수 로컬 빌드 (`release.yml` 대응)**:
   - `package.json` 버전업 또는 빌드·바이너리·워크플로우(`package.json`, `scripts/setup-binaries.js`, `.github/workflows/*.yml`, `transcribe.py`, `forced_aligner.py` 등) 변경 시 **PR 전 반드시 로컬 `npm run build`를 실행해 `dist/AutoLyricsPlayer Setup <version>.exe` 생성(exit code 0)을 확인**하십시오.
   - 버전 릴리즈 PR 전에는 **`README.md`의 버전 표기·주요 기능·UI 용어·개발자 명령어 최신화 여부**와, 눈에 띄는 UI 변경이 있을 경우 **`src/assets/app.png` 스크린샷 갱신 필요 여부**를 함께 점검해 안내하십시오.
+- **고위험 변경 사람 검토**: `preload.js`/Electron 보안 설정, Gemini 외부 전송·API 키 처리, 비동기 동시성(`selectionSeq`/`jobId`), `scripts/setup-binaries.js`·`.github/workflows/*.yml` 변경은 AI 리뷰만으로 머지하지 마십시오.
 - **브랜치, 커밋 및 릴리즈 규칙**:
-  - 모든 커밋은 `develop`에서 작성하고 `origin/develop`에 푸시한 뒤 `.github/PULL_REQUEST_TEMPLATE.md`에 맞춰 `main`으로 PR을 생성하십시오. (`main` 직접 푸시 및 수동 `v*` 태그 생성 금지 — 머지 시 `release.yml`이 자동 빌드·태그·GitHub Release를 발행합니다.)
-  - **커밋 메시지 규칙**: **Conventional Commits** 기반 `type(scope): English summary`로 **영어(명령형 현재 시제·소문자 시작·마침표 생략)** 통일 작성합니다. 타입은 `feat`·`fix`·`refactor`·`docs`·`test`·`chore`를 사용하고, `scope`는 선택 사항입니다(권장: `ui`, `main`, `sync`, `floating`, `library`, `editor`, `release`, `docs`, `agents`, `ci`).
+  - 모든 커밋은 `develop`에서 작성하고 `origin/develop`에 푸시한 뒤 `.github/PULL_REQUEST_TEMPLATE.md`에 맞춰 `main`으로 PR을 생성하십시오. (`main` 직접 푸시, 공유 브랜치 `--force` 푸시, `git reset --hard`, 수동 `v*` 태그 생성 금지 — 머지 시 `release.yml`이 자동 빌드·태그·GitHub Release를 발행합니다.)
+  - **커밋 메시지 규칙**: **Conventional Commits** 기반 `type(scope): English summary`로 **영어(명령형 현재 시제·소문자 시작·마침표 생략, 50자 이내 권장)** 통일 작성합니다. 타입은 `feat`·`fix`·`refactor`·`docs`·`test`·`chore`를 사용하고, `scope`는 선택 사항입니다(권장: `ui`, `main`, `sync`, `floating`, `library`, `editor`, `release`, `docs`, `agents`, `ci`). 하위 호환 파괴 시 `BREAKING CHANGE:`를 명시합니다.
   - **커밋 단위**: **1커밋 1주제** 원칙을 따르며, 기능·버그 수정 / 구조 리팩토링 / 문서·지침 정리 / 릴리즈 버전업은 별도 커밋으로 분리합니다.
   - Windows 환경 명령은 PowerShell 5.1 문법(`;` 구분, POSIX 플래그 지양)으로 실행하십시오.
 
 ---
 
-## 5. 문서 및 작업별 참고 지도
-- **영역별 지침**: [src/main/AGENTS.md](src/main/AGENTS.md), [src/renderer/AGENTS.md](src/renderer/AGENTS.md), [test/AGENTS.md](test/AGENTS.md), 보안 점검 [prompt/security-audit.md](prompt/security-audit.md)
-- **저장소 공유 문서 (`docs/`, 루트)**:
-  - [docs/todo.md](docs/todo.md): 버전 로드맵(`v1.2.3`~`v1.5.0`) 및 백로그
-  - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): 프로세스 구성·IPC 채널 맵·가사 파이프라인·저장 데이터 개요
-  - [docs/sync-benchmark.md](docs/sync-benchmark.md): 6트랙 동기화 정확도 정량 벤치마크
-  - [CHANGELOG.md](CHANGELOG.md) / [docs/updated.md](docs/updated.md): 릴리즈 이력 및 다음 릴리즈 노트 초안
-- **작업별 프롬프트 라이브러리 (`prompt/`)**:
-  - [prompt/README.md](prompt/README.md): 전체 흐름 및 호출 가이드
-  - [prompt/feature-spec.md](prompt/feature-spec.md) (기획/명세), [prompt/bug-triage.md](prompt/bug-triage.md) (4계층 버그 진단·회귀 테스트), [prompt/refactor.md](prompt/refactor.md) (단계적 분리)
-  - [prompt/slop-audit.md](prompt/slop-audit.md) (AI 슬롭 감사·정리), [prompt/ux-copy-audit.md](prompt/ux-copy-audit.md) (UI 문구·상태 점검), [prompt/sync-benchmark.md](prompt/sync-benchmark.md) (벤치마크 실험)
-  - [prompt/code-review.md](prompt/code-review.md) (시니어 코드 리뷰), [prompt/release-preflight.md](prompt/release-preflight.md) (릴리즈 전 최종 점검), [prompt/role.md](prompt/role.md) (최소 패치 규칙)
+## 5. 문서 및 작업별 참고 지도 (선택 로드)
+모든 문서를 한 번에 읽지 말고 현재 작업과 일치하는 문서만 선택 로드하십시오.
+
+| 작업 유형 / 트리거 | 읽어야 할 파일 | 핵심 내용 |
+| :--- | :--- | :--- |
+| **작업 현황·로드맵·백로그** | [docs/todo.md](docs/todo.md) | 버전 로드맵(`v1.2.3`~`v1.5.0`) 및 백로그 |
+| **프로세스·IPC·파이프라인 구조** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 프로세스 구성, IPC 채널 맵, 가사 파이프라인, 저장 데이터 개요 |
+| **아키텍처 결정(ADR)** | [docs/DECISIONS.md](docs/DECISIONS.md) | 변경 불가 기술·구조 결정 및 ADR 템플릿 |
+| **동기화 정확도 벤치마크·정렬 ADR** | [docs/sync-benchmark.md](docs/sync-benchmark.md) | 6트랙 골든 셋·실패 곡셋 정량 지표 및 정렬 ADR-01~05 |
+| **프라이버시 정책** | [docs/PRIVACY.md](docs/PRIVACY.md) | 오프라인 기본·외부 전송 고지 기준 |
+| **릴리즈 이력·노트 초안** | [CHANGELOG.md](CHANGELOG.md), [docs/updated.md](docs/updated.md) | 배포 이력 및 다음 릴리즈 노트 초안 |
+| **Main / Renderer / 테스트 구현** | [src/main/AGENTS.md](src/main/AGENTS.md), [src/renderer/AGENTS.md](src/renderer/AGENTS.md), [test/AGENTS.md](test/AGENTS.md) | 영역별 IPC·보안·DOM·CSS·테스트 세부 규칙 |
+| **프롬프트 라이브러리 개요** | [prompt/README.md](prompt/README.md) | 전체 작업 흐름 및 호출 예시 |
+| **기능 기획·엣지 케이스 명세** | [prompt/feature-spec.md](prompt/feature-spec.md) | 코드 수정 전 5항목 명세·커밋 단위 분해 |
+| **버그 원인 진단·회귀 테스트** | [prompt/bug-triage.md](prompt/bug-triage.md) *(스킬: [.agents/skills/bug-triage/SKILL.md](.agents/skills/bug-triage/SKILL.md))* | 4계층 추적 → 형제 모듈 점검 → Red→Green 테스트 |
+| **단계적 리팩터링** | [prompt/refactor.md](prompt/refactor.md) | 행위 보존 계약, 특성화 테스트, 소단위 구조 분리 |
+| **AI 슬롭 감사·소배치 정리** | [prompt/slop-audit.md](prompt/slop-audit.md) *(스킬: [.agents/skills/slop-audit/SKILL.md](.agents/skills/slop-audit/SKILL.md))* | 1단계 감사 표 보고 → 승인 → 2단계 소배치 정리 |
+| **UI 문구·상태 전이 점검** | [prompt/ux-copy-audit.md](prompt/ux-copy-audit.md) | 표준 용어 5종, 상태 매트릭스, 좁은 폭/배너 점검 |
+| **동기화·모델 정량 실험** | [prompt/sync-benchmark.md](prompt/sync-benchmark.md) | `eval-sync.js` 기준선 비교 A/B 검증 |
+| **고신호 코드 리뷰** | [prompt/code-review.md](prompt/code-review.md) *(스킬: [.agents/skills/code-review/SKILL.md](.agents/skills/code-review/SKILL.md))* | `P0/P1/P2` 5대 체크포인트, 재현 시나리오·수정안 |
+| **보안·프라이버시 점검** | [prompt/security-audit.md](prompt/security-audit.md) | Electron 경계·IPC·XSS·외부 전송·API 키 점검 |
+| **릴리즈·PR 전 최종 점검** | [prompt/release-preflight.md](prompt/release-preflight.md) *(스킬: [.agents/skills/release-preflight/SKILL.md](.agents/skills/release-preflight/SKILL.md))* | 체크리스트·드리프트·빌드·작업 트리 위생 점검 |
+| **최소 변경 패치 프리셋** | [prompt/role.md](prompt/role.md) | YAGNI·기존 유틸 재사용·최소 diff 규칙 |

@@ -8,6 +8,7 @@
 3. `preload.js`의 `contextBridge.exposeInMainWorld("lyricsPlayer", …)`에 필요한 최소 API만 추가 (`ipcRenderer` 원본 노출 금지)
 4. Renderer 호출부 반영 → `test/ipc-router.test.js` 등 테스트 추가
 - 핸들러는 인자를 검증(타입·존재 여부·허용 경로)하고, 실패 시 `{ ok:false, error }` 형태로 일관되게 반환합니다.
+- **계약 변경·하위 호환성 절차**: IPC 요청·응답·진행 이벤트(`stage`, `percent` 등)·캐시 스키마 변경 시 전후 구조를 비교하고 기존 소비자 및 구버전 캐시(`jobId` 없는 이벤트 포함) 하위 호환성을 먼저 확인합니다. 호환 파괴 변경(Breaking Change)은 사전 승인 없이 수행하지 않습니다.
 
 ## 2. 비동기·프로세스 규칙
 - 무거운 작업(전사·정렬·보컬 분리·파일 I/O)은 `transcription-worker.js`/자식 프로세스에서 비동기로 실행하고 Main 이벤트 루프를 막지 않습니다.
@@ -15,9 +16,11 @@
 - `child_process`는 인자 배열로 호출하고, 사용자 입력·파일명을 셸 문자열에 결합하지 않습니다.
 - `ffprobe`는 사용하지 않습니다 (`ffmpeg -f ffmetadata` 사용).
 
-## 3. 프라이버시 게이트
+## 3. 프라이버시·외부 API·오류 처리
 - Gemini 등 외부 전송 코드(`gemini-service.js`)는 사용자가 엔진을 선택했거나 `AI 가사 보정`을 명시 실행한 경로에서만 호출합니다. 신규 네트워크 호출은 기본 오프라인 동작을 깨지 않는지 확인합니다.
 - API 키는 로그·에러 메시지에 출력하지 않습니다.
+- **외부 API/AI 폴백 정직성**: Gemini·LRCLIB·Whisper 타임아웃/실패/형식 오류 시 결과를 임의로 지어내지 않고 복구 가능 오류를 반환하거나 기존 데이터를 보존합니다.
+- **오류 노출·예외 처리**: 사용자에게 전달되는 오류 메시지에 내부 스택트레이스·원본 예외 덤프를 노출하지 않으며, 의도 없는 빈 `catch {}` 블록을 금지합니다.
 
 ## 4. 캐시·설정
 - `cache-manager.js`/`settings-manager.js`를 통해서만 읽고 씁니다. 현재 쓰기는 `fs.writeFile` 직접 호출이므로, 새로 쓰기 경로를 만들거나 크게 고칠 때는 임시 파일 → rename 방식을 우선 검토합니다(기존 동작 변경은 별도 작업으로 분리). 사용자 수동 편집·`syncOffset`·`player_volume`을 덮어쓰지 않습니다.
