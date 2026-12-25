@@ -89,6 +89,7 @@ Auto Lyrics Player(ALP)의 가사 타임스탬프 생성·정합 파이프라인
 - **대안**: `stable-ts`, `WhisperX`(Wav2Vec2 CTC), Meta `MMS-FA` 등 추가 모델/PyTorch 런타임 도입
 - **결정**: 기존 `faster-whisper` (`ctranslate2`) 디코더 Cross-Attention + DTW 경로를 `src/main/services/forced_aligner.py`로 직접 구현
 - **근거**: 추가 설치 용량·PyTorch 의존성 **0 MB**, 유료 Gemini API 없이 `Start MAE 0.274s`, `±1.0s 96.8%`, `60.6s` 달성
+- **도입 보류 근거**: 외부 CTC 강제 정렬(`ctc-forced-aligner` + `mms-300m-1130-forced-aligner`)은 모델 라이선스(`CC-BY-NC-4.0`)가 본 프로젝트 `GPL-3.0-only`와 비호환이며 PyTorch 번들 부담 대비 현행 DTW(`±1.0s 96.8%`, 추가 용량 0 MB)보다 ROI가 낮아 도입 보류
 
 ### ADR-02: 강제 정렬 시 보컬 분리(`vocalIsolation`) 기본 OFF 유지
 - **근거**: 프로토타입 비교(`proto-fa-small` MAE `0.690s`, Median `0.137s` vs `proto-fa-small-vocal` MAE `0.682s`, Median `0.135s`)에서 정확도 차이는 `0.008s`로 미미했으나, 보컬 분리 ONNX 추론은 처리 시간을 크게 증가시킴 (참고: STT 단독 기준 `baseline-whisper-small` `84.4s` vs `vocal` `199.4s`)
