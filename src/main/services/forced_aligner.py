@@ -338,6 +338,7 @@ def forced_align_lyrics(
     seek_sec = 0.0
     recentered_cursor = -1
     probed_cursor = -1
+    consecutive_soft_skips = 0
     last_emitted_pct = progress_start
     max_iters = max(80, total_lines * 8)
 
@@ -366,6 +367,75 @@ def forced_align_lyrics(
 
         s0_rel = aligned_batch[0]["start_rel"]
         near_audio_end = (seek_sec + chunk_dur) >= (duration - 0.8)
+
+        # 0. Soft-Skip lookahead: avoid head-of-line lock when batch[0] fails but subsequent lines lock cleanly
+        if (
+            (not aligned_batch[0]["is_valid"])
+            and len(aligned_batch) >= 2
+            and consecutive_soft_skips < 2
+        ):
+            b1 = aligned_batch[1]
+            strong_two = (
+                len(aligned_batch) >= 3
+                and b1["is_valid"]
+                and aligned_batch[2]["is_valid"]
+                and b1["start_rel"] < chunk_dur - 2.0
+                and (aligned_batch[2]["start_rel"] - b1["end_rel"]) < 5.0
+                and max(b1["prob"], aligned_batch[2]["prob"]) >= 0.22
+            )
+            strong_one = (
+                b1["is_valid"]
+                and b1["prob"] >= 0.35
+                and b1["start_rel"] < chunk_dur - 2.0
+            )
+            if strong_two or strong_one:
+                if (
+                    b1["start_rel"] > 10.0
+                    and recentered_cursor != line_cursor
+                    and (seek_sec + b1["start_rel"] - 4.0) < (duration - 4.0)
+                ):
+                    next_seek = max(0.0, seek_sec + b1["start_rel"] - 4.0)
+                    if trace_events is not None:
+                        trace_events.append(
+                            {
+                                "event": "recenter",
+                                "iter": loop_iter,
+                                "line_cursor": line_cursor,
+                                "seek_sec": round(seek_sec, 3),
+                                "chunk_dur": round(chunk_dur, 3),
+                                "next_seek_sec": round(next_seek, 3),
+                                "reason": "soft_skip_recenter",
+                                "batch": _summarize_trace_batch(aligned_batch, line_cursor),
+                            }
+                        )
+                    recentered_cursor = line_cursor
+                    seek_sec = next_seek
+                    continue
+
+                next_seek = (
+                    max(0.0, min(duration - 1.5, seek_sec + b1["start_rel"] - 2.0))
+                    if b1["start_rel"] > 2.0
+                    else seek_sec
+                )
+                if trace_events is not None:
+                    trace_events.append(
+                        {
+                            "event": "soft_skip",
+                            "iter": loop_iter,
+                            "line_cursor": line_cursor,
+                            "seek_sec": round(seek_sec, 3),
+                            "chunk_dur": round(chunk_dur, 3),
+                            "next_seek_sec": round(next_seek, 3),
+                            "consecutive_soft_skips": consecutive_soft_skips + 1,
+                            "strong_two": strong_two,
+                            "strong_one": strong_one,
+                            "batch": _summarize_trace_batch(aligned_batch, line_cursor),
+                        }
+                    )
+                line_cursor += 1
+                consecutive_soft_skips += 1
+                seek_sec = next_seek
+                continue
 
         # 1. Skip collapsed/silent instrumental chunks without consuming lines
         if (not aligned_batch[0]["is_valid"]) or s0_rel >= chunk_dur - 1.5:
@@ -540,6 +610,7 @@ def forced_align_lyrics(
                 }
             )
         line_cursor += len(accepted)
+        consecutive_soft_skips = 0
         seek_sec = next_seek
 
         if emit_fn is not None and total_lines > 0:
@@ -586,23 +657,40 @@ def forced_align_lyrics(
             while i < total_lines and results[i] is None:
                 i += 1
             count = i - start_none
-            span_end = min(duration, prev_end + count * 3.0)
+            has_next_anchor = (i < total_lines and results[i] is not None)
+            if has_next_anchor:
+                next_start = results[i]["start"]
+                if prev_end == 0.0 or (next_start - prev_end) > count * 4.5:
+                    span_start = max(prev_end, next_start - count * 2.5)
+                    span_end = max(span_start + count * 0.4, next_start)
+                else:
+                    span_start = prev_end
+                    span_end = max(prev_end + count * 0.4, next_start)
+                span_start = max(0.0, min(duration - 0.4, span_start))
+                span_end = max(span_start + 0.4, min(duration, span_end))
+                event_name = "soft_skip_interpolated"
+            else:
+                span_start = prev_end
+                span_end = min(duration, prev_end + count * 3.0)
+                event_name = "unaligned_fallback"
             if trace_events is not None:
                 trace_events.append(
                     {
-                        "event": "unaligned_fallback",
+                        "event": event_name,
                         "start_idx": start_none,
                         "end_idx": i - 1,
                         "count": count,
-                        "span_start": round(prev_end, 3),
+                        "span_start": round(span_start, 3),
                         "span_end": round(span_end, 3),
                     }
                 )
-            step_dur = max(0.4, (span_end - prev_end) / count)
-            cursor = prev_end
+            step_dur = max(0.4, (span_end - span_start) / count)
+            cursor = span_start
             for k in range(start_none, i):
                 s = round(min(duration - 0.4, cursor), 3)
                 e = round(min(duration, s + step_dur), 3)
+                if has_next_anchor and e > results[i]["start"] and s < results[i]["start"]:
+                    e = round(results[i]["start"], 3)
                 results[k] = {
                     "type": "segment",
                     "id": f"align_{k + 1:03d}",

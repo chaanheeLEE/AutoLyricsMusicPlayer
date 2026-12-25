@@ -599,10 +599,14 @@ def collect_memory_metrics(resolved_device):
 
             counters = PROCESS_MEMORY_COUNTERS()
             counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
-            handle = ctypes.windll.kernel32.GetCurrentProcess()
+            get_current_process = ctypes.windll.kernel32.GetCurrentProcess
+            get_current_process.restype = wintypes.HANDLE
+            handle = get_current_process()
             get_mem = getattr(ctypes.windll.kernel32, "K32GetProcessMemoryInfo", None)
             if get_mem is None:
                 get_mem = ctypes.windll.psapi.GetProcessMemoryInfo
+            get_mem.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+            get_mem.restype = wintypes.BOOL
             if get_mem(handle, ctypes.byref(counters), counters.cb):
                 peak_rss_mb = round(counters.PeakWorkingSetSize / (1024 * 1024), 1)
         else:

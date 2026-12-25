@@ -850,7 +850,11 @@ function loadAppSettingsSafe() {
 async function runBenchmarkSuite(flags) {
   const dirPath = path.resolve(String(flags.dir || "benchmark"));
   const audioMap = collectBaseFileMap(dirPath, AUDIO_EXTS);
-  const refMap = collectBaseFileMap(dirPath, LYRICS_EXTS);
+  let refMap = collectBaseFileMap(dirPath, LYRICS_EXTS);
+  const lrcsSubDir = path.join(dirPath, "LRCs");
+  if (refMap.size === 0 && fs.existsSync(lrcsSubDir) && fs.statSync(lrcsSubDir).isDirectory()) {
+    refMap = collectBaseFileMap(lrcsSubDir, LYRICS_EXTS);
+  }
 
   const { startTranscription } = require("../src/main/services/transcription-worker");
   const { alignAndInterpolateLyrics } = require("../src/main/helpers/lyrics-aligner");
