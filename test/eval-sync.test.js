@@ -285,12 +285,14 @@ test("compareReports and formatComparisonMarkdown remain backward-compatible wit
       appWarningCount: 0,
       peakRssMb: 400,
       peakVramMb: null,
+      latencyMs: 800,
     },
     tracks: [{ trackName: "song1", startMae: 0.2, within05: 100 }],
   };
 
   const comp = compareReports(legacyBase, curr);
   assert.equal(comp.summaryDelta.startMae, -0.8);
+  assert.equal(comp.summaryDelta.latencyMs, -200);
   assert.equal(comp.summaryDelta.cer, null);
   assert.equal(comp.summaryDelta.peakRssMb, null);
   assert.equal(comp.summaryDelta.outliersGt2s, null);
@@ -299,4 +301,5 @@ test("compareReports and formatComparisonMarkdown remain backward-compatible wit
   assert.match(md, /Benchmark A\/B Comparison/);
   assert.match(md, /-0\.800s/);
   assert.match(md, /\| CER \| - \| 0\.0500 \| - \|/);
+  assert.match(md, /\| Total Latency \| 1000ms \| 800ms \| -200ms \|/);
 });

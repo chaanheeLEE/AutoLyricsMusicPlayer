@@ -638,6 +638,7 @@ function formatComparisonMarkdown(comparison) {
     `| Invalidated | ${b.invalidatedCount ?? "-"} | ${c.invalidatedCount ?? "-"} | ${fmtDelta(d.invalidatedCount, "", 0)} |`,
     `| Peak RAM (MB) | ${fmtNum(b.peakRssMb, "", 1)} | ${fmtNum(c.peakRssMb, "", 1)} | ${fmtDelta(d.peakRssMb, "", 1)} |`,
     `| Peak VRAM (MB) | ${fmtNum(b.peakVramMb, "", 1)} | ${fmtNum(c.peakVramMb, "", 1)} | ${fmtDelta(d.peakVramMb, "", 1)} |`,
+    `| Total Latency | ${Number.isFinite(b.latencyMs) ? `${Math.round(b.latencyMs)}ms` : "-"} | ${Number.isFinite(c.latencyMs) ? `${Math.round(c.latencyMs)}ms` : "-"} | ${fmtDelta(d.latencyMs, "ms", 0)} |`,
   ];
 
   if (comparison.trackDeltas.length > 0) {
@@ -938,6 +939,7 @@ async function runBenchmarkSuite(flags) {
       ...(lineGap !== null ? { lineGap } : {}),
       ...(useForcedAlign ? { alignLyricsLines: officialLines } : {}),
       ...(debugTracePath ? { debugTracePath } : {}),
+      collectMetrics: true,
     };
 
     let peakRssMb = null;
