@@ -437,6 +437,62 @@ def forced_align_lyrics(
                 seek_sec = next_seek
                 continue
 
+            # 0b. 2-line lookahead Soft-Skip when both batch[0] and batch[1] fail but batch[2] is a strong anchor
+            if (
+                len(aligned_batch) >= 3
+                and consecutive_soft_skips == 0
+                and (not b1["is_valid"])
+                and aligned_batch[2]["is_valid"]
+                and aligned_batch[2]["prob"] >= 0.35
+                and aligned_batch[2]["start_rel"] < chunk_dur - 2.0
+            ):
+                b2 = aligned_batch[2]
+                if (
+                    b2["start_rel"] > 10.0
+                    and recentered_cursor != line_cursor
+                    and (seek_sec + b2["start_rel"] - 6.0) < (duration - 4.0)
+                ):
+                    next_seek = max(0.0, seek_sec + b2["start_rel"] - 6.0)
+                    if trace_events is not None:
+                        trace_events.append(
+                            {
+                                "event": "recenter",
+                                "iter": loop_iter,
+                                "line_cursor": line_cursor,
+                                "seek_sec": round(seek_sec, 3),
+                                "chunk_dur": round(chunk_dur, 3),
+                                "next_seek_sec": round(next_seek, 3),
+                                "reason": "soft_skip_2_recenter",
+                                "batch": _summarize_trace_batch(aligned_batch, line_cursor),
+                            }
+                        )
+                    recentered_cursor = line_cursor
+                    seek_sec = next_seek
+                    continue
+
+                next_seek = (
+                    max(0.0, min(duration - 1.5, seek_sec + b2["start_rel"] - 2.0))
+                    if b2["start_rel"] > 2.0
+                    else seek_sec
+                )
+                if trace_events is not None:
+                    trace_events.append(
+                        {
+                            "event": "soft_skip_2",
+                            "iter": loop_iter,
+                            "line_cursor": line_cursor,
+                            "seek_sec": round(seek_sec, 3),
+                            "chunk_dur": round(chunk_dur, 3),
+                            "next_seek_sec": round(next_seek, 3),
+                            "consecutive_soft_skips": 2,
+                            "batch": _summarize_trace_batch(aligned_batch, line_cursor),
+                        }
+                    )
+                line_cursor += 2
+                consecutive_soft_skips = 2
+                seek_sec = next_seek
+                continue
+
         # 1. Skip collapsed/silent instrumental chunks without consuming lines
         if (not aligned_batch[0]["is_valid"]) or s0_rel >= chunk_dur - 1.5:
             if seek_sec + 8.0 < duration - 1.0:
