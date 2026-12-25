@@ -1,7 +1,7 @@
 # ALP 프롬프트 라이브러리 (`prompt/`)
 
 저장소에서 함께 관리되는 **ALP(Auto Lyrics Player) 실전 작업 프롬프트 모음**입니다.
-공통 프로젝트 불변 원칙과 아키텍처·용어 기준은 루트의 [AGENTS.md](../AGENTS.md)가 모든 세션에서 자동으로 제공합니다.
+공통 프로젝트 불변 원칙과 아키텍처·용어 기준은 루트의 [AGENTS.md](../AGENTS.md)가, 변경 불가 기술 결정(ADR)은 [docs/DECISIONS.md](../docs/DECISIONS.md)가 제공합니다.
 
 ---
 
@@ -22,7 +22,7 @@
 
 ---
 
-> `bug-triage`, `code-review`, `release-preflight`는 `.agents/skills/`에 스킬로도 등록되어 있어, "버그 원인", "diff 리뷰", "배포 전 점검" 같은 요청 시 자동으로 해당 파일을 따릅니다. 규칙의 원본은 이 `prompt/` 파일입니다.
+> `bug-triage`, `slop-audit`, `code-review`, `release-preflight`는 `.agents/skills/`에 스킬로도 등록되어 있어, "버그 원인", "슬롭 감사/죽은 코드 정리", "diff 리뷰", "배포 전 점검" 같은 요청 시 자동으로 해당 파일을 따릅니다. 규칙의 원본은 이 `prompt/` 파일입니다.
 
 ---
 

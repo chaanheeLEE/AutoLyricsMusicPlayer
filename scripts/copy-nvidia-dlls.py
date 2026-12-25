@@ -19,9 +19,9 @@ def is_whitelisted(filename):
         return True
     if "cudnn64" in name:
         return True
-    if "cudnn_ops_infer" in name:
+    if "cudnn_ops_infer" in name or "cudnn_ops64_9" in name:
         return True
-    if "cudnn_cnn_infer" in name:
+    if "cudnn_cnn_infer" in name or "cudnn_cnn64_9" in name:
         return True
     if "zlibwapi" in name:
         return True
