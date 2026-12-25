@@ -715,19 +715,17 @@ def forced_align_lyrics(
             count = i - start_none
             has_next_anchor = (i < total_lines and results[i] is not None)
             if has_next_anchor:
-                next_start = results[i]["start"]
+                next_start = max(0.0, min(duration, results[i]["start"]))
                 if prev_end == 0.0 or (next_start - prev_end) > count * 4.5:
                     span_start = max(prev_end, next_start - count * 2.5)
-                    span_end = max(span_start + count * 0.4, next_start)
                 else:
                     span_start = prev_end
-                    span_end = max(prev_end + count * 0.4, next_start)
-                span_start = max(0.0, min(duration - 0.4, span_start))
-                span_end = max(span_start + 0.4, min(duration, span_end))
+                span_start = max(0.0, min(next_start, span_start))
+                span_end = max(span_start, next_start)
                 event_name = "soft_skip_interpolated"
             else:
-                span_start = prev_end
-                span_end = min(duration, prev_end + count * 3.0)
+                span_start = max(0.0, min(duration, prev_end))
+                span_end = min(duration, span_start + count * 3.0)
                 event_name = "unaligned_fallback"
             if trace_events is not None:
                 trace_events.append(
@@ -740,22 +738,35 @@ def forced_align_lyrics(
                         "span_end": round(span_end, 3),
                     }
                 )
-            step_dur = max(0.4, (span_end - span_start) / count)
-            cursor = span_start
-            for k in range(start_none, i):
-                s = round(min(duration - 0.4, cursor), 3)
-                e = round(min(duration, s + step_dur), 3)
-                if has_next_anchor and e > results[i]["start"] and s < results[i]["start"]:
-                    e = round(results[i]["start"], 3)
-                results[k] = {
-                    "type": "segment",
-                    "id": f"align_{k + 1:03d}",
-                    "start": s,
-                    "end": max(s + 0.4, e),
-                    "text": clean_lines[k],
-                    "confidence": 0.0,
-                }
-                cursor = results[k]["end"]
-            prev_end = cursor
+            if has_next_anchor:
+                step_dur = (span_end - span_start) / count if span_end > span_start else 0.0
+                for offset, k in enumerate(range(start_none, i)):
+                    s = round(min(next_start, span_start + offset * step_dur), 3)
+                    e = round(min(next_start, max(s, span_start + (offset + 1) * step_dur)), 3)
+                    results[k] = {
+                        "type": "segment",
+                        "id": f"align_{k + 1:03d}",
+                        "start": s,
+                        "end": e,
+                        "text": clean_lines[k],
+                        "confidence": 0.0,
+                    }
+                prev_end = results[i - 1]["end"]
+            else:
+                step_dur = max(0.4, (span_end - span_start) / count)
+                cursor = span_start
+                for k in range(start_none, i):
+                    s = round(min(max(0.0, duration - 0.4), cursor), 3)
+                    e = round(min(duration, max(s, s + step_dur)), 3)
+                    results[k] = {
+                        "type": "segment",
+                        "id": f"align_{k + 1:03d}",
+                        "start": s,
+                        "end": e,
+                        "text": clean_lines[k],
+                        "confidence": 0.0,
+                    }
+                    cursor = results[k]["end"]
+                prev_end = cursor
 
     return results, resolved_language

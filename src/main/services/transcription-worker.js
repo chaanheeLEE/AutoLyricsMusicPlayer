@@ -207,6 +207,7 @@ function startTranscription(track, options, onProgress) {
   const debugTracePath = typeof options?.debugTracePath === "string" && options.debugTracePath.trim()
     ? options.debugTracePath.trim()
     : null;
+  const collectMetrics = Boolean(options?.collectMetrics);
   const alignLyricsLines = Array.isArray(options?.alignLyricsLines)
     ? options.alignLyricsLines.map((line) => String(line || "").trim()).filter(Boolean)
     : [];
@@ -308,6 +309,7 @@ function startTranscription(track, options, onProgress) {
         if (useVocalIsolation) args.push("--vocal_model", vocalModelPath);
         if (tmpAlignFile) args.push("--align_lyrics_file", tmpAlignFile);
         if (debugTracePath) args.push("--debug_trace", debugTracePath);
+        if (collectMetrics) args.push("--collect_metrics");
 
         const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
         activeProc = proc;

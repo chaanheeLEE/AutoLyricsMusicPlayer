@@ -279,6 +279,8 @@ function registerTranscriptionIpc({
     // Layer 2: 로컬 강제 정렬 vs 일반 Whisper STT 실행
     const useForcedAlign = resolvedPlain.alignLyricsLines.length > 0;
     const workerOptions = { ...options };
+    delete workerOptions.debugTracePath;
+    delete workerOptions.collectMetrics;
     if (useForcedAlign) {
       workerOptions.alignLyricsLines = resolvedPlain.alignLyricsLines;
       // ADR-02: 강제 정렬 시에는 보컬 분리 자동 우회 (0.008s 차이 대비 2배 속도 저하 방지)

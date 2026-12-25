@@ -728,3 +728,31 @@ test("lyrics-ipc defaults export path to audio basename and track-ipc checks/rel
   const statusBatchRes = await ipcMain.invoke(IPC_CHANNELS.LYRICS_CACHE_STATUS_BATCH, ["old-key"]);
   assert.deepEqual(statusBatchRes, { "old-key": { kind: "synced", label: "Y", tooltip: "싱크 완료" } });
 });
+
+test("transcription-ipc strips CLI-only debugTracePath and collectMetrics options from Renderer payloads", async () => {
+  let capturedWorkerOptions = null;
+  const { ipcMain } = createHarness({
+    startTranscription: (_track, workerOpts) => {
+      capturedWorkerOptions = workerOpts;
+      return {
+        promise: Promise.resolve([{ id: "align_001", start: 1, end: 2, text: "line 1", confidence: 0.9 }]),
+        cancel() {}
+      };
+    }
+  });
+
+  const res = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/audio/ok.mp3", title: "Safe Track" },
+    options: {
+      debugTracePath: "C:\\temp\\forbidden.json",
+      collectMetrics: true,
+      alignLyricsLines: ["line 1"]
+    }
+  });
+
+  assert.equal(res.ok, true);
+  assert.ok(capturedWorkerOptions);
+  assert.equal("debugTracePath" in capturedWorkerOptions, false);
+  assert.equal("collectMetrics" in capturedWorkerOptions, false);
+  assert.deepEqual(capturedWorkerOptions.alignLyricsLines, ["line 1"]);
+});

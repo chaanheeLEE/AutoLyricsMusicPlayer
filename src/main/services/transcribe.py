@@ -42,6 +42,7 @@ def parse_args(argv=None):
     parser.add_argument("--vocal_model", default=None, help="Optional ONNX MDX-Net vocal separation model path")
     parser.add_argument("--align_lyrics_file", default=None, help="Optional JSON file path containing official plain lyric lines for forced alignment")
     parser.add_argument("--debug_trace", default=None, help="Optional JSON file path to dump forced alignment diagnostic trace events")
+    parser.add_argument("--collect_metrics", action="store_true", help="Collect peak RSS and GPU VRAM metrics on completion")
     return parser.parse_args(argv)
 
 
@@ -630,6 +631,7 @@ def collect_memory_metrics(resolved_device):
                 text=True,
                 timeout=2,
                 check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if platform.system() == "Windows" else 0,
             )
             if proc.returncode == 0 and proc.stdout:
                 target_pid = str(os.getpid())
@@ -679,23 +681,26 @@ def run_forced_alignment(target_model, audio_input, resolved_device, args, offic
         )
     finally:
         if debug_trace_path and trace_events is not None:
-            parent_dir = os.path.dirname(os.path.abspath(debug_trace_path))
-            if parent_dir:
-                os.makedirs(parent_dir, exist_ok=True)
-            with open(debug_trace_path, "w", encoding="utf-8") as trace_fh:
-                json.dump(
-                    {
-                        "version": 1,
-                        "audioPath": args.audio_path,
-                        "model": args.model,
-                        "device": resolved_device,
-                        "language": detected_lang,
-                        "events": trace_events,
-                    },
-                    trace_fh,
-                    ensure_ascii=False,
-                    indent=2,
-                )
+            try:
+                parent_dir = os.path.dirname(os.path.abspath(debug_trace_path))
+                if parent_dir:
+                    os.makedirs(parent_dir, exist_ok=True)
+                with open(debug_trace_path, "w", encoding="utf-8") as trace_fh:
+                    json.dump(
+                        {
+                            "version": 1,
+                            "audioPath": args.audio_path,
+                            "model": args.model,
+                            "device": resolved_device,
+                            "language": detected_lang,
+                            "events": trace_events,
+                        },
+                        trace_fh,
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+            except Exception as trace_exc:
+                emit_fn({"type": "info", "message": f"Failed to write debug trace: {trace_exc}"})
     return lines, detected_lang
 
 
@@ -793,7 +798,10 @@ def main():
         for line in lines:
             emit(line)
 
-        peak_rss_mb, peak_vram_mb = collect_memory_metrics(resolved_device)
+        if getattr(args, "collect_metrics", False) or getattr(args, "debug_trace", None):
+            peak_rss_mb, peak_vram_mb = collect_memory_metrics(resolved_device)
+        else:
+            peak_rss_mb, peak_vram_mb = None, None
         emit({
             "type": "done",
             "count": len(lines),
