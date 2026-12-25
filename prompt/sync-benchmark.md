@@ -6,7 +6,7 @@
 
 ## 현재 대표 기준선 (`benchmark/` 로컬 · 수치는 [docs/sync-benchmark.md](../docs/sync-benchmark.md) 요약표가 단일 출처)
 - Gemini 2단계 기준선: `benchmark/a3-chorus-fix-pipeline-small-align.json`
-- 강제 정렬 최신 기준선(`현행 기준선` 행): `benchmark/a4-forced-align-small-v2.json`
+- 강제 정렬 최신 기준선(`현행 기준선` 행): `benchmark/golden-softskip2-only-small.json`
 - 기준선이 바뀌면 `docs/sync-benchmark.md` 표를 갱신하고, 이 파일의 파일명만 맞춥니다(수치는 여기에 복제하지 않습니다).
 
 ---
@@ -15,7 +15,7 @@
 
 ```text
 목표 실험: [예: Whisper base vs small 강제 정렬 정확도·속도 비교 / 후처리 임계값 튜닝]
-기준 파일: benchmark/a4-forced-align-small-v2.json
+기준 파일: benchmark/golden-softskip2-only-small.json
 
 아래 절차대로 정량 실험을 진행해줘.
 
@@ -24,7 +24,7 @@
 2. 테스트 & 벤치마크 실행
    - 코드 변경이 있었다면 먼저 py_compile / npm run check / npm test 통과 확인
    - node scripts/eval-sync.js run --dir out/benchmark-kit --model <모델> [--forced-align] --out benchmark/<실험명>.json 실행
-   - node scripts/eval-sync.js compare --base benchmark/a4-forced-align-small-v2.json --curr benchmark/<실험명>.json 실행
+   - node scripts/eval-sync.js compare --base benchmark/golden-softskip2-only-small.json --curr benchmark/<실험명>.json 실행
 3. 결과 보고 (사실만 수치로)
    - 전체 지표 비교표: Start MAE, Median, P90, Max, ±0.3s, ±0.5s, ±1.0s, 총 Latency (확장 지표 도입 시 대형 이탈 줄 수, 앱 저신뢰 경고, RAM/VRAM, STT 모드 CER·비보컬 환각 줄 수 포함)
    - 트랙별 비교표 (골든 셋 01~06 전 트랙; 실사용 실패 곡셋 병행 시 실패 셋 결과도 별도 표로 구분)
