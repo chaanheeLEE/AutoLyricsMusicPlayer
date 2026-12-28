@@ -19,6 +19,7 @@ const {
   downloadFileWithRedirects,
   isCancelledError
 } = require("../helpers/download-helper");
+const { terminateChildProcess } = require("./transcription-worker");
 
 // 공식 릴리즈 최신(latest) Assets 또는 환경변수 오버라이드 URL
 const GITHUB_REPO = "chaanheeLEE/AutoLyricsMusicPlayer";
@@ -65,6 +66,7 @@ const SAFE_DLL_EXTRACT_SCRIPT = [
 ].join("; ");
 
 let activeAbortController = null;
+let activeExtractProc = null;
 let isDownloading = false;
 
 function getNvidiaDir() {
@@ -91,7 +93,7 @@ function detectNvidiaGpu() {
       "-NoProfile",
       "-Command",
       "(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join '; '"
-    ], { timeout: 3000 }, (err, stdout) => {
+    ], { timeout: 3000, windowsHide: true }, (err, stdout) => {
       let gpuName = null;
       let hasNvidia = hasNvcuda;
 
@@ -188,7 +190,8 @@ async function downloadCudaPack(onProgress) {
   }
 
   isDownloading = true;
-  activeAbortController = new AbortController();
+  const myController = new AbortController();
+  activeAbortController = myController;
 
   const nvidiaDir = getNvidiaDir();
   const tempZip = path.join(os.tmpdir(), `cuda_pack_${Date.now()}.zip`);
@@ -202,7 +205,7 @@ async function downloadCudaPack(onProgress) {
       expectedSha256 = process.env.CUDA_PACK_SHA256.trim().toLowerCase();
     } else if (CUDA_PACK_URL === DEFAULT_CUDA_PACK_URL) {
       await downloadFileWithRedirects(DEFAULT_SHA256SUMS_URL, tempSums, {
-        signal: activeAbortController.signal
+        signal: myController.signal
       });
       const sumsText = await fs.readFile(tempSums, "utf8");
       expectedSha256 = parseSha256Sums(sumsText, CUDA_PACK_FILENAME);
@@ -221,9 +224,15 @@ async function downloadCudaPack(onProgress) {
       onProgress,
       formatProgressMessage: ({ downloadedBytes, totalBytes }) =>
         `GPU 가속 팩 다운로드 중: ${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}`,
-      signal: activeAbortController.signal,
+      signal: myController.signal,
       expectedSha256
     });
+
+    if (myController.signal.aborted) {
+      const cancelErr = new Error("cancelled");
+      cancelErr.cancelled = true;
+      throw cancelErr;
+    }
 
     onProgress({
       stage: "extracting",
@@ -233,7 +242,7 @@ async function downloadCudaPack(onProgress) {
 
     // 경로 문자열 보간 없이 환경변수 전달 + Zip-Slip / .dll 화이트리스트 검증 해제
     await new Promise((resolve, reject) => {
-      execFile(
+      const proc = execFile(
         "powershell",
         ["-NoProfile", "-Command", SAFE_DLL_EXTRACT_SCRIPT],
         {
@@ -246,10 +255,19 @@ async function downloadCudaPack(onProgress) {
           }
         },
         (err) => {
+          if (activeExtractProc === proc) {
+            activeExtractProc = null;
+          }
+          if (myController.signal.aborted) {
+            const cancelErr = new Error("cancelled");
+            cancelErr.cancelled = true;
+            return reject(cancelErr);
+          }
           if (err) return reject(new Error(`압축 해제 실패: ${err.message}`));
           resolve();
         }
       );
+      activeExtractProc = proc;
     });
 
     const status = await getCudaStatus();
@@ -262,7 +280,7 @@ async function downloadCudaPack(onProgress) {
 
     return { ok: true, status };
   } catch (err) {
-    if (isCancelledError(err)) {
+    if (isCancelledError(err, myController.signal)) {
       onProgress({ stage: "cancelled", message: "다운로드가 취소되었습니다." });
       return { ok: false, error: "cancelled" };
     }
@@ -270,8 +288,10 @@ async function downloadCudaPack(onProgress) {
   } finally {
     try { await fs.unlink(tempZip); } catch {}
     try { await fs.unlink(tempSums); } catch {}
-    isDownloading = false;
-    activeAbortController = null;
+    if (activeAbortController === myController) {
+      isDownloading = false;
+      activeAbortController = null;
+    }
   }
 }
 
@@ -281,8 +301,10 @@ async function downloadCudaPack(onProgress) {
 function cancelCudaDownload() {
   if (activeAbortController) {
     activeAbortController.abort();
-    isDownloading = false;
-    activeAbortController = null;
+    if (activeExtractProc) {
+      terminateChildProcess(activeExtractProc);
+      activeExtractProc = null;
+    }
     return { ok: true };
   }
   return { ok: false, message: "진행 중인 다운로드가 없습니다." };

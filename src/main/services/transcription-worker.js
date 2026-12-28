@@ -82,8 +82,13 @@ function hasFasterWhisper(pythonCmd) {
   }
 }
 
+let cachedPythonPath = null;
+
 /** Resolve python binary — dedicated lyrics_player conda env first, then PATH, then common conda/venv locations. */
 function resolvePython() {
+  if (cachedPythonPath) {
+    return cachedPythonPath;
+  }
   const { existsSync } = require("node:fs");
   const condaRoots = [
     path.join(os.homedir(), "miniconda3"),
@@ -98,11 +103,13 @@ function resolvePython() {
   const dedicatedEnvs = condaRoots.map((root) => path.join(root, "envs", "lyrics_player", "python.exe"));
   for (const envPy of dedicatedEnvs) {
     if (existsSync(envPy) && hasFasterWhisper(envPy)) {
+      cachedPythonPath = envPy;
       return envPy;
     }
   }
   for (const cmd of ["python", "python3"]) {
     if (hasFasterWhisper(cmd)) {
+      cachedPythonPath = cmd;
       return cmd;
     }
   }
@@ -114,6 +121,7 @@ function resolvePython() {
   ];
   for (const c of candidates) {
     if (existsSync(c) && hasFasterWhisper(c)) {
+      cachedPythonPath = c;
       return c;
     }
   }
@@ -126,13 +134,14 @@ function resolvePython() {
 
 function runFfmpeg(ffmpegBin, args, onSpawn = null) {
   return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpegBin, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const proc = spawn(ffmpegBin, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     if (typeof onSpawn === "function") {
       onSpawn(proc);
     }
 
+    proc.stderr.setEncoding("utf8");
     let stderr = "";
-    proc.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+    proc.stderr.on("data", (chunk) => { stderr += chunk; });
 
     proc.on("close", (code) => {
       if (code === 0) {
@@ -229,10 +238,26 @@ function startTranscription(track, options, onProgress) {
     }
   };
 
+  async function unlinkWithRetry(filePath) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await fs.unlink(filePath);
+        return;
+      } catch (err) {
+        if (err?.code === "ENOENT") return;
+        if ((err?.code === "EBUSY" || err?.code === "EPERM") && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 150));
+          continue;
+        }
+        return;
+      }
+    }
+  }
+
   async function cleanup() {
-    try { await fs.unlink(tmpWav); } catch { /* ignore */ }
+    await unlinkWithRetry(tmpWav);
     if (tmpAlignFile) {
-      try { await fs.unlink(tmpAlignFile); } catch { /* ignore */ }
+      await unlinkWithRetry(tmpAlignFile);
     }
   }
 
@@ -311,16 +336,18 @@ function startTranscription(track, options, onProgress) {
         if (debugTracePath) args.push("--debug_trace", debugTracePath);
         if (collectMetrics) args.push("--collect_metrics");
 
-        const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+        const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
         activeProc = proc;
         if (cancelled) {
           terminateChildProcess(proc);
         }
 
+        proc.stdout.setEncoding("utf8");
+        proc.stderr.setEncoding("utf8");
         let stderrBuf = "";
         let stdoutBuf = "";
         let lastPythonError = null;
-        proc.stderr.on("data", (chunk) => { stderrBuf += chunk.toString(); });
+        proc.stderr.on("data", (chunk) => { stderrBuf += chunk; });
 
         const processStdoutLine = (raw) => {
           const trimmed = raw.trim();
@@ -418,4 +445,4 @@ function startTranscription(track, options, onProgress) {
   };
 }
 
-module.exports = { startTranscription, resolveFfmpeg, resolvePython, hasFasterWhisper };
+module.exports = { startTranscription, resolveFfmpeg, resolvePython, terminateChildProcess, hasFasterWhisper };

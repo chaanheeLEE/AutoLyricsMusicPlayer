@@ -20,14 +20,17 @@ function registerWindowSettingsIpc({
   mediaHelper
 }) {
   ipcMain.handle(IPC_CHANNELS.FLOATING_TOGGLE, async (_event, shouldShow) => {
-    const win = await windowManager.createFloatingWindow();
-
-    if (shouldShow) {
-      win.showInactive();
-    } else {
-      win.hide();
+    if (!shouldShow) {
+      const existing = windowManager.getFloatingWindow();
+      if (!existing || existing.isDestroyed()) {
+        return false;
+      }
+      existing.hide();
+      return existing.isVisible();
     }
 
+    const win = await windowManager.createFloatingWindow();
+    win.showInactive();
     return win.isVisible();
   });
 

@@ -149,6 +149,7 @@ function registerTrackIpc({ ipcMain, dialog, windowManager, cacheManager, mediaH
               embeddedPlainLyrics: oldCache.embeddedPlainLyrics || null,
               plainLyricsSource: oldCache.plainLyricsSource || null,
               hasEmbeddedLyrics: oldCache.hasEmbeddedLyrics,
+              syncReviewed: Boolean(oldCache.syncReviewed),
               metadata: oldCache.metadata || { source: "local" }
             });
           }

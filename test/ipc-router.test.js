@@ -849,3 +849,104 @@ test("IPC security boundaries reject traversal modelId, non-audio embed paths, a
   ipcMain.emitOn(IPC_CHANNELS.FLOATING_SET_IGNORE_MOUSE, "not-bool", { forward: true });
   assert.equal(floatingWindow.ignoreMouseCalls.length, 0);
 });
+
+test("Batch C stability: shutdownAll, lazy floating hide, relocate syncReviewed, and transcription-ipc leak guards", async () => {
+  let modelCancelled = 0;
+  let cudaCancelled = 0;
+  let vocalCancelled = 0;
+  let floatingCreated = 0;
+  const savedRelocates = [];
+
+  const { ipcMain, controls } = createHarness({
+    windowManager: {
+      getMainWindow: () => createMockWindow(),
+      getFloatingWindow: () => null,
+      createFloatingWindow: async () => {
+        floatingCreated += 1;
+        return createMockWindow();
+      },
+      applyVisualsToFloating: () => {}
+    },
+    modelManager: {
+      listModels: async () => [],
+      downloadModel: async () => ({ ok: true }),
+      cancelDownload: () => { modelCancelled += 1; return { ok: true }; },
+      deleteModel: async () => ({ ok: true })
+    },
+    cudaManager: {
+      getCudaStatus: async () => ({ installed: false }),
+      downloadCudaPack: async () => ({ ok: true }),
+      cancelCudaDownload: () => { cudaCancelled += 1; return { ok: true }; },
+      deleteCudaPack: async () => ({ ok: true })
+    },
+    vocalModelManager: {
+      getVocalModelStatus: async () => ({ installed: false }),
+      downloadVocalModel: async () => ({ ok: true }),
+      cancelVocalModelDownload: () => { vocalCancelled += 1; return { ok: true }; },
+      deleteVocalModel: async () => ({ ok: true })
+    },
+    dialog: {
+      showOpenDialog: async () => ({ canceled: false, filePaths: ["/new/song.mp3"] }),
+      showSaveDialog: async () => ({ canceled: true, filePath: null })
+    },
+    fs: {
+      stat: async (p) => {
+        if (p.includes("locked")) {
+          const err = new Error("EACCES");
+          err.code = "EACCES";
+          throw err;
+        }
+        return { size: 100, mtimeMs: 1 };
+      }
+    },
+    cacheManager: {
+      getTrackCacheKey: () => "new-key",
+      loadLyricsCache: async (t) => (
+        t.cacheKey === "old-key"
+          ? { lyrics: [{ start: 1, end: 2, text: "A" }], syncReviewed: true, metadata: { source: "forced_align" } }
+          : null
+      ),
+      saveLyricsCache: async (payload) => { savedRelocates.push(payload); return { ok: true }; },
+      getLyricsCacheStatuses: async () => ({}),
+      deleteTrackCache: async () => ({ ok: true }),
+      clearLyricsCache: async () => ({ ok: true })
+    },
+    startTranscription: () => {
+      throw new Error("sync_spawn_boom");
+    }
+  });
+
+  // 1) shutdownAll cancels all active downloads
+  controls.shutdownAll();
+  assert.equal(modelCancelled, 1);
+  assert.equal(cudaCancelled, 1);
+  assert.equal(vocalCancelled, 1);
+
+  // 2) FLOATING_TOGGLE(false) does not create a hidden window when none exists
+  assert.equal(await ipcMain.invoke(IPC_CHANNELS.FLOATING_TOGGLE, false), false);
+  assert.equal(floatingCreated, 0);
+
+  // 3) TRACK_RELOCATE preserves syncReviewed
+  const relocateRes = await ipcMain.invoke(IPC_CHANNELS.TRACK_RELOCATE, {
+    path: "/old/song.mp3",
+    cacheKey: "old-key"
+  });
+  assert.equal(relocateRes.ok, true);
+  assert.equal(savedRelocates[0].syncReviewed, true);
+
+  // 4) Non-ENOENT stat failure returns error instead of proceeding
+  const statFailRes = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/audio/locked.mp3" },
+    options: {}
+  });
+  assert.equal(statFailRes.ok, false);
+  assert.equal(statFailRes.errorCode, "EACCES");
+
+  // 5) Synchronous startTranscription throw resolves cleanly without leaking activeTranscriptionJob
+  const boomRes = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/audio/ok.mp3" },
+    options: { lrclibPreLookup: false }
+  });
+  assert.equal(boomRes.ok, false);
+  assert.match(boomRes.error, /sync_spawn_boom/);
+});

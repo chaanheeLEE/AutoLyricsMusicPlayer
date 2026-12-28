@@ -911,3 +911,56 @@ test("scrapeLyrics forwards timeoutMs and filters mismatched candidates when str
   assert.equal(matchesTrackMetadata(track, { artistName: "Luna Park", trackName: "Midnight Bloom" }, 20), false);
   assert.equal(matchesTrackMetadata(track, { artistName: "Luna Park", trackName: "Midnight Bloom" }, 4), true);
 });
+
+test("alignAndInterpolateLyrics rejects whitespace API key and filters out-of-range/duplicate official_index", async () => {
+  const blankRes = await alignAndInterpolateLyrics({
+    track: { title: "Song", duration: 60 },
+    whisperLyrics: [{ id: "line_001", start: 0, end: 2, text: "Hello" }],
+    settings: { geminiApiKey: "   " }
+  });
+  assert.deepEqual(blankRes, { ok: false, error: "missing_api_key" });
+
+  const invalidOnlyRes = await alignAndInterpolateLyrics(
+    {
+      track: { title: "Song", duration: 60 },
+      whisperLyrics: [{ id: "line_001", start: 0, end: 2, text: "Hello" }],
+      settings: { geminiApiKey: "valid-key" },
+      embeddedLyricsLines: ["Line 1", "Line 2"]
+    },
+    {
+      deps: {
+        alignLyricsWithGemini: async () => [
+          { official_index: -1, whisper_id: "line_001" },
+          { official_index: 99, whisper_id: "line_001" },
+          { official_index: 1.5, whisper_id: "line_001" }
+        ]
+      }
+    }
+  );
+  assert.equal(invalidOnlyRes.warning, "fallback_to_whisper");
+  assert.equal(invalidOnlyRes.errorCode, "no_valid_matches");
+
+  const dedupRes = await alignAndInterpolateLyrics(
+    {
+      track: { title: "Song", duration: 60 },
+      whisperLyrics: [
+        { id: "line_001", start: 1, end: 3, text: "Line 1" },
+        { id: "line_002", start: 4, end: 6, text: "Line 2" }
+      ],
+      settings: { geminiApiKey: "valid-key" },
+      embeddedLyricsLines: ["Line 1", "Line 2"]
+    },
+    {
+      deps: {
+        alignLyricsWithGemini: async () => [
+          { official_index: 0, whisper_id: "line_001" },
+          { official_index: 0, whisper_id: "line_002" },
+          { official_index: 99, whisper_id: "line_002" }
+        ]
+      }
+    }
+  );
+  assert.equal(dedupRes.ok, true);
+  assert.equal(dedupRes.matchedCount, 1);
+  assert.equal(dedupRes.totalCount, 2);
+});

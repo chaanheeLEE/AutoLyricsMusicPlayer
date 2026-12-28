@@ -20,7 +20,7 @@ const { resolveFfmpeg } = require("./transcription-worker");
 // ─────────────────────────────────────────────────────────────────────────────
 function parseLrc(lrcText) {
   const lines = lrcText.split("\n");
-  const timeRegex = /\[(\d{2}):(\d{2})\.(\d{2,3})\]/g;
+  const timeRegex = /\[(\d{1,3}):(\d{2})[.:](\d{2,3})\]/g;
   const result = [];
 
   for (const line of lines) {
@@ -40,7 +40,7 @@ function parseLrc(lrcText) {
     timeRegex.lastIndex = 0;
 
     // 타임스탬프를 모두 제거한 순수 가사 텍스트
-    const text = trimmed.replace(/\[\d{2}:\d{2}\.\d{2,3}\]/g, "").trim();
+    const text = trimmed.replace(/\[\d{1,3}:\d{2}[.:]\d{2,3}\]/g, "").trim();
     if (!text || timestamps.length === 0) continue;
 
     // 같은 텍스트에 여러 타임스탬프가 붙을 수 있음 (멀티 타임스탬프 지원)
@@ -111,7 +111,7 @@ function parseFfmetadata(rawOutput) {
       if (eqIdx !== -1) {
         currentKey = line.slice(0, eqIdx).trim();
         const valPart = line.slice(eqIdx + 1);
-        if (valPart.endsWith("\\")) {
+        if (/(?<!\\)(?:\\\\)*\\$/.test(valPart)) {
           currentValue = valPart.slice(0, -1) + "\n";
         } else {
           tags[currentKey] = unescapeFfmetadata(valPart);
@@ -120,7 +120,7 @@ function parseFfmetadata(rawOutput) {
         }
       }
     } else {
-      if (line.endsWith("\\")) {
+      if (/(?<!\\)(?:\\\\)*\\$/.test(line)) {
         currentValue += line.slice(0, -1) + "\n";
       } else {
         currentValue += line;
@@ -152,8 +152,9 @@ function readEmbeddedLyricsViaFfmpeg(trackPath) {
       "-i", trackPath,
       "-f", "ffmetadata",
       "-"
-    ], { stdio: ["ignore", "pipe", "ignore"] });
+    ], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
 
+    proc.stdout.setEncoding("utf8");
     let output = "";
     proc.stdout.on("data", (chunk) => { output += chunk; });
 

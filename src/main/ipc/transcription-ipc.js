@@ -145,7 +145,7 @@ function registerTranscriptionIpc({
       }
     };
 
-    if (!track?.path) {
+    if (typeof track?.path !== "string" || !track.path.trim()) {
       return { ok: false, error: "missing_track_path" };
     }
 
@@ -159,6 +159,11 @@ function registerTranscriptionIpc({
           error: "원본 음원 파일을 찾을 수 없습니다."
         };
       }
+      return {
+        ok: false,
+        errorCode: err?.code || "stat_failed",
+        error: "음원 파일에 접근할 수 없습니다."
+      };
     }
 
     if (myStartSeq !== startSeq) {
@@ -301,7 +306,15 @@ function registerTranscriptionIpc({
     } else {
       delete workerOptions.alignLyricsLines;
       if (workerOptions.vocalIsolation) {
-        const vocalStatus = await vocalModelManager.getVocalModelStatus();
+        let vocalStatus;
+        try {
+          vocalStatus = await vocalModelManager.getVocalModelStatus();
+        } catch (err) {
+          if (activeTranscriptionJob === jobHolder) {
+            activeTranscriptionJob = null;
+          }
+          return { ok: false, error: err?.message || "vocal_status_failed" };
+        }
         if (jobCancelled || abortController.signal.aborted) {
           if (activeTranscriptionJob === jobHolder) {
             activeTranscriptionJob = null;
@@ -317,11 +330,19 @@ function registerTranscriptionIpc({
     }
 
     return new Promise((resolve) => {
-      jobHolder.job = startTranscription(track, workerOptions, (msg) => {
-        if (!jobCancelled) {
-          sendJobProgress(jobHolder, msg);
+      try {
+        jobHolder.job = startTranscription(track, workerOptions, (msg) => {
+          if (!jobCancelled) {
+            sendJobProgress(jobHolder, msg);
+          }
+        });
+      } catch (err) {
+        if (activeTranscriptionJob === jobHolder) {
+          activeTranscriptionJob = null;
         }
-      });
+        resolve({ ok: false, error: err?.message || "transcription_start_failed" });
+        return;
+      }
 
       jobHolder.job.promise
         .then((lines) => {

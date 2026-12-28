@@ -136,7 +136,7 @@ async function extractTrackMetadata(audioPath, providedCacheKey) {
   const fileName = path.basename(audioPath);
   const fallback = parseFilenameFallback(fileName);
 
-  const buildFallbackResult = (tech = {}) => ({
+  const buildFallbackResult = (tech = {}, loaded = true) => ({
     fileName,
     title: fallback.title,
     artist: fallback.artist || "-",
@@ -152,7 +152,7 @@ async function extractTrackMetadata(audioPath, providedCacheKey) {
     bitrate: tech.bitrate || "",
     codec: tech.codec || "",
     sampleRate: tech.sampleRate || "",
-    metadataLoaded: true
+    metadataLoaded: loaded
   });
 
   // 3. FFmpeg 메타데이터 및 스트림 정보 추출
@@ -161,24 +161,44 @@ async function extractTrackMetadata(audioPath, providedCacheKey) {
     try {
       ffmpegBin = resolveFfmpeg();
     } catch {
-      const fb = buildFallbackResult();
-      metadataRamCache.set(cacheKey, fb);
-      return resolve(fb);
+      return resolve(buildFallbackResult({}, false));
     }
+
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      resolve(value);
+    };
 
     const proc = spawn(ffmpegBin, [
       "-hide_banner",
       "-i", audioPath,
       "-f", "ffmetadata",
       "-"
-    ], { stdio: ["ignore", "pipe", "pipe"] });
+    ], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+
+    proc.stdout.setEncoding("utf8");
+    proc.stderr.setEncoding("utf8");
+
+    const timeoutId = setTimeout(() => {
+      try { proc.kill(); } catch { /* ignore */ }
+      finish(buildFallbackResult({}, false));
+    }, 15000);
 
     let stdoutText = "";
     let stderrText = "";
-    proc.stdout.on("data", (chunk) => { stdoutText += chunk.toString("utf8"); });
-    proc.stderr.on("data", (chunk) => { stderrText += chunk.toString("utf8"); });
+    proc.stdout.on("data", (chunk) => { stdoutText += chunk; });
+    proc.stderr.on("data", (chunk) => { stderrText += chunk; });
 
-    proc.on("close", async () => {
+    proc.on("close", async (code) => {
+      if (settled) return;
+      if (code !== 0) {
+        finish(buildFallbackResult(parseStreamTechnicalInfo(stderrText), false));
+        return;
+      }
+
       const tech = parseStreamTechnicalInfo(stderrText);
       const rawTags = parseFfmetadata(stdoutText);
       const lowerTags = {};
@@ -225,13 +245,11 @@ async function extractTrackMetadata(audioPath, providedCacheKey) {
         console.warn(`[Metadata Cache] Save failed: ${e.message}`);
       }
 
-      resolve(metadata);
+      finish(metadata);
     });
 
     proc.on("error", () => {
-      const fb = buildFallbackResult();
-      metadataRamCache.set(cacheKey, fb);
-      resolve(fb);
+      finish(buildFallbackResult({}, false));
     });
   });
 }
@@ -266,21 +284,53 @@ async function extractAlbumArt(audioPath, providedCacheKey) {
       return resolve(null);
     }
 
+    const MAX_ALBUM_ART_BYTES = 10 * 1024 * 1024;
+    let settled = false;
+    let abortedForLimit = false;
+    let totalBytes = 0;
+
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      resolve(value);
+    };
+
     const proc = spawn(ffmpegBin, [
       "-y",
       "-i", audioPath,
       "-an",
+      "-frames:v", "1",
       "-c:v", "copy",
       "-f", "image2pipe",
       "-"
-    ], { stdio: ["ignore", "pipe", "ignore"] });
+    ], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+
+    const timeoutId = setTimeout(() => {
+      abortedForLimit = true;
+      try { proc.kill(); } catch { /* ignore */ }
+      finish(null);
+    }, 15000);
 
     let chunks = [];
     proc.stdout.on("data", (chunk) => {
+      if (settled) return;
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_ALBUM_ART_BYTES) {
+        abortedForLimit = true;
+        chunks = [];
+        try { proc.kill(); } catch { /* ignore */ }
+        finish(null);
+        return;
+      }
       chunks.push(chunk);
     });
 
     proc.on("close", async (code) => {
+      if (settled || abortedForLimit) {
+        finish(null);
+        return;
+      }
       if (code === 0 && chunks.length > 0) {
         const buffer = Buffer.concat(chunks);
         let mime = "image/jpeg";
@@ -300,16 +350,16 @@ async function extractAlbumArt(audioPath, providedCacheKey) {
           console.warn(`[AlbumArt Cache] Save failed: ${e.message}`);
         }
 
-        resolve(dataUrl);
+        finish(dataUrl);
       } else {
         // 이미지 없는 경우 null을 RAM에 저장하여 반복 시도 방지
         albumArtRamCache.set(cacheKey, null);
-        resolve(null);
+        finish(null);
       }
     });
 
     proc.on("error", () => {
-      resolve(null);
+      finish(null);
     });
   });
 }

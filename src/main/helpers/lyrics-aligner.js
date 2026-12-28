@@ -736,7 +736,7 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
   const apiKey = settings?.geminiApiKey;
   const maxDuration = (track?.duration && !isNaN(track.duration) && track.duration > 0) ? Number(track.duration) : null;
 
-  if (!apiKey) {
+  if (typeof apiKey !== "string" || !apiKey.trim()) {
     return { ok: false, error: "missing_api_key" };
   }
   if (!whisperLyrics || whisperLyrics.length === 0) {
@@ -779,7 +779,7 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
     failureStage = "gemini";
     emitProgress({ type: "progress", stage: "align_gemini", percent: 0.55 });
     const geminiModel = settings?.geminiModel || "gemini-3.5-flash-lite";
-    const alignment = await alignFn(apiKey, officialLines, whisperLyrics, geminiModel, maxDuration, {
+    const rawAlignment = await alignFn(apiKey, officialLines, whisperLyrics, geminiModel, maxDuration, {
       signal,
       onFallback: ({ fromModel, toModel }) => {
         console.warn(`[Aligner] Model ${fromModel} overloaded/unavailable, falling back to ${toModel}`);
@@ -792,6 +792,19 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
     }
 
     failureStage = "matching";
+    const seenOfficialIndices = new Set();
+    const alignment = (Array.isArray(rawAlignment) ? rawAlignment : []).filter((item) => {
+      const idx = item?.official_index;
+      if (!Number.isInteger(idx) || idx < 0 || idx >= officialLines.length) {
+        return false;
+      }
+      if (seenOfficialIndices.has(idx)) {
+        return false;
+      }
+      seenOfficialIndices.add(idx);
+      return true;
+    });
+
     const whisperMap = new Map();
     whisperLyrics.forEach(item => whisperMap.set(item.id, item));
 

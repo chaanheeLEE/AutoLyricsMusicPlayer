@@ -134,7 +134,15 @@ async function saveLyricsCache(payload) {
   }
 
   await ensureCacheDir();
-  const existing = lyricsRamCache.get(payload.track.cacheKey);
+  let existing = lyricsRamCache.get(payload.track.cacheKey);
+  if (existing === undefined) {
+    try {
+      const raw = await fs.readFile(getCachePath(payload.track.cacheKey), "utf8");
+      existing = JSON.parse(raw);
+    } catch {
+      existing = null;
+    }
+  }
   const isEmbeddedSource = isEmbeddedAudioSource(payload.metadata?.source);
   const hasEmbeddedLyrics = typeof payload.hasEmbeddedLyrics === "boolean"
     ? payload.hasEmbeddedLyrics

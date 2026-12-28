@@ -144,6 +144,8 @@ def align_token_batch(
     for toks, text in zip(line_token_lists, line_texts):
         if not toks:
             toks = tokenizer.encode(" ") or [tokenizer.eot - 1]
+        if len(toks) > 380:
+            toks = toks[:380]
         if batch_tokens and len(batch_tokens) + len(toks) > max_batch_tokens:
             break
         start_idx = len(batch_tokens)
@@ -235,7 +237,11 @@ def refine_long_interlude_boundaries(
         if curr["confidence"] >= low_conf_threshold:
             continue
 
-        prev_end = results[i - 1]["end"] if (i > 0 and results[i - 1] is not None) else 0.0
+        prev_end = 0.0
+        for p_idx in range(i - 1, -1, -1):
+            if results[p_idx] is not None:
+                prev_end = results[p_idx]["end"]
+                break
         probe_seek = max(prev_end, nxt["start"] - 12.0)
         if probe_seek >= nxt["start"] - 1.5 or probe_seek >= duration - 2.0:
             continue
@@ -715,7 +721,7 @@ def forced_align_lyrics(
             count = i - start_none
             has_next_anchor = (i < total_lines and results[i] is not None)
             if has_next_anchor:
-                next_start = max(0.0, min(duration, results[i]["start"]))
+                next_start = max(prev_end, min(duration, results[i]["start"]))
                 if prev_end == 0.0 or (next_start - prev_end) > count * 4.5:
                     span_start = max(prev_end, next_start - count * 2.5)
                 else:
@@ -751,7 +757,7 @@ def forced_align_lyrics(
                         "text": clean_lines[k],
                         "confidence": 0.0,
                     }
-                prev_end = results[i - 1]["end"]
+                prev_end = max(prev_end, results[i - 1]["end"])
             else:
                 step_dur = max(0.4, (span_end - span_start) / count)
                 cursor = span_start

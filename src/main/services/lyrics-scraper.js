@@ -61,8 +61,17 @@ function fetchLrclibJson(url, { signal, timeoutMs = 12000, allowNotFound = false
         return;
       }
 
+      const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+      let totalBytes = 0;
       let data = "";
+      res.setEncoding("utf8");
       res.on("data", (chunk) => {
+        totalBytes += Buffer.byteLength(chunk, "utf8");
+        if (totalBytes > MAX_RESPONSE_BYTES) {
+          req.destroy();
+          finish(new Error("LRCLIB response exceeded size limit"));
+          return;
+        }
         data += chunk;
       });
 
