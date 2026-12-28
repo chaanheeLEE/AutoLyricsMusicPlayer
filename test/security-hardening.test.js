@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const Module = require("node:module");
 const os = require("node:os");
 const path = require("node:path");
@@ -124,4 +125,44 @@ test("alignAndInterpolateLyrics omits stack traces and redacts API keys from ret
   assert.equal(res.errorDetail.includes(secretKey), false);
   assert.equal(res.errorMessage.includes(secretKey), false);
   assert.match(res.errorDetail, /\*\*\*/);
+});
+
+test("renderer CSS and HTML exclude external font CDN URLs and enforce local CSP", () => {
+  const variablesCssPath = path.join(__dirname, "..", "src", "renderer", "css", "variables.css");
+  const indexHtmlPath = path.join(__dirname, "..", "src", "renderer", "index.html");
+  const floatingHtmlPath = path.join(__dirname, "..", "src", "renderer", "floating.html");
+
+  const variablesCss = fs.readFileSync(variablesCssPath, "utf8");
+  const indexHtml = fs.readFileSync(indexHtmlPath, "utf8");
+  const floatingHtml = fs.readFileSync(floatingHtmlPath, "utf8");
+
+  for (const [label, content] of [
+    ["variables.css", variablesCss],
+    ["index.html", indexHtml],
+    ["floating.html", floatingHtml],
+  ]) {
+    assert.equal(content.includes("cdn.jsdelivr.net"), false, `${label} must not reference cdn.jsdelivr.net`);
+    assert.doesNotMatch(
+      content,
+      /@import\s+url\(["']?https?:\/\//i,
+      `${label} must not import external stylesheets`
+    );
+    assert.doesNotMatch(
+      content,
+      /url\(["']?https?:\/\/[^)]+\.(?:woff2?|ttf|otf)/i,
+      `${label} must not reference external font files`
+    );
+  }
+
+  for (const [label, html] of [
+    ["index.html", indexHtml],
+    ["floating.html", floatingHtml],
+  ]) {
+    const cspMatch = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/i);
+    assert.ok(cspMatch, `${label} must define a Content-Security-Policy meta tag`);
+    const csp = cspMatch[1];
+    assert.match(csp, /style-src\s+'self'\s+'unsafe-inline'\s*;/, `${label} CSP style-src must stay local`);
+    assert.match(csp, /font-src\s+'self'\s+data:\s*;/, `${label} CSP font-src must stay local`);
+    assert.equal(/https?:\/\//i.test(csp), false, `${label} CSP must not allow external origins`);
+  }
 });

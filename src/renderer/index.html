@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: blob:; media-src 'self' file: blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' file: blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ALP — Auto Lyrics Player</title>
     <link rel="stylesheet" href="./styles.css" />
@@ -516,9 +516,9 @@
               <div class="settings-control">
                 <select id="settingLyricsFont" name="lyricsFontPreset">
                   <option value="default" selected>기본 고딕 (맑은 고딕)</option>
-                  <option value="serif">감성 명조 (Noto Serif KR / 바탕)</option>
-                  <option value="rounded">부드러운 라운드 (나눔스퀘어라운드)</option>
-                  <option value="mono">고정폭 (D2Coding / Consolas)</option>
+                  <option value="serif">감성 명조 (바탕 / Noto Serif KR)</option>
+                  <option value="rounded">부드러운 라운드 (굴림 / 나눔스퀘어라운드)</option>
+                  <option value="mono">고정폭 (Consolas / D2Coding)</option>
                   <option value="custom">직접 입력 (시스템 폰트명)</option>
                 </select>
               </div>
@@ -759,9 +759,9 @@
               <div class="settings-control">
                 <select id="settingFloatingFont" name="floatingFontPreset">
                   <option value="default" selected>기본 고딕 (맑은 고딕)</option>
-                  <option value="serif">감성 명조 (Noto Serif KR / 바탕)</option>
-                  <option value="rounded">부드러운 라운드 (나눔스퀘어라운드)</option>
-                  <option value="mono">고정폭 (D2Coding / Consolas)</option>
+                  <option value="serif">감성 명조 (바탕 / Noto Serif KR)</option>
+                  <option value="rounded">부드러운 라운드 (굴림 / 나눔스퀘어라운드)</option>
+                  <option value="mono">고정폭 (Consolas / D2Coding)</option>
                   <option value="custom">직접 입력 (시스템 폰트명)</option>
                 </select>
               </div>
