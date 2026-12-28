@@ -27,12 +27,24 @@ async function ensureCacheDir() {
   await fs.mkdir(getCacheDir(), { recursive: true });
 }
 
+function isSafeCacheKey(key) {
+  return typeof key === "string" && /^[a-zA-Z0-9._-]{1,128}$/.test(key) && !key.includes("..");
+}
+
 function getCachePath(cacheKey) {
-  return path.join(getCacheDir(), `${cacheKey}.json`);
+  if (!isSafeCacheKey(cacheKey)) {
+    throw new Error("invalid_cache_key");
+  }
+  const baseDir = path.resolve(getCacheDir());
+  const target = path.resolve(baseDir, `${cacheKey}.json`);
+  if (!target.startsWith(baseDir + path.sep)) {
+    throw new Error("invalid_cache_key");
+  }
+  return target;
 }
 
 async function loadLyricsCache(track) {
-  if (!track?.cacheKey) {
+  if (!isSafeCacheKey(track?.cacheKey)) {
     return null;
   }
 
@@ -117,6 +129,9 @@ async function saveLyricsCache(payload) {
   if (!payload?.track?.cacheKey) {
     return { ok: false, error: "missing_track_identity" };
   }
+  if (!isSafeCacheKey(payload.track.cacheKey)) {
+    return { ok: false, error: "invalid_cache_key" };
+  }
 
   await ensureCacheDir();
   const existing = lyricsRamCache.get(payload.track.cacheKey);
@@ -165,6 +180,9 @@ async function deleteTrackCache(track) {
   if (!track?.cacheKey) {
     return { ok: false, error: "missing_track_identity" };
   }
+  if (!isSafeCacheKey(track.cacheKey)) {
+    return { ok: false, error: "invalid_cache_key" };
+  }
 
   lyricsRamCache.delete(track.cacheKey);
   const cachePath = getCachePath(track.cacheKey);
@@ -196,7 +214,7 @@ async function getLyricsCacheStatuses(cacheKeys) {
     return {};
   }
 
-  const uniqueKeys = [...new Set(cacheKeys.filter((k) => typeof k === "string" && k.trim().length > 0))];
+  const uniqueKeys = [...new Set(cacheKeys.filter((k) => isSafeCacheKey(k)))];
   const statuses = {};
 
   await Promise.all(
@@ -241,6 +259,7 @@ async function getLyricsCacheStatuses(cacheKeys) {
 }
 
 module.exports = {
+  isSafeCacheKey,
   getTrackCacheKey,
   getCacheDir,
   ensureCacheDir,

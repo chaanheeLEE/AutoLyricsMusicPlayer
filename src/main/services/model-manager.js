@@ -62,14 +62,24 @@ function getHubCacheDir() {
   return path.join(os.homedir(), ".cache", "huggingface", "hub");
 }
 
+function isSupportedModelId(modelId) {
+  return typeof modelId === "string" && SUPPORTED_MODELS.some((m) => m.id === modelId);
+}
+
 /**
  * 모델 캐시 디렉토리 경로 가져오기
  */
 function getModelDir(modelId) {
-  const hubDir = getHubCacheDir();
+  if (!isSupportedModelId(modelId)) {
+    throw new Error("invalid_model_id");
+  }
+  const hubDir = path.resolve(getHubCacheDir());
   const matched = SUPPORTED_MODELS.find((m) => m.id === modelId);
-  const repoId = matched?.repoId || `Systran/faster-whisper-${modelId}`;
-  return path.join(hubDir, `models--${repoId.replace(/\//g, "--")}`);
+  const targetDir = path.resolve(hubDir, `models--${matched.repoId.replace(/[\\/]/g, "--")}`);
+  if (!targetDir.startsWith(hubDir + path.sep)) {
+    throw new Error("invalid_model_id");
+  }
+  return targetDir;
 }
 
 /**
@@ -116,8 +126,12 @@ async function listModels() {
  * 모델 삭제
  */
 async function deleteModel(modelId) {
-  const targetDir = getModelDir(modelId);
+  if (!isSupportedModelId(modelId)) {
+    return { ok: false, modelId, error: "invalid_model_id" };
+  }
+  let targetDir;
   try {
+    targetDir = getModelDir(modelId);
     if (fsSync.existsSync(targetDir)) {
       await fs.rm(targetDir, { recursive: true, force: true });
     }
@@ -135,6 +149,9 @@ let currentDownloadingModelId = null;
  * 모델 다운로드 실행
  */
 function downloadModel(modelId, onProgress) {
+  if (!isSupportedModelId(modelId)) {
+    return Promise.reject(new Error("invalid_model_id"));
+  }
   if (activeDownloadProcess) {
     throw new Error(`이미 다른 모델(${currentDownloadingModelId})을 다운로드하는 중입니다.`);
   }
@@ -238,7 +255,9 @@ function cancelDownload() {
 
 module.exports = {
   SUPPORTED_MODELS,
+  isSupportedModelId,
   getHubCacheDir,
+  getModelDir,
   listModels,
   deleteModel,
   downloadModel,

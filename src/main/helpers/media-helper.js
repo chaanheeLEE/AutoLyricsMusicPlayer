@@ -5,6 +5,7 @@ const crypto = require("node:crypto");
 const { app } = require("electron");
 const { resolveFfmpeg } = require("../services/transcription-worker");
 const { parseFfmetadata } = require("../services/lyrics-sources");
+const { isSafeCacheKey } = require("./cache-manager");
 
 // RAM 인메모리 캐시 (Key: cacheKey 또는 hash of audioPath)
 const albumArtRamCache = new Map();
@@ -25,16 +26,24 @@ async function ensureDir(dirPath) {
 }
 
 function getCacheKey(audioPath, providedKey) {
-  if (providedKey) return providedKey;
-  return crypto.createHash("sha1").update(audioPath).digest("hex");
+  if (isSafeCacheKey(providedKey)) return providedKey;
+  return crypto.createHash("sha1").update(String(audioPath || "")).digest("hex");
 }
 
 function getCacheFilePath(key) {
-  return path.join(getAlbumArtCacheDir(), `${key}.data`);
+  if (!isSafeCacheKey(key)) throw new Error("invalid_cache_key");
+  const baseDir = path.resolve(getAlbumArtCacheDir());
+  const target = path.resolve(baseDir, `${key}.data`);
+  if (!target.startsWith(baseDir + path.sep)) throw new Error("invalid_cache_key");
+  return target;
 }
 
 function getMetadataCacheFilePath(key) {
-  return path.join(getMetadataCacheDir(), `${key}.json`);
+  if (!isSafeCacheKey(key)) throw new Error("invalid_cache_key");
+  const baseDir = path.resolve(getMetadataCacheDir());
+  const target = path.resolve(baseDir, `${key}.json`);
+  if (!target.startsWith(baseDir + path.sep)) throw new Error("invalid_cache_key");
+  return target;
 }
 
 function parseFractionTag(rawValue) {

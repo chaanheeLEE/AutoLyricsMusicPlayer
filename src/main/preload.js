@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld("lyricsPlayer", {
   setIgnoreMouseEvents: (ignore, options) => ipcRenderer.send("floating:set-ignore-mouse", ignore, options),
   sendPlaybackCommand: (command) => ipcRenderer.send("playback:command", command),
   onFloatingClosed: (callback) => {
-    ipcRenderer.on("floating:closed", callback);
+    ipcRenderer.on("floating:closed", () => callback());
   },
   onFloatingLine: (callback) => {
     ipcRenderer.on("floating:line", (_event, payload) => callback(payload));

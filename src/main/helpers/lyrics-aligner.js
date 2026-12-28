@@ -861,8 +861,18 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
       return { ok: false, cancelled: true, error: "cancelled" };
     }
 
+    const redactSecret = (text) => {
+      const str = String(text || "");
+      const key = typeof apiKey === "string" ? apiKey.trim() : "";
+      if (!key) return str;
+      return str.split(key).join("***");
+    };
+    const safeMessage = redactSecret(err?.message || "unknown_error");
     const errorCode = classifyAlignError(failureStage, err);
-    console.warn(`[Aligner] AI Alignment failed at stage=${failureStage} (${errorCode}), falling back to whisper lyrics: ${err.message}`);
+    console.warn(`[Aligner] AI Alignment failed at stage=${failureStage} (${errorCode}), falling back to whisper lyrics: ${safeMessage}`);
+    if (err?.stack) {
+      console.warn(redactSecret(err.stack));
+    }
 
     const fallbackLyrics = whisperLyrics.map((lyric, idx) => ({
       id: `line_${String(idx + 1).padStart(3, "0")}`,
@@ -878,8 +888,8 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
       officialLyricsLines: Array.isArray(officialLines) && officialLines.length > 0 ? officialLines : null,
       failureStage,
       errorCode,
-      errorMessage: err.message,
-      errorDetail: err.message + "\n" + (err.stack || "")
+      errorMessage: safeMessage,
+      errorDetail: safeMessage
     };
   }
 }

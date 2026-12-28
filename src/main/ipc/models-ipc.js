@@ -17,6 +17,14 @@ function registerModelsIpc({ ipcMain, windowManager, modelManager, cudaManager, 
   });
 
   ipcMain.handle(IPC_CHANNELS.MODELS_DOWNLOAD, async (_event, modelId) => {
+    if (
+      typeof modelId !== "string" ||
+      !modelId.trim() ||
+      /[/\\]|\.\./.test(modelId) ||
+      (typeof modelManager.isSupportedModelId === "function" && !modelManager.isSupportedModelId(modelId))
+    ) {
+      return { ok: false, error: "invalid_model_id" };
+    }
     return await modelManager.downloadModel(modelId, (msg) => {
       sendToMainWindow(windowManager, IPC_CHANNELS.MODELS_DOWNLOAD_PROGRESS, msg);
     });
@@ -27,6 +35,14 @@ function registerModelsIpc({ ipcMain, windowManager, modelManager, cudaManager, 
   });
 
   ipcMain.handle(IPC_CHANNELS.MODELS_DELETE, async (_event, modelId) => {
+    if (
+      typeof modelId !== "string" ||
+      !modelId.trim() ||
+      /[/\\]|\.\./.test(modelId) ||
+      (typeof modelManager.isSupportedModelId === "function" && !modelManager.isSupportedModelId(modelId))
+    ) {
+      return { ok: false, error: "invalid_model_id" };
+    }
     return await modelManager.deleteModel(modelId);
   });
 

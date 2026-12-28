@@ -808,3 +808,44 @@ test("transcription-ipc honors forcedAlignOnly without calling Whisper or paid G
   assert.equal("forcedAlignOnly" in capturedOpts, false);
   assert.deepEqual(capturedOpts.alignLyricsLines, ["line 1"]);
 });
+
+test("IPC security boundaries reject traversal modelId, non-audio embed paths, and unknown playback commands", async () => {
+  let deleteCalled = 0;
+  let downloadCalled = 0;
+  let embedCalled = 0;
+
+  const { ipcMain, mainWindow, floatingWindow } = createHarness({
+    modelManager: {
+      listModels: async () => [],
+      isSupportedModelId: (id) => ["tiny", "base", "small", "large-v3-turbo"].includes(id),
+      downloadModel: async () => { downloadCalled += 1; return { ok: true }; },
+      cancelDownload: () => ({ ok: true }),
+      deleteModel: async () => { deleteCalled += 1; return { ok: true }; }
+    },
+    lyricsTagger: {
+      embedLyricsToAudio: async () => { embedCalled += 1; return { ok: true }; }
+    }
+  });
+
+  assert.deepEqual(await ipcMain.invoke(IPC_CHANNELS.MODELS_DELETE, "..\\..\\Desktop\\x"), { ok: false, error: "invalid_model_id" });
+  assert.deepEqual(await ipcMain.invoke(IPC_CHANNELS.MODELS_DOWNLOAD, "org/evil"), { ok: false, error: "invalid_model_id" });
+  assert.equal(deleteCalled, 0);
+  assert.equal(downloadCalled, 0);
+
+  assert.deepEqual(
+    await ipcMain.invoke(IPC_CHANNELS.LYRICS_EMBED_TO_FILE, {
+      trackPath: "/tmp/evil.exe",
+      lyrics: [{ start: 0, end: 1, text: "hi" }]
+    }),
+    { ok: false, error: "unsupported_audio_format" }
+  );
+  assert.equal(embedCalled, 0);
+
+  ipcMain.emitOn(IPC_CHANNELS.PLAYBACK_COMMAND, "arbitrary-cmd");
+  assert.equal(mainWindow.sent.length, 0);
+  ipcMain.emitOn(IPC_CHANNELS.PLAYBACK_COMMAND, "toggle-play");
+  assert.equal(mainWindow.sent.length, 1);
+
+  ipcMain.emitOn(IPC_CHANNELS.FLOATING_SET_IGNORE_MOUSE, "not-bool", { forward: true });
+  assert.equal(floatingWindow.ignoreMouseCalls.length, 0);
+});

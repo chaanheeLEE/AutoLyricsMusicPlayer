@@ -317,7 +317,8 @@ class PlaylistManager {
                 };
               }
               const tooltip = status.tooltip || status.label;
-              return `<span class="status-chip status-${status.kind}" title="${window.lyricsCore.escapeHtml(tooltip)}" aria-label="${window.lyricsCore.escapeHtml(tooltip)}">${window.lyricsCore.escapeHtml(status.label)}</span>`;
+              const safeKind = ["synced", "warning", "none"].includes(status.kind) ? status.kind : "none";
+              return `<span class="status-chip status-${safeKind}" title="${window.lyricsCore.escapeHtml(tooltip)}" aria-label="${window.lyricsCore.escapeHtml(tooltip)}">${window.lyricsCore.escapeHtml(status.label)}</span>`;
             })()}
           </td>
           <td class="col-actions">
@@ -422,19 +423,27 @@ class PlaylistManager {
     });
   }
 
+  _isSafeAlbumArtUrl(art) {
+    return typeof art === "string" && /^data:image\/(jpeg|jpg|png|webp|gif);base64,[a-zA-Z0-9+/=\s]+$/i.test(art);
+  }
+
   _lazyLoadQueueArtwork(items) {
     if (!window.lyricsPlayer?.getTrackAlbumArt) return;
     items.forEach((item, index) => {
       if (item.albumArt || item._artRequested || !item.path) return;
       item._artRequested = true;
       window.lyricsPlayer.getTrackAlbumArt(item).then((art) => {
-        if (!art) return;
+        if (!this._isSafeAlbumArtUrl(art)) return;
         item.albumArt = art;
         const row = this.playlistList?.querySelector(`.playlist-item[data-index="${index}"]`);
         if (!row) return;
         const wrap = row.querySelector(".playlist-item-art-wrap");
         if (wrap) {
-          wrap.innerHTML = `<img class="playlist-item-art" src="${art}" alt="" />`;
+          const img = document.createElement("img");
+          img.className = "playlist-item-art";
+          img.src = art;
+          img.alt = "";
+          wrap.replaceChildren(img);
         }
       }).catch(() => {});
     });
@@ -493,8 +502,8 @@ class PlaylistManager {
       }
       renderedCount++;
       const activeClass = index === this.state.currentIndex ? "active" : "";
-      const artHtml = item.albumArt
-        ? `<img class="playlist-item-art" src="${item.albumArt}" alt="" />`
+      const artHtml = this._isSafeAlbumArtUrl(item.albumArt)
+        ? `<img class="playlist-item-art" src="${window.lyricsCore.escapeHtml(item.albumArt)}" alt="" />`
         : `<span class="playlist-item-art-placeholder">♪</span>`;
       const durStr = meta.duration ? window.lyricsCore.formatClock(meta.duration) : "";
 

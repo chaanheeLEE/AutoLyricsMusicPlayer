@@ -815,10 +815,12 @@ def main():
         if not os.path.exists(args.audio_path):
             emit({"type": "error", "message": f"Audio file not found: {args.audio_path}"})
         else:
-            emit({"type": "error", "message": f"FileNotFoundError: {str(exc)}\n{traceback.format_exc()}"})
+            traceback.print_exc(file=sys.stderr)
+            emit({"type": "error", "message": f"FileNotFoundError: {exc}"})
         sys.exit(1)
-    except Exception:
-        emit({"type": "error", "message": traceback.format_exc()})
+    except Exception as exc:
+        traceback.print_exc(file=sys.stderr)
+        emit({"type": "error", "message": f"{type(exc).__name__}: {exc}"})
         sys.exit(1)
 
 

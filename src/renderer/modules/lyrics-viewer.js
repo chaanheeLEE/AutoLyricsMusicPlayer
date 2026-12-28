@@ -57,7 +57,7 @@ class LyricsViewer {
         const line = this.getSelectedEditLine();
         if (!line) return;
         line.text = this.editLineTextInput.value;
-        const row = this.editLyricsList?.querySelector(`.edit-line-item[data-line-id="${line.id}"]`);
+        const row = this.editLyricsList?.querySelector(`.edit-line-item[data-line-id="${this._escapeSelectorValue(line.id)}"]`);
         if (row) {
           const textEl = row.querySelector(".edit-line-text");
           if (textEl) textEl.textContent = line.text;
@@ -95,6 +95,14 @@ class LyricsViewer {
     if (this.editLineDec1) this.editLineDec1.addEventListener("click", () => this.adjustSelectedLine(-0.1));
     if (this.editLineInc1) this.editLineInc1.addEventListener("click", () => this.adjustSelectedLine(0.1));
     if (this.editLineInc5) this.editLineInc5.addEventListener("click", () => this.adjustSelectedLine(0.5));
+  }
+
+  _escapeSelectorValue(val) {
+    const str = String(val ?? "");
+    if (typeof window !== "undefined" && window.CSS && typeof window.CSS.escape === "function") {
+      return window.CSS.escape(str);
+    }
+    return str.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   }
 
   render() {
@@ -136,11 +144,13 @@ class LyricsViewer {
       .map(
         (line) => {
           const timeStr = window.lyricsCore.formatClock(line.start);
+          const safeId = window.lyricsCore.escapeHtml(String(line.id ?? ""));
+          const safeStart = window.lyricsCore.clampTime(Number(line.start));
           return `
-            <div class="lyric-line" data-line-id="${line.id}">
+            <div class="lyric-line" data-line-id="${safeId}">
               <div class="lyric-seek-wrap">
                 <span class="lyric-timestamp">${timeStr}</span>
-                <button class="lyric-seek" type="button" data-start="${line.start}">
+                <button class="lyric-seek" type="button" data-start="${safeStart}">
                   <strong>${window.lyricsCore.escapeHtml(line.text)}</strong>
                 </button>
               </div>
@@ -178,7 +188,7 @@ class LyricsViewer {
 
   scrollToActiveLine(smooth = false) {
     if (!this.state.activeLineId) return;
-    const activeRow = this.lyricsList.querySelector(`.lyric-line[data-line-id="${this.state.activeLineId}"]`);
+    const activeRow = this.lyricsList.querySelector(`.lyric-line[data-line-id="${this._escapeSelectorValue(this.state.activeLineId)}"]`);
     if (!activeRow) return;
 
     const container = this.lyricsList;
@@ -203,12 +213,12 @@ class LyricsViewer {
       this.state.activeLineId = activeLineId;
 
       if (prevActiveLineId) {
-        const prevRow = this.lyricsList.querySelector(`.lyric-line[data-line-id="${prevActiveLineId}"]`);
+        const prevRow = this.lyricsList.querySelector(`.lyric-line[data-line-id="${this._escapeSelectorValue(prevActiveLineId)}"]`);
         if (prevRow) prevRow.classList.remove("active");
       }
 
       if (activeLineId) {
-        const activeRow = this.lyricsList.querySelector(`.lyric-line[data-line-id="${activeLineId}"]`);
+        const activeRow = this.lyricsList.querySelector(`.lyric-line[data-line-id="${this._escapeSelectorValue(activeLineId)}"]`);
         if (activeRow) {
           activeRow.classList.add("active");
           if (!this.state.editMode && !this.isUserScrolling) {
@@ -337,7 +347,7 @@ class LyricsViewer {
     if (this.editLineInc5) this.editLineInc5.disabled = false;
 
     // 좌측 목록 UI 반영
-    const row = this.editLyricsList?.querySelector(`.edit-line-item[data-line-id="${line.id}"]`);
+    const row = this.editLyricsList?.querySelector(`.edit-line-item[data-line-id="${this._escapeSelectorValue(line.id)}"]`);
     if (row) {
       const timeEl = row.querySelector(".edit-line-time");
       if (timeEl) timeEl.textContent = timeFormatted;
@@ -400,8 +410,9 @@ class LyricsViewer {
 
     this.editLyricsList.innerHTML = this.state.lyrics.map((line) => {
       const isSelected = line.id === this.selectedEditLineId;
+      const safeId = window.lyricsCore.escapeHtml(String(line.id ?? ""));
       return `
-        <div class="edit-line-item ${isSelected ? "selected" : ""}" data-line-id="${line.id}">
+        <div class="edit-line-item ${isSelected ? "selected" : ""}" data-line-id="${safeId}">
           <span class="edit-line-time">${window.lyricsCore.formatClock(line.start, true)}</span>
           <span class="edit-line-text">${window.lyricsCore.escapeHtml(line.text)}</span>
         </div>

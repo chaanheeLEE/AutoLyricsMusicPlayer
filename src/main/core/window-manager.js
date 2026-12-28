@@ -1,10 +1,28 @@
-const { BrowserWindow, Menu } = require("electron");
+const { app, BrowserWindow, Menu } = require("electron");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const settingsManager = require("../helpers/settings-manager");
 const { IPC_CHANNELS } = require("../ipc/channels");
 
 let mainWindow = null;
 let floatingWindow = null;
+
+function hardenWebContents(webContents, allowedHtmlPath) {
+  const allowedUrl = new URL(pathToFileURL(path.resolve(allowedHtmlPath)).href);
+  const allowedTarget = `${allowedUrl.origin}${allowedUrl.pathname}`;
+
+  webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  webContents.on("will-navigate", (event, targetUrl) => {
+    try {
+      const parsed = new URL(targetUrl);
+      if (`${parsed.origin}${parsed.pathname}` !== allowedTarget) {
+        event.preventDefault();
+      }
+    } catch {
+      event.preventDefault();
+    }
+  });
+}
 
 function getMainWindow() {
   return mainWindow;
@@ -44,7 +62,8 @@ function createMainWindow() {
   
   const iconPath = path.join(__dirname, "../../assets/icon.png");
 
-  const isDevMode = process.argv.includes("--dev");
+  const isDevMode = !app.isPackaged && process.argv.includes("--dev");
+  const mainHtmlPath = path.join(__dirname, "../../renderer/index.html");
   mainWindow = new BrowserWindow({
     width: 1180,
     height: 700,
@@ -58,11 +77,13 @@ function createMainWindow() {
       preload: path.join(__dirname, "../preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       additionalArguments: isDevMode ? ["--alp-dev"] : []
     }
   });
 
-  mainWindow.loadFile(path.join(__dirname, "../../renderer/index.html"));
+  hardenWebContents(mainWindow.webContents, mainHtmlPath);
+  mainWindow.loadFile(mainHtmlPath);
 
   if (isDevMode) {
     mainWindow.webContents.on("before-input-event", (event, input) => {
@@ -130,13 +151,16 @@ async function createFloatingWindow() {
     webPreferences: {
       preload: path.join(__dirname, "../preload.js"),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true
     }
   });
 
   floatingWindow.setAlwaysOnTop(true, "screen-saver");
 
-  floatingWindow.loadFile(path.join(__dirname, "../../renderer/floating.html"));
+  const floatingHtmlPath = path.join(__dirname, "../../renderer/floating.html");
+  hardenWebContents(floatingWindow.webContents, floatingHtmlPath);
+  floatingWindow.loadFile(floatingHtmlPath);
 
   floatingWindow.webContents.on("did-finish-load", async () => {
     const settings = await settingsManager.loadSettings();

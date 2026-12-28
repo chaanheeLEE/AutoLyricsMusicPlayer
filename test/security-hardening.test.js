@@ -1,0 +1,127 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const Module = require("node:module");
+const os = require("node:os");
+const path = require("node:path");
+
+function loadWithElectronMock(modulePath) {
+  const originalLoad = Module._load;
+  Module._load = function patchedLoad(request, parent, isMain) {
+    if (request === "electron") {
+      return {
+        app: {
+          getPath: () => path.join(os.tmpdir(), "alp-sec-test-userdata")
+        }
+      };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try {
+    const resolved = require.resolve(modulePath);
+    delete require.cache[resolved];
+    return require(modulePath);
+  } finally {
+    Module._load = originalLoad;
+  }
+}
+
+const { replaceFileSafely } = require("../src/main/services/lyrics-tagger");
+const { isSupportedModelId, getModelDir, deleteModel } = require("../src/main/services/model-manager");
+const { alignAndInterpolateLyrics } = require("../src/main/helpers/lyrics-aligner");
+const { parseSha256Sums } = loadWithElectronMock("../src/main/services/cuda-manager");
+const { isSafeCacheKey, getCachePath, loadLyricsCache, saveLyricsCache, deleteTrackCache } = loadWithElectronMock("../src/main/helpers/cache-manager");
+
+test("replaceFileSafely preserves original on lock failure and restores backup on replace failure", async () => {
+  // 1) Locked original: backup rename fails, original untouched, temp cleaned up
+  const calls1 = [];
+  const fsLocked = {
+    rename: async (from, to) => {
+      calls1.push(["rename", from, to]);
+      throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+    },
+    unlink: async (target) => {
+      calls1.push(["unlink", target]);
+    }
+  };
+  const res1 = await replaceFileSafely("/m/song.mp3", "/m/.temp.mp3", fsLocked);
+  assert.equal(res1.ok, false);
+  assert.match(res1.error, /file_in_use_or_locked/);
+  assert.deepEqual(calls1.filter((c) => c[0] === "unlink"), [["unlink", "/m/.temp.mp3"]]);
+
+  // 2) Second rename fails: restores backup back to original path
+  const calls2 = [];
+  const fsRestore = {
+    rename: async (from, to) => {
+      calls2.push(["rename", from, to]);
+      if (from === "/m/.temp.mp3") {
+        throw Object.assign(new Error("EXDEV"), { code: "EXDEV" });
+      }
+    },
+    unlink: async (target) => {
+      calls2.push(["unlink", target]);
+    }
+  };
+  const res2 = await replaceFileSafely("/m/song.mp3", "/m/.temp.mp3", fsRestore);
+  assert.equal(res2.ok, false);
+  assert.match(res2.error, /file_replace_failed/);
+  const restoreCall = calls2.find((c) => c[0] === "rename" && c[2] === "/m/song.mp3" && c[1].includes(".backup_embed_"));
+  assert.ok(restoreCall, "backup must be restored to original path");
+  assert.equal(calls2.some((c) => c[0] === "unlink" && c[1].includes(".backup_embed_")), false);
+});
+
+test("model-manager blocks unsupported and Windows backslash traversal modelIds", async () => {
+  assert.equal(isSupportedModelId("small"), true);
+  assert.equal(isSupportedModelId("..\\..\\Desktop\\target"), false);
+  assert.throws(() => getModelDir("..\\..\\Desktop\\target"), /invalid_model_id/);
+  assert.deepEqual(
+    await deleteModel("..\\..\\Desktop\\target"),
+    { ok: false, modelId: "..\\..\\Desktop\\target", error: "invalid_model_id" }
+  );
+});
+
+test("cache-manager rejects path traversal cacheKeys", async () => {
+  assert.equal(isSafeCacheKey("abc123def456"), true);
+  assert.equal(isSafeCacheKey("../settings"), false);
+  assert.equal(isSafeCacheKey("..\\settings"), false);
+  assert.throws(() => getCachePath("../settings"), /invalid_cache_key/);
+  assert.equal(await loadLyricsCache({ cacheKey: "../settings" }), null);
+  assert.deepEqual(await saveLyricsCache({ track: { cacheKey: "../settings" }, lyrics: [] }), { ok: false, error: "invalid_cache_key" });
+  assert.deepEqual(await deleteTrackCache({ cacheKey: "..\\settings" }), { ok: false, error: "invalid_cache_key" });
+});
+
+test("parseSha256Sums extracts exact matching lowercase SHA-256 hash", () => {
+  const hash = "a".repeat(64);
+  const sums = [
+    `${"b".repeat(64)}  AutoLyricsPlayer Setup 1.2.3.exe`,
+    `${hash} *cuda-runtime-win64.zip`
+  ].join("\n");
+  assert.equal(parseSha256Sums(sums, "cuda-runtime-win64.zip"), hash);
+  assert.equal(parseSha256Sums(sums, "missing.zip"), null);
+  assert.equal(parseSha256Sums("bad line", "cuda-runtime-win64.zip"), null);
+});
+
+test("alignAndInterpolateLyrics omits stack traces and redacts API keys from returned errors", async () => {
+  const secretKey = "AIzaTestSecretKey12345";
+  const res = await alignAndInterpolateLyrics(
+    {
+      track: { title: "Song", duration: 60 },
+      whisperLyrics: [{ id: "line_001", start: 0, end: 2, text: "Hello" }],
+      settings: { geminiApiKey: secretKey },
+      embeddedLyricsLines: ["Hello"]
+    },
+    {
+      deps: {
+        alignLyricsWithGemini: async () => {
+          const err = new Error(`upstream failed with key ${secretKey}`);
+          err.stack = "Error: internal\n    at secretFn (/internal/path.js:12:34)";
+          throw err;
+        }
+      }
+    }
+  );
+  assert.equal(res.warning, "fallback_to_whisper");
+  assert.equal(res.errorDetail.includes("internal/path.js"), false);
+  assert.equal(res.errorDetail.includes(secretKey), false);
+  assert.equal(res.errorMessage.includes(secretKey), false);
+  assert.match(res.errorDetail, /\*\*\*/);
+});

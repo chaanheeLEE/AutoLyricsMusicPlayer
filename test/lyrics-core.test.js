@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  escapeHtml,
   getActiveLineIndex,
   serializeLrc,
   serializeVtt,
@@ -633,4 +634,11 @@ test("extractPlainLyricsForForcedAlign prefers embeddedPlainLyrics, reuses non-S
     }),
     { lines: [], source: null }
   );
+});
+
+test("escapeHtml safely handles zero, null/undefined, and HTML special characters", () => {
+  assert.equal(escapeHtml(0), "0");
+  assert.equal(escapeHtml(null), "");
+  assert.equal(escapeHtml(undefined), "");
+  assert.equal(escapeHtml('"><img src=x onerror=1>'), "&quot;&gt;&lt;img src=x onerror=1&gt;");
 });
