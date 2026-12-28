@@ -106,6 +106,7 @@ class LyricsViewer {
   }
 
   render() {
+    clearTimeout(this.scrollTimeout);
     this.isUserScrolling = false;
     if (this.resumeScrollBtn) {
       this.resumeScrollBtn.classList.remove("visible");
@@ -266,10 +267,12 @@ class LyricsViewer {
       this.callbacks.onToggleEditView(this.state.editMode);
     }
 
-    if (wasEditMode && !this.state.editMode && this.callbacks.onEditDone) {
-      this.callbacks.onEditDone();
-    } else {
-      this.callbacks.onLyricTextChange();
+    if (wasEditMode && !this.state.editMode) {
+      if (this.callbacks.onEditDone) {
+        this.callbacks.onEditDone();
+      } else {
+        this.callbacks.onLyricTextChange();
+      }
     }
   }
 

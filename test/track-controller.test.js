@@ -642,3 +642,79 @@ test("TrackController restores low-confidence notice on track revisit with silen
   assert.equal(state.syncReviewed, false);
   assert.equal(state.lastAlignmentQuality?.isLowConfidence, true);
 });
+
+test("TrackController guards NaN index, missing relocated track, loadCachedLyrics reject, and cancelPendingSaveForKey", async () => {
+  const trackA = { cacheKey: "tc-a", title: "A", path: "/a.mp3" };
+  const trackB = { cacheKey: "tc-b", title: "B", path: "/b.mp3" };
+  const state = {
+    playlist: [trackA, trackB],
+    currentIndex: 0,
+    track: trackA,
+    lyrics: [{ id: "1", start: 0, end: 1, text: "line" }],
+    lyricsSource: "whisper",
+    embeddedLyricsLines: null,
+    plainLyricsSource: null,
+    syncOffset: 0,
+    history: [],
+    forwardHistory: [],
+    shuffle: false,
+    shuffleQueue: [],
+    repeatMode: "all",
+    settings: { autoAnalyzeMode: "off" }
+  };
+
+  let statusText = "";
+  const clearedTimers = [];
+  const saved = [];
+  const controller = new TrackController({
+    state,
+    player: { loadTrack: () => {}, getCurrentTime: () => 0, isPlaying: () => false },
+    playlist: { saveCache: () => {}, render: () => {} },
+    lyricsViewer: { setOffset: () => {}, render: () => {}, updateActive: () => {} },
+    lyricsJobManager: { cancelActiveJob: async () => {} },
+    embedManager: { updateHighlight: () => {} },
+    callbacks: {
+      setTrackStatusText: (msg) => { statusText = msg; },
+      updateTrackStatusBadge: () => {},
+      updateActionButtonsState: () => {},
+      updateDeleteCacheButtonState: () => {},
+      updateAlignmentNotice: () => {}
+    },
+    api: {
+      loadCachedLyrics: async () => { throw new Error("disk_fail"); },
+      saveCachedLyrics: async (p) => saved.push(p),
+      relocateTrack: async () => {
+        // Remove trackA from playlist while dialog is open
+        state.playlist.splice(0, 1);
+        return { ok: true, track: { cacheKey: "tc-new", title: "New", path: "/new.mp3" } };
+      }
+    },
+    timers: {
+      setTimeout: () => 42,
+      clearTimeout: (id) => clearedTimers.push(id)
+    }
+  });
+
+  // 1) NaN index is ignored safely
+  await controller.selectPlaylistItem(NaN, false);
+  assert.equal(state.track, trackA);
+
+  // 2) loadCachedLyrics rejection does not leave UI stuck
+  await controller.selectPlaylistItem(0, false, "manual");
+  assert.doesNotMatch(statusText, /불러오는 중/);
+
+  // 3) cancelPendingSaveForKey clears pending debounce timer
+  state.lyrics = [{ id: "1", start: 0, end: 1, text: "line" }];
+  controller.persistLyricsSoon();
+  assert.equal(controller.saveTimers.has("tc-a"), true);
+  controller.cancelPendingSaveForKey("tc-a");
+  assert.equal(controller.saveTimers.has("tc-a"), false);
+  assert.ok(clearedTimers.includes(42));
+
+  // 4) relocateCurrentTrack returns false without overwriting trackB when trackA was removed
+  state.track = trackA;
+  state.currentIndex = 0;
+  const relocated = await controller.relocateCurrentTrack();
+  assert.equal(relocated, false);
+  assert.equal(state.playlist[0], trackB);
+});

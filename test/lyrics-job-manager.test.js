@@ -697,3 +697,39 @@ test("runDevBatchForcedAlign isolates jobId from cancelActiveJob, routes progres
   await h.manager.runDevBatchForcedAlign([{ path: "/m/nokey.mp3", title: "No Key" }]);
   assert.equal(h.state.lyrics.length, 0);
 });
+
+test("handleAnalyzeClick clears isTranscribing on IPC reject, omits apiKey for local mode, and guards post-persist switch", async () => {
+  const trackA = { cacheKey: "rej-a", title: "Song A", duration: 180 };
+  const trackB = { cacheKey: "rej-b", title: "Song B", duration: 180 };
+  const h = createTestHarness(trackA);
+  h.state.settings.sttEngine = "whisper";
+  h.state.settings.geminiApiKey = "secret-key";
+
+  // 1) startTranscription rejects -> isTranscribing resets cleanly and apiKey omitted for local mode
+  h.setStartHandler(async (_trk, opts) => {
+    assert.equal("geminiApiKey" in opts, false);
+    throw new Error("worker_crashed");
+  });
+  await h.manager.handleAnalyzeClick({ isAuto: false });
+  assert.equal(h.state.isTranscribing, false);
+  assert.equal(h.manager.activeJobId, null);
+  assert.match(h.elements["#trackStatus"].textContent, /worker_crashed/);
+
+  // 2) Track switch during persistLyricsImmediately does not overwrite switched track status
+  const persistGate = createDeferred();
+  h.manager.callbacks.persistLyricsImmediately = async () => {
+    await persistGate.promise;
+  };
+  h.setStartHandler(async () => ({
+    ok: true,
+    source: "whisper",
+    lyrics: [{ id: "line_001", start: 1, end: 2, text: "A line" }]
+  }));
+  const runPromise = h.manager.handleAnalyzeClick({ isAuto: false });
+  await new Promise((r) => setTimeout(r, 10));
+  h.state.track = trackB;
+  h.elements["#trackStatus"].textContent = "Track B status";
+  persistGate.resolve();
+  await runPromise;
+  assert.equal(h.elements["#trackStatus"].textContent, "Track B status");
+});

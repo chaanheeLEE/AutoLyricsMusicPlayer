@@ -579,6 +579,7 @@ const plainLyricsModal = new window.PlainLyricsModal(state, {
 if (noticeVocalRetryBtn) {
   noticeVocalRetryBtn.addEventListener("click", async () => {
     if (!state.vocalModelInstalled || state.isTranscribing) return;
+    const expectedTrackKey = state.track?.cacheKey || null;
     if (!state.settings?.vocalIsolation) {
       state.settings = { ...(state.settings || {}), vocalIsolation: true };
       const settingsSelect = document.querySelector("#settingVocalIsolation");
@@ -596,7 +597,7 @@ if (noticeVocalRetryBtn) {
         console.error("[App] Failed to enable vocalIsolation setting:", err);
       }
     }
-    lyricsJobManager.handleAnalyzeClick({ isAuto: false });
+    lyricsJobManager.handleAnalyzeClick({ isAuto: false, expectedTrackKey });
   });
 }
 if (noticeEditPlainBtn) {
@@ -701,7 +702,12 @@ if (devBatchAlignCloseBtn && devBatchAlignBar) {
 
 updateDevBatchAlignBtnState();
 
-const onboardingManager = new OnboardingManager(state);
+const onboardingManager = new OnboardingManager(state, {
+  onFinish: () => {
+    settingsView.syncFromState?.();
+    updateActionButtonsState();
+  }
+});
 
 const shellControls = new ShellControls({
   state,
@@ -747,14 +753,17 @@ const trackController = new TrackController({
   }
 });
 
+let marqueeTimer = null;
+
 function updateTitleMarquee() {
+  clearTimeout(marqueeTimer);
   trackTitle.classList.remove("marquee-active");
   trackTitle.style.removeProperty("--marquee-dist");
 
   const span = trackTitle.querySelector("span");
   if (!span) return;
 
-  setTimeout(() => {
+  marqueeTimer = setTimeout(() => {
     const containerWidth = trackTitle.clientWidth;
     const textWidth = span.scrollWidth;
     if (textWidth > containerWidth) {
@@ -781,11 +790,20 @@ function updateDeleteCacheButtonState() {
 }
 
 async function handleDeleteCurrentTrackCache() {
-  if (!state.track) return;
-  if (!confirm(`'${state.track.title}' 곡의 저장된 가사 캐시를 삭제하시겠습니까?`)) {
+  if (!state.track || state.isTranscribing) return;
+  const targetTrack = state.track;
+  if (!confirm(`'${targetTrack.title}' 곡의 저장된 가사 캐시를 삭제하시겠습니까?`)) {
     return;
   }
-  const res = await window.lyricsPlayer.deleteTrackCache(state.track);
+  trackController.cancelPendingSaveForKey?.(targetTrack.cacheKey);
+  const res = await window.lyricsPlayer.deleteTrackCache(targetTrack);
+  if (state.track !== targetTrack) {
+    if (res?.ok && targetTrack.cacheKey) {
+      playlist.clearTrackLyricsStatus?.(targetTrack.cacheKey);
+      playlist.renderLibraryTable?.();
+    }
+    return;
+  }
   if (res?.ok) {
     state.lyrics = [];
     state.lyricsSource = null;
@@ -802,7 +820,7 @@ async function handleDeleteCurrentTrackCache() {
     updateActionButtonsState();
     updateAlignmentNotice();
     updateDeleteCacheButtonState();
-    playlist.clearTrackLyricsStatus?.(state.track.cacheKey);
+    playlist.clearTrackLyricsStatus?.(targetTrack.cacheKey);
     playlist.renderLibraryTable?.();
   } else {
     alert(`캐시 삭제 실패: ${res?.error || "알 수 없는 오류"}`);
@@ -1184,7 +1202,7 @@ exportVttButton.addEventListener("click", () => {
   // Load last active track
   if (state.playlist.length > 0) {
     let lastIndex = parseInt(localStorage.getItem("playlist_index") || "0", 10);
-    if (lastIndex < 0 || lastIndex >= state.playlist.length) {
+    if (!Number.isInteger(lastIndex) || lastIndex < 0 || lastIndex >= state.playlist.length) {
       lastIndex = 0;
     }
     await trackController.selectPlaylistItem(lastIndex, false);

@@ -238,6 +238,7 @@
 
     refreshOnOpen() {
       this.toggleAccordion(false);
+      this.refreshModelList();
       this.refreshCudaStatus();
       this.refreshVocalModelStatus();
     }
@@ -354,7 +355,6 @@
 
       try {
         await this.api?.downloadModel?.(modelId);
-        await this.refreshModelList();
       } catch (err) {
         console.error("[ModelManager] Download failed:", err);
         this.alertFn(`모델 다운로드 실패: ${err.message || err}`);
@@ -513,7 +513,11 @@
       if (!ok) return;
 
       try {
-        await this.api?.deleteCudaPack?.();
+        const delRes = await this.api?.deleteCudaPack?.();
+        if (!delRes?.ok) {
+          this.alertFn(`기존 GPU 가속 팩 삭제 실패: ${delRes?.error || "알 수 없는 오류"}`);
+          return;
+        }
         await this.installCudaPack();
       } catch (err) {
         this.alertFn(`재설치 중 오류 발생: ${err.message}`);
@@ -606,10 +610,7 @@
       await this.refreshVocalModelStatus();
 
       try {
-        const res = await this.api?.downloadVocalModel?.();
-        if (res?.ok) {
-          await this.refreshVocalModelStatus();
-        }
+        await this.api?.downloadVocalModel?.();
       } catch (err) {
         console.error("[SettingsView] Vocal model download failed:", err);
         this.alertFn(`보컬 분리 모델 다운로드 실패: ${err.message || err}`);

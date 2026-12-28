@@ -51,8 +51,23 @@ test("shouldIgnoreShortcutTarget ignores editable inputs and allows non-text inp
   assert.equal(shouldIgnoreShortcutTarget({ tagName: "INPUT", type: "text" }), true);
   assert.equal(shouldIgnoreShortcutTarget({ tagName: "INPUT", type: "password" }), true);
   assert.equal(shouldIgnoreShortcutTarget({ tagName: "INPUT", type: "number" }), true);
+  assert.equal(shouldIgnoreShortcutTarget({ tagName: "INPUT", type: "search" }), true);
+  assert.equal(shouldIgnoreShortcutTarget({ tagName: "SELECT" }), true);
   assert.equal(shouldIgnoreShortcutTarget({ tagName: "TEXTAREA" }), true);
   assert.equal(shouldIgnoreShortcutTarget({ tagName: "DIV", isContentEditable: true }), true);
+
+  let toggled = 0;
+  const controls = new ShellControls({
+    state: { settings: {} },
+    player: { togglePlay: () => { toggled += 1; } },
+    doc: { activeElement: { tagName: "BUTTON" }, querySelector: () => null }
+  });
+  controls._handleKeyDown({ code: "Space", ctrlKey: true, preventDefault: () => {} });
+  controls._handleKeyDown({ code: "Space", metaKey: true, preventDefault: () => {} });
+  controls._handleKeyDown({ code: "Space", altKey: true, preventDefault: () => {} });
+  assert.equal(toggled, 0);
+  controls._handleKeyDown({ code: "Space", preventDefault: () => {} });
+  assert.equal(toggled, 1);
 });
 
 test("resolveShortcutAction maps default and custom shortcut key codes", () => {

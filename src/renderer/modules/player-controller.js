@@ -189,7 +189,9 @@ class PlayerController {
     const idx = order.indexOf(this.state.repeatMode || "all");
     this.state.repeatMode = order[(idx + 1) % order.length];
     this.updateRepeatUI();
-    localStorage.setItem("repeat_mode", this.state.repeatMode);
+    try {
+      this.storage?.setItem?.("repeat_mode", this.state.repeatMode);
+    } catch { /* ignore */ }
   }
 
   updateRepeatUI() {
@@ -235,7 +237,9 @@ class PlayerController {
     this.state.shuffle = !this.state.shuffle;
     this.shuffleButton.title = `셔플: ${this.state.shuffle ? "ON" : "OFF"}`;
     this.shuffleButton.classList.toggle("active", this.state.shuffle);
-    localStorage.setItem("shuffle", String(this.state.shuffle));
+    try {
+      this.storage?.setItem?.("shuffle", String(this.state.shuffle));
+    } catch { /* ignore */ }
     if (typeof this.callbacks.onShuffleChange === "function") {
       this.callbacks.onShuffleChange(this.state.shuffle);
     }

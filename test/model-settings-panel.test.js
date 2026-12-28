@@ -189,3 +189,37 @@ test("ModelSettingsPanel default alertFn/confirmFn wrappers avoid Illegal invoca
     globalThis.confirm = prevConfirm;
   }
 });
+
+test("ModelSettingsPanel.refreshOnOpen refreshes models and reinstallCudaPack aborts when delete fails", async () => {
+  let listCalls = 0;
+  let downloadCalls = 0;
+  const alerts = [];
+
+  const panel = new ModelSettingsPanel({
+    state: { settings: {} },
+    doc: {
+      querySelector: (sel) => (sel === "#modelCardsContainer" ? { innerHTML: "", appendChild: () => {} } : null)
+    },
+    api: {
+      listModels: async () => {
+        listCalls += 1;
+        return null;
+      },
+      deleteCudaPack: async () => ({ ok: false, error: "file_locked" }),
+      downloadCudaPack: async () => {
+        downloadCalls += 1;
+        return { ok: true };
+      }
+    },
+    confirmFn: () => true,
+    alertFn: (msg) => alerts.push(msg)
+  });
+
+  panel.refreshOnOpen();
+  assert.equal(listCalls, 1);
+
+  await panel.reinstallCudaPack();
+  assert.equal(downloadCalls, 0);
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0], /file_locked/);
+});

@@ -24,6 +24,8 @@ class PlaylistManager {
 
     this.dragSourceIndex = null;
     this._metaSyncTimer = null;
+    this._artRequested = new WeakSet();
+    this._metaRequested = new WeakSet();
     this.lyricsStatusByKey = new Map();
     this._statusFetchSeq = 0;
     this._initEvents();
@@ -397,7 +399,7 @@ class PlaylistManager {
         this.state.currentIndex = newCurrentIndex;
 
         // 3. 재생 히스토리 보정
-        this.state.history = this.state.history.map((histIdx) => {
+        const remapDropIdx = (histIdx) => {
           if (histIdx === this.dragSourceIndex) {
             return targetIndex;
           }
@@ -408,7 +410,9 @@ class PlaylistManager {
             return histIdx + 1;
           }
           return histIdx;
-        });
+        };
+        this.state.history = (this.state.history || []).map(remapDropIdx);
+        this.state.forwardHistory = (this.state.forwardHistory || []).map(remapDropIdx);
 
         // 4. 캐시 및 화면 동기화
         this.saveCache();
@@ -427,15 +431,25 @@ class PlaylistManager {
     return typeof art === "string" && /^data:image\/(jpeg|jpg|png|webp|gif);base64,[a-zA-Z0-9+/=\s]+$/i.test(art);
   }
 
+  _findQueueRowByTrack(item) {
+    const key = item?.cacheKey || item?.path || "";
+    if (!key || !this.playlistList?.querySelectorAll) return null;
+    const rows = this.playlistList.querySelectorAll(".playlist-item");
+    for (const row of rows) {
+      if (row.dataset?.trackKey === key) return row;
+    }
+    return null;
+  }
+
   _lazyLoadQueueArtwork(items) {
     if (!window.lyricsPlayer?.getTrackAlbumArt) return;
-    items.forEach((item, index) => {
-      if (item.albumArt || item._artRequested || !item.path) return;
-      item._artRequested = true;
+    items.forEach((item) => {
+      if (item.albumArt || this._artRequested.has(item) || !item.path) return;
+      this._artRequested.add(item);
       window.lyricsPlayer.getTrackAlbumArt(item).then((art) => {
         if (!this._isSafeAlbumArtUrl(art)) return;
         item.albumArt = art;
-        const row = this.playlistList?.querySelector(`.playlist-item[data-index="${index}"]`);
+        const row = this._findQueueRowByTrack(item);
         if (!row) return;
         const wrap = row.querySelector(".playlist-item-art-wrap");
         if (wrap) {
@@ -445,7 +459,9 @@ class PlaylistManager {
           img.alt = "";
           wrap.replaceChildren(img);
         }
-      }).catch(() => {});
+      }).catch(() => {
+        this._artRequested.delete(item);
+      });
     });
   }
 
@@ -462,14 +478,14 @@ class PlaylistManager {
 
   _lazyLoadQueueMetadata(items) {
     if (!window.lyricsPlayer?.getTrackMetadata) return;
-    items.forEach((item, index) => {
-      if (item.metadataLoaded || item._metaRequested || !item.path) return;
-      item._metaRequested = true;
+    items.forEach((item) => {
+      if (item.metadataLoaded || this._metaRequested.has(item) || !item.path) return;
+      this._metaRequested.add(item);
       window.lyricsPlayer.getTrackMetadata(item).then((meta) => {
         if (!meta) return;
         Object.assign(item, meta);
         const resolved = this._splitTrackMeta(item);
-        const row = this.playlistList?.querySelector(`.playlist-item[data-index="${index}"]`);
+        const row = this._findQueueRowByTrack(item);
         if (row) {
           const titleEl = row.querySelector(".playlist-item-title");
           const artistEl = row.querySelector(".playlist-item-artist");
@@ -479,7 +495,9 @@ class PlaylistManager {
           if (durEl) durEl.textContent = resolved.duration ? window.lyricsCore.formatClock(resolved.duration) : "";
         }
         this._scheduleMetadataSync(item);
-      }).catch(() => {});
+      }).catch(() => {
+        this._metaRequested.delete(item);
+      });
     });
   }
 
@@ -508,7 +526,7 @@ class PlaylistManager {
       const durStr = meta.duration ? window.lyricsCore.formatClock(meta.duration) : "";
 
       html += `
-        <div class="playlist-item ${activeClass}" data-index="${index}" draggable="true" title="${window.lyricsCore.escapeHtml(meta.album ? `${meta.title} — ${meta.artist} (${meta.album})` : `${meta.title} — ${meta.artist}`)}">
+        <div class="playlist-item ${activeClass}" data-index="${index}" data-track-key="${window.lyricsCore.escapeHtml(item.cacheKey || item.path || "")}" draggable="true" title="${window.lyricsCore.escapeHtml(meta.album ? `${meta.title} — ${meta.artist} (${meta.album})` : `${meta.title} — ${meta.artist}`)}">
           <div class="playlist-item-art-wrap">${artHtml}</div>
           <div class="playlist-item-meta">
             <span class="playlist-item-title">${window.lyricsCore.escapeHtml(meta.title)}</span>
@@ -535,7 +553,12 @@ class PlaylistManager {
 
   saveCache() {
     try {
-      localStorage.setItem("playlist", JSON.stringify(this.state.playlist));
+      const serializable = this.state.playlist.map((track) => {
+        if (!track || typeof track !== "object") return track;
+        const { albumArt, _artRequested, _metaRequested, ...rest } = track;
+        return rest;
+      });
+      localStorage.setItem("playlist", JSON.stringify(serializable));
       localStorage.setItem("playlist_index", String(this.state.currentIndex));
     } catch (e) {
       console.error("Failed to save playlist cache", e);
@@ -576,13 +599,16 @@ class PlaylistManager {
   removeTrack(indexToRemove) {
     this.state.playlist.splice(indexToRemove, 1);
 
-    this.state.history = this.state.history
+    const remapAfterRemove = (list) => (list || [])
       .filter((idx) => idx !== indexToRemove)
       .map((idx) => (idx > indexToRemove ? idx - 1 : idx));
+    this.state.history = remapAfterRemove(this.state.history);
+    this.state.forwardHistory = remapAfterRemove(this.state.forwardHistory);
 
     if (this.state.playlist.length === 0) {
       this.state.currentIndex = -1;
       this.state.history = [];
+      this.state.forwardHistory = [];
       this.state.track = null;
       this.state.lyrics = [];
       this.state.embeddedLyricsLines = null;
@@ -614,6 +640,7 @@ class PlaylistManager {
     this.state.playlist = [];
     this.state.currentIndex = -1;
     this.state.history = [];
+    this.state.forwardHistory = [];
     this.state.track = null;
     this.state.lyrics = [];
     this.state.embeddedLyricsLines = null;
@@ -645,9 +672,11 @@ class PlaylistManager {
       this.state.currentIndex = this.state.playlist.findIndex((track) => track.path === currentTrackPath);
     }
 
-    this.state.history = this.state.history
+    const remapAfterSort = (list) => (list || [])
       .map((oldIdx) => indexMapping[oldIdx])
       .filter((idx) => idx !== undefined && idx >= 0);
+    this.state.history = remapAfterSort(this.state.history);
+    this.state.forwardHistory = remapAfterSort(this.state.forwardHistory);
 
     this.saveCache();
     this.render();

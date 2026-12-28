@@ -18,7 +18,8 @@
     if (!activeEl) return false;
     const tag = activeEl.tagName;
     if (
-      (tag === "INPUT" && (activeEl.type === "text" || activeEl.type === "password" || activeEl.type === "number")) ||
+      (tag === "INPUT" && (activeEl.type === "text" || activeEl.type === "password" || activeEl.type === "number" || activeEl.type === "search")) ||
+      tag === "SELECT" ||
       tag === "TEXTAREA" ||
       activeEl.isContentEditable
     ) {
@@ -158,6 +159,10 @@
         });
 
         this.navLibraryBtn.addEventListener("click", () => {
+          if (this.state.editMode) {
+            this.lyricsViewer?.commitActiveEditInputs?.();
+            this.lyricsViewer?.toggleEditMode?.(false);
+          }
           this.switchView("library");
         });
       }
@@ -176,7 +181,7 @@
 
       if (this.saveEditBtn) {
         this.saveEditBtn.addEventListener("click", () => {
-          this.callbacks.onSaveEdit?.();
+          this.lyricsViewer?.commitActiveEditInputs?.();
           this.lyricsViewer?.toggleEditMode?.(false);
         });
       }
@@ -330,13 +335,18 @@
     }
 
     async toggleFloating() {
-      if (!this.api?.toggleFloating) return;
-      this.state.floatingVisible = !this.state.floatingVisible;
-      const visible = await this.api.toggleFloating(this.state.floatingVisible);
-      this.state.floatingVisible = Boolean(visible);
-      this.updateFloatingButtonUI(this.state.floatingVisible);
-      this.lyricsViewer?.updateActive?.(this.player?.getCurrentTime?.(), this.player?.isPlaying?.());
-      this.storage?.setItem?.("floating_visible", String(this.state.floatingVisible));
+      if (!this.api?.toggleFloating || this._togglingFloating) return;
+      this._togglingFloating = true;
+      try {
+        this.state.floatingVisible = !this.state.floatingVisible;
+        const visible = await this.api.toggleFloating(this.state.floatingVisible);
+        this.state.floatingVisible = Boolean(visible);
+        this.updateFloatingButtonUI(this.state.floatingVisible);
+        this.lyricsViewer?.updateActive?.(this.player?.getCurrentTime?.(), this.player?.isPlaying?.());
+        this.storage?.setItem?.("floating_visible", String(this.state.floatingVisible));
+      } finally {
+        this._togglingFloating = false;
+      }
     }
 
     toggleMute() {
@@ -366,6 +376,9 @@
     }
 
     _handleKeyDown(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
       if (shouldIgnoreShortcutTarget(this.doc?.activeElement)) {
         return;
       }
