@@ -456,6 +456,7 @@ const playlist = new PlaylistManager(state, {
     state.shuffleQueue = [];
     trackController.flushPendingLyricsSaves();
     lyricsJobManager.cancelActiveJob({ silent: true }).catch(() => {});
+    lyricsJobManager.cancelDevBatchForcedAlign().catch(() => {});
 
     // 플레이리스트 전체 비우기 시의 동기화 처리
     player.setEnabled(false);
@@ -649,6 +650,8 @@ if (devBatchAlignBtn) {
   devBatchAlignBtn.addEventListener("click", () => {
     if (!isDevMode) return;
     if (lyricsJobManager.devBatchActive) {
+      devBatchAlignBtn.disabled = true;
+      devBatchAlignBtn.textContent = "[DEV] 중지 중…";
       lyricsJobManager.cancelDevBatchForcedAlign();
       return;
     }
@@ -660,6 +663,13 @@ if (devBatchAlignBtn) {
         if (devBatchAlignBar && devBatchAlignText) {
           devBatchAlignText.textContent = `[DEV] ${index + 1}/${total} 싱크 맞추는 중 · ${title}`;
           devBatchAlignBar.style.display = "flex";
+        }
+      },
+      onTrackProgress: ({ index, total, title, action }) => {
+        if (devBatchAlignBar && devBatchAlignText && action?.label) {
+          const pct = Math.round(Math.min(Math.max(action.percent || 0, 0), 1) * 100);
+          const pctText = pct > 0 && pct < 100 ? ` (${pct}%)` : "";
+          devBatchAlignText.textContent = `[DEV] ${index + 1}/${total} ${action.label}${pctText} · ${title}`;
         }
       },
       onTrackComplete: () => {

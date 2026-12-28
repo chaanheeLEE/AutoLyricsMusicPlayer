@@ -545,18 +545,21 @@ test("runDevBatchForcedAlign processes tracks sequentially, protects editMode, a
     return { ok: false, error: "boom" };
   });
 
-  // editMode true protects active track state from being overwritten
+  // editMode true protects active track state AND disk cache from being overwritten
   h.state.editMode = true;
   h.state.lyrics = [{ id: "keep", start: 0, end: 1, text: "Editing line" }];
   const summaryEdit = await h.manager.runDevBatchForcedAlign(tracks);
-  assert.deepEqual(startedKeys, ["t1", "t2", "t3", "t4"]);
-  assert.equal(summaryEdit.synced, 1);
-  assert.equal(summaryEdit.skipped, 1);
+  assert.deepEqual(startedKeys, ["t2", "t3", "t4"]);
+  assert.equal(summaryEdit.synced, 0);
+  assert.equal(summaryEdit.skipped, 2);
+  assert.equal(summaryEdit.rows[0].reason, "editing_active_track");
+  assert.equal(summaryEdit.rows[1].reason, "no_plain_lyrics");
   assert.equal(summaryEdit.lowConfidence, 1);
   assert.equal(summaryEdit.failed, 1);
   assert.equal(summaryEdit.cancelled, false);
   assert.equal(h.state.lyrics[0].id, "keep");
-  assert.equal(h.persisted.length, 2);
+  assert.equal(h.persisted.length, 1);
+  assert.equal(h.persisted[0].track.cacheKey, "t3");
   assert.equal(h.persisted[0].metadata.source, "forced_align");
 
   // editMode false updates active track state
@@ -585,4 +588,112 @@ test("runDevBatchForcedAlign processes tracks sequentially, protects editMode, a
   assert.equal(cancelledSummary.cancelled, true);
   assert.deepEqual(cancelKeys, ["t1"]);
   assert.equal(h.manager.devBatchActive, false);
+});
+
+test("runDevBatchForcedAlign isolates jobId from cancelActiveJob, routes progress to callback, and guards races", async () => {
+  const track1 = { cacheKey: "t1", path: "/m/1.mp3", title: "Song 1", duration: 180 };
+  const track2 = { cacheKey: "t2", path: "/m/2.mp3", title: "Song 2", duration: 180 };
+  const h = createTestHarness(track1);
+  h.manager.api.loadCachedLyrics = async () => ({
+    embeddedPlainLyrics: ["a", "b"],
+    plainLyricsSource: "embedded_plain"
+  });
+
+  // 1) Track switch (cancelActiveJob) must not cancel batch worker; progress must not pollute main bar
+  const t1Gate = createDeferred();
+  const progressEvents = [];
+  h.setStartHandler(async (trk) => {
+    if (trk.cacheKey === "t1") {
+      await t1Gate.promise;
+    }
+    return {
+      ok: true,
+      source: "forced_align",
+      lyrics: [
+        { id: "align_001", start: 1, end: 2, text: "a", confidence: 0.9 },
+        { id: "align_002", start: 3, end: 4, text: "b", confidence: 0.9 }
+      ]
+    };
+  });
+
+  const p1 = h.manager.runDevBatchForcedAlign([track1, track2], {
+    onTrackProgress: (evt) => progressEvents.push(evt)
+  });
+  await new Promise((r) => setTimeout(r, 10));
+
+  const batchJobId = h.manager.devBatchJobId;
+  assert.ok(batchJobId);
+  assert.equal(h.manager.activeJobId, null);
+
+  // Simulate track switch canceling single job
+  const cancelBefore = h.getCancelCount();
+  await h.manager.cancelActiveJob({ silent: true });
+  assert.equal(h.getCancelCount(), cancelBefore);
+
+  // Progress event for batch job routes to callback and does not open main progress bar
+  h.emitProgress({ type: "progress", stage: "aligning", percent: 0.5, jobId: batchJobId });
+  assert.equal(progressEvents.length, 1);
+  assert.equal(progressEvents[0].action.percent, 0.5);
+  assert.equal(h.elements["#mainTranscriptionProgress"].style.display, "none");
+
+  // handleAlignClick is blocked while devBatchActive is true
+  await h.manager.handleAlignClick();
+  assert.equal(h.alignCalls.length, 0);
+
+  t1Gate.resolve();
+  const summary1 = await p1;
+  assert.equal(summary1.cancelled, false);
+  assert.equal(summary1.synced, 2);
+
+  // 2) Double-click race while cancelling a prior single job returns null for second call
+  const cancelGate = createDeferred();
+  const origCancel = h.manager.api.cancelTranscription;
+  h.manager.api.cancelTranscription = () => cancelGate.promise;
+  h.manager.activeJobId = 999;
+  h.state.isTranscribing = true;
+
+  const firstRun = h.manager.runDevBatchForcedAlign([track1]);
+  const secondRun = await h.manager.runDevBatchForcedAlign([track1]);
+  assert.equal(secondRun, null);
+  assert.equal(h.manager.devBatchActive, true);
+  cancelGate.resolve();
+  await firstRun;
+  h.manager.api.cancelTranscription = origCancel;
+  assert.equal(h.manager.devBatchActive, false);
+
+  // 3) Entering editMode while startTranscription is in flight skips persisting & overwriting active track
+  h.persisted.length = 0;
+  h.state.track = track1;
+  h.state.editMode = false;
+  h.state.lyrics = [{ id: "edit_keep", start: 0, end: 1, text: "Unsaved edit" }];
+  const midEditGate = createDeferred();
+  h.setStartHandler(async () => {
+    await midEditGate.promise;
+    return {
+      ok: true,
+      source: "forced_align",
+      lyrics: [{ id: "align_new", start: 1, end: 2, text: "New line", confidence: 0.9 }]
+    };
+  });
+  const midEditRun = h.manager.runDevBatchForcedAlign([track1]);
+  await new Promise((r) => setTimeout(r, 10));
+  h.state.editMode = true;
+  midEditGate.resolve();
+  const midEditSummary = await midEditRun;
+  assert.equal(midEditSummary.skipped, 1);
+  assert.equal(midEditSummary.rows[0].reason, "editing_active_track");
+  assert.equal(h.persisted.length, 0);
+  assert.equal(h.state.lyrics[0].id, "edit_keep");
+
+  // 4) track.cacheKey === undefined with state.track === null must not pollute state.lyrics
+  h.state.track = null;
+  h.state.editMode = false;
+  h.state.lyrics = [];
+  h.setStartHandler(async () => ({
+    ok: true,
+    source: "forced_align",
+    lyrics: [{ id: "align_u", start: 1, end: 2, text: "Should not apply", confidence: 0.9 }]
+  }));
+  await h.manager.runDevBatchForcedAlign([{ path: "/m/nokey.mp3", title: "No Key" }]);
+  assert.equal(h.state.lyrics.length, 0);
 });
