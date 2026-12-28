@@ -9,12 +9,10 @@ const albumArtPlaceholder = document.querySelector("#albumArtPlaceholder");
 
 // Action & Lyrics Bar Elements
 const analyzeButton = document.querySelector("#analyzeButton");
-const cancelButton = document.querySelector("#cancelButton");
 const alignButton = document.querySelector("#alignButton");
 const mainAnalysisActions = document.querySelector("#mainAnalysisActions");
 const mainPrimaryCtaBtn = document.querySelector("#mainPrimaryCtaBtn");
 const mainPlainLyricsButton = document.querySelector("#mainPlainLyricsButton");
-const mainCancelButton = document.querySelector("#mainCancelButton");
 const mainAiMoreWrap = document.querySelector("#mainAiMoreWrap");
 const mainAiMoreBtn = document.querySelector("#mainAiMoreBtn");
 const mainAiMoreMenu = document.querySelector("#mainAiMoreMenu");
@@ -50,7 +48,6 @@ const devBatchAlignCloseBtn = document.querySelector("#devBatchAlignCloseBtn");
 const playlistList = document.querySelector("#playlistList");
 
 // Persistent Player Bar Elements
-const playerBar = document.querySelector("#playerBar");
 const playerBarTitle = document.querySelector("#playerBarTitle");
 const playerBarArtist = document.querySelector("#playerBarArtist");
 const playerBarArt = document.querySelector("#playerBarArt");
@@ -110,7 +107,7 @@ function updateTrackAlbumMeta(track) {
     trackAlbumMeta.style.display = "none";
     return;
   }
-  const meta = window.lyricsCore.resolveTrackMeta(track);
+  const meta = resolveTrackMeta(track);
   const parts = [];
   if (meta.album) parts.push(meta.album);
   if (meta.year) parts.push(meta.year);
@@ -467,9 +464,7 @@ const playlist = new PlaylistManager(state, {
     updateTrackAlbumMeta(null);
     updateTitleMarquee();
     setTrackStatusText("곡을 추가해 재생을 시작하세요.");
-    albumArt.src = "";
-    albumArt.style.display = "none";
-    albumArtPlaceholder.style.display = "flex";
+    setTrackAlbumArtUI(null);
     
     updatePlayerBarInfo(null);
     updateEditHeaderInfo(null);
@@ -923,10 +918,6 @@ function getMenuStateOptions() {
     plainLyricsCount: Array.isArray(state.embeddedLyricsLines) ? state.embeddedLyricsLines.length : 0,
     alignSuggested: state.alignSuggestedTrackKey === state.track?.cacheKey
   };
-}
-
-function getButtonStateDescriptors() {
-  return window.lyricsCore.describeAnalysisButtonsState(getMenuStateOptions());
 }
 
 function updateAnalyzeButtonState() {

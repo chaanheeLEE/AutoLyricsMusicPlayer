@@ -87,7 +87,6 @@
       this.queueDrawer = this._q("#queueDrawer");
       this.queueCloseBtn = this._q("#queueCloseBtn");
       this.queueToggleButton = this._q("#queueToggleButton");
-      this.editTrackTitle = this._q("#editTrackTitle");
       this.exitEditModeBtn = this._q("#exitEditModeBtn");
       this.saveEditBtn = this._q("#saveEditBtn");
       this.exportDropdownBtn = this._q("#exportDropdownBtn");

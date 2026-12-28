@@ -34,7 +34,6 @@ class SettingsView {
     this.settingAutoAnalyzeMode = document.querySelector("#settingAutoAnalyzeMode");
     this.settingLrclibPreLookup = document.querySelector("#settingLrclibPreLookup");
     this.autoAnalyzeDesc = document.querySelector("#autoAnalyzeDesc");
-    this.settingGeminiModelGroup = document.querySelector("#settingGeminiModelGroup");
     
     this.settingFloatingFontSize = document.querySelector("#settingFloatingFontSize");
     this.settingFloatingOpacity = document.querySelector("#settingFloatingOpacity");
@@ -151,7 +150,6 @@ class SettingsView {
       this.updateAutoAnalyzeDropdownState();
       this.updateSTTEngineUI();
     });
-    this.settingAutoAnalyzeMode.addEventListener("change", () => this.updateSTTEngineUI());
     this.settingEngine.addEventListener("change", () => this.updateSTTEngineUI());
     
     this.saveSettingsButton.addEventListener("click", () => this.save());
@@ -278,7 +276,6 @@ class SettingsView {
 
     this.toggleVisibility(this.whisperSettingsCard, !isGemini);
     this.modelPanel.setWhisperSectionsVisible(!isGemini);
-    this.toggleVisibility(this.settingGeminiModelGroup, true);
     this.updateAutoAnalyzeDropdownState();
   }
 

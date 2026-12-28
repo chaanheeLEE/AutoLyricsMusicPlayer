@@ -45,7 +45,6 @@
   border-radius: var(--radius-md);
   cursor: pointer;
   opacity: 0.55;
-  will-change: background-color, border-color, transform;
   transition: transform 160ms ease, opacity 160ms ease;
 }
 
@@ -151,8 +150,4 @@
   transform: none;
   background: transparent;
   border: none;
-}
-
-.lyric-line.active .lyric-timestamp {
-  color: var(--accent);
 }

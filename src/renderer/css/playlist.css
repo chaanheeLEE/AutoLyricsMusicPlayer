@@ -142,7 +142,7 @@
 .danger-action-btn:hover:not(:disabled) {
   border-color: var(--status-error);
   color: var(--status-error);
-  background: rgba(255, 107, 122, 0.1);
+  background: color-mix(in srgb, var(--status-error) 12%, transparent);
 }
 
 .playlist-search-input {
@@ -279,14 +279,15 @@
   transition: opacity 100ms ease, color 100ms ease, background 100ms ease;
 }
 
-.playlist-item:hover .playlist-item-remove {
-  opacity: 0.8;
+.playlist-item:hover .playlist-item-remove,
+.playlist-item-remove:focus-visible {
+  opacity: 0.85;
 }
 
 .playlist-item-remove:hover:not(:disabled) {
   opacity: 1 !important;
   color: var(--status-error);
-  background: rgba(255, 107, 122, 0.14);
+  background: color-mix(in srgb, var(--status-error) 14%, transparent);
   border: none;
 }
 
@@ -346,6 +347,7 @@
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--border-subtle);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -390,11 +392,14 @@
 .library-search-box input {
   background: transparent;
   border: none;
-  outline: none;
   color: var(--text-primary);
   font-size: 0.78rem;
   min-width: 0;
   width: 100%;
+}
+
+.library-search-box input:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .library-sort-select {
@@ -406,8 +411,12 @@
   color: var(--text-primary);
   font-size: 0.78rem;
   flex-shrink: 0;
-  outline: none;
   cursor: pointer;
+}
+
+.library-sort-select:focus:not(:focus-visible) {
+  outline: none;
+}
   appearance: none;
   -webkit-appearance: none;
   background-image: url("data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%239292a6%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2F%3E%3C%2Fsvg%3E");
@@ -564,7 +573,6 @@
   flex-shrink: 0;
 }
 
-.status-chip.ready,
 .status-chip.status-synced {
   color: color-mix(in srgb, var(--accent) 72%, var(--text-secondary));
 }

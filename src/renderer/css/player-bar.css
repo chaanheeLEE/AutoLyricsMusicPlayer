@@ -256,6 +256,9 @@
   justify-content: center;
   width: 28px;
   height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
   border-radius: 50%;
   color: var(--text-secondary);
   cursor: pointer;
@@ -279,7 +282,6 @@
     rgba(255, 255, 255, 0.16) var(--vol-pct, 85%),
     rgba(255, 255, 255, 0.16) 100%
   );
-  outline: none;
   border-radius: 999px;
   cursor: pointer;
 }

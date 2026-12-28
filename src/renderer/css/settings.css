@@ -92,7 +92,7 @@
   border: none;
 }
 
-/* 2. Segmented Pill Tabs (matching .nav-tabs in app-nav) */
+/* 2. Segmented Pill Tabs */
 .settings-tabs-bar {
   padding: 0 24px 16px;
   border-bottom: 1px solid var(--border-subtle);
@@ -220,7 +220,7 @@
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--surface-selected);
-  border: 1px solid rgba(66, 211, 146, 0.25);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border-subtle));
   color: var(--accent);
   font-size: 0.72rem;
   font-weight: 700;
@@ -234,7 +234,8 @@
 }
 
 .settings-control select,
-.settings-control input[type="password"] {
+.settings-control input[type="password"],
+.settings-control input[type="text"] {
   width: 220px;
   height: var(--btn-height);
   box-sizing: border-box;
@@ -259,8 +260,14 @@
 }
 
 .settings-control select:focus,
-.settings-control input[type="password"]:focus {
+.settings-control input[type="password"]:focus,
+.settings-control input[type="text"]:focus {
   border-color: var(--accent);
+}
+
+.settings-control select:focus:not(:focus-visible),
+.settings-control input[type="password"]:focus:not(:focus-visible),
+.settings-control input[type="text"]:focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -276,7 +283,6 @@
   -webkit-appearance: none;
   background: rgba(255, 255, 255, 0.16);
   border-radius: 2px;
-  outline: none;
   cursor: pointer;
   margin: 0;
 }
@@ -312,7 +318,7 @@
   padding: 10px 14px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: rgba(66, 211, 146, 0.04);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
   color: var(--text-secondary);
   font-size: 0.76rem;
   line-height: 1.45;
@@ -567,22 +573,24 @@
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-secondary);
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .badge-primary, .badge-recommend {
   background: var(--surface-selected);
   color: var(--accent);
-  border: 1px solid rgba(66, 211, 146, 0.3);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border-subtle));
 }
 
 .badge-default {
-  background: rgba(49, 185, 217, 0.12);
+  background: color-mix(in srgb, var(--accent-strong) 14%, transparent);
   color: var(--accent-strong);
 }
 
 .badge-cloud {
-  background: rgba(180, 120, 255, 0.12);
-  color: #c792ea;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
 }
 
 .model-card-desc {
@@ -901,12 +909,14 @@
   font-weight: 600;
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .cuda-status-badge.installed {
   background: var(--surface-selected);
   color: var(--status-success);
-  border: 1px solid rgba(66, 211, 146, 0.3);
+  border: 1px solid color-mix(in srgb, var(--status-success) 30%, var(--border-subtle));
 }
 
 .cuda-status-badge.not-installed {
@@ -940,6 +950,8 @@
   border: 1px solid var(--border-subtle);
   background: var(--surface-panel);
   color: var(--text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 140ms ease;
 }
 

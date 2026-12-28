@@ -29,16 +29,8 @@ function getMainWindow() {
   return mainWindow;
 }
 
-function setMainWindow(win) {
-  mainWindow = win;
-}
-
 function getFloatingWindow() {
   return floatingWindow;
-}
-
-function setFloatingWindow(win) {
-  floatingWindow = win;
 }
 
 function applyVisualsToFloating(settings) {
@@ -208,9 +200,7 @@ async function createFloatingWindow() {
 
 module.exports = {
   getMainWindow,
-  setMainWindow,
   getFloatingWindow,
-  setFloatingWindow,
   applyVisualsToFloating,
   createMainWindow,
   createFloatingWindow

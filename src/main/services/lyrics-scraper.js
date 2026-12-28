@@ -1,4 +1,5 @@
 const https = require("node:https");
+const { version: APP_VERSION } = require("../../../package.json");
 const { createCancelledError } = require("../helpers/download-helper");
 
 /**
@@ -13,7 +14,7 @@ function fetchLrclibJson(url, { signal, timeoutMs = 12000, allowNotFound = false
 
     const options = {
       headers: {
-        "User-Agent": "AutoLyricsPlayer/1.1.0 (Contact: mail@example.com)"
+        "User-Agent": `AutoLyricsPlayer/${APP_VERSION || "1.0.0"} (+https://github.com/chaanheeLEE/AutoLyricsMusicPlayer)`
       }
     };
 

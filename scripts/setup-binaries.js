@@ -39,6 +39,20 @@ function downloadAndExtractZip(url, tempZip, tempExtract) {
   }
 }
 
+function findFileRecursive(dir, name) {
+  const files = fs.readdirSync(dir);
+  for (const file of files) {
+    const fullPath = path.join(dir, file);
+    if (fs.statSync(fullPath).isDirectory()) {
+      const res = findFileRecursive(fullPath, name);
+      if (res) return res;
+    } else if (file === name) {
+      return fullPath;
+    }
+  }
+  return null;
+}
+
 const binDir = path.join(__dirname, "..", "bin", "win32");
 
 // 1. Create directory
@@ -116,21 +130,7 @@ if (!fs.existsSync(ffmpegDest)) {
     try {
       downloadAndExtractZip(zipUrl, tempZip, tempExtract);
 
-      const searchForBinary = (dir, name) => {
-        const files = fs.readdirSync(dir);
-        for (const file of files) {
-          const fullPath = path.join(dir, file);
-          if (fs.statSync(fullPath).isDirectory()) {
-            const res = searchForBinary(fullPath, name);
-            if (res) return res;
-          } else if (file === name) {
-            return fullPath;
-          }
-        }
-        return null;
-      };
-
-      const foundTempFfmpeg = searchForBinary(tempExtract, "ffmpeg.exe");
+      const foundTempFfmpeg = findFileRecursive(tempExtract, "ffmpeg.exe");
 
       if (foundTempFfmpeg && !fs.existsSync(ffmpegDest)) {
         console.log(`Copying downloaded ffmpeg: ${foundTempFfmpeg} -> ${ffmpegDest}`);
@@ -166,22 +166,8 @@ function compressWithUpx(binPath) {
     const tempZip = path.join(os.tmpdir(), "upx_temp.zip");
     try {
       downloadAndExtractZip(upxUrl, tempZip, tempExtract);
-      
-      const searchForUpx = (dir) => {
-        const files = fs.readdirSync(dir);
-        for (const file of files) {
-          const fullPath = path.join(dir, file);
-          if (fs.statSync(fullPath).isDirectory()) {
-            const res = searchForUpx(fullPath);
-            if (res) return res;
-          } else if (file === "upx.exe") {
-            return fullPath;
-          }
-        }
-        return null;
-      };
 
-      const foundUpx = searchForUpx(tempExtract);
+      const foundUpx = findFileRecursive(tempExtract, "upx.exe");
       if (foundUpx) {
         fs.copyFileSync(foundUpx, upxDest);
         console.log("UPX executable ready.");

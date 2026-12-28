@@ -194,7 +194,6 @@
       this.jobSeq = 0;
       this.activeJobId = null;
       this.activeTrackKey = null;
-      this.activeStage = null;
       this.devBatchActive = false;
       this.devBatchCancelled = false;
       this.devBatchJobId = null;
@@ -273,7 +272,6 @@
       if (this.activeJobId !== jobId) return;
       this.activeJobId = null;
       this.activeTrackKey = null;
-      this.activeStage = null;
       this.state.isTranscribing = false;
       this.state.isAutoAnalyzing = false;
       this.hideProgress();
@@ -385,7 +383,6 @@
       // 곡 전환·사용자 취소 시 즉시 현재 작업 토큰과 UI 상태를 무효화해 경합 차단
       this.activeJobId = null;
       this.activeTrackKey = null;
-      this.activeStage = null;
       this.state.isTranscribing = false;
       this.state.isAutoAnalyzing = false;
 
@@ -467,7 +464,6 @@
       const jobId = ++this.jobSeq;
       this.activeJobId = jobId;
       this.activeTrackKey = originalTrackKey;
-      this.activeStage = "transcribing";
       this.state.isTranscribing = true;
       this.state.isAutoAnalyzing = Boolean(isAuto);
       this.state.alignSuggestedTrackKey = null;
@@ -749,7 +745,6 @@
         return;
       }
 
-      this.activeStage = "aligning";
       this.state.isTranscribing = true;
       this.state.alignSuggestedTrackKey = null;
       this._setTranscribingUI(true);

@@ -1,5 +1,6 @@
 const { alignLyricsWithGemini } = require("../services/gemini-service");
 const { scrapeLyrics } = require("../services/lyrics-scraper");
+const { normalizePlainLyricsLines } = require("../../shared/lyrics-core");
 
 function distributeLinesByLength(items, rangeStart, rangeEnd, onAssign) {
   const totalGap = Math.max(0, rangeEnd - rangeStart);
@@ -756,7 +757,7 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
     if (embeddedLyricsLines && embeddedLyricsLines.length > 0) {
       failureStage = "scrape";
       lyricsSource = (!plainLyricsSource || plainLyricsSource === "embedded_plain") ? "embedded" : plainLyricsSource;
-      officialLines = embeddedLyricsLines.map(l => String(l || "").trim()).filter(l => l.length > 0);
+      officialLines = normalizePlainLyricsLines(embeddedLyricsLines);
       console.log(`[Aligner] Using ${lyricsSource} lyrics as official source (${officialLines.length} lines) — skipping scraping`);
       emitProgress({ type: "progress", stage: "align_gemini", percent: 0.45 });
     } else {
@@ -764,7 +765,7 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
       lyricsSource = "lrclib";
       emitProgress({ type: "progress", stage: "align_scraping", percent: 0.25 });
       const officialText = await scrapeFn(track, whisperLyrics, customQuery, { signal });
-      officialLines = String(officialText || "").split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+      officialLines = normalizePlainLyricsLines(officialText);
     }
 
     if (signal?.aborted) {

@@ -403,7 +403,7 @@
         const status = await this.api.checkCudaStatus();
         this.renderCudaStatus(status);
       } catch (err) {
-        console.error("[SettingsView] Failed to check CUDA status:", err);
+        console.error("[ModelSettingsPanel] Failed to check CUDA status:", err);
       }
     }
 
@@ -467,7 +467,7 @@
           this.alertFn("NVIDIA GPU 가속 팩(CUDA) 설치가 완료되었습니다!\n이제 Whisper 가속 장치에서 GPU(CUDA)를 사용할 수 있습니다.");
         }
       } catch (err) {
-        console.error("[SettingsView] CUDA pack install failed:", err);
+        console.error("[ModelSettingsPanel] CUDA pack install failed:", err);
         this.alertFn(`GPU 가속 팩 설치 실패: ${err.message || err}`);
       } finally {
         this.isCudaDownloading = false;
@@ -533,7 +533,7 @@
         const status = await this.api.getVocalModelStatus();
         this.renderVocalModelStatus(status);
       } catch (err) {
-        console.error("[SettingsView] Failed to check vocal model status:", err);
+        console.error("[ModelSettingsPanel] Failed to check vocal model status:", err);
       }
     }
 
@@ -596,7 +596,7 @@
       try {
         await this.api.cancelVocalModelDownload();
       } catch (err) {
-        console.error("[SettingsView] Failed to cancel vocal model download:", err);
+        console.error("[ModelSettingsPanel] Failed to cancel vocal model download:", err);
       }
     }
 
@@ -612,7 +612,7 @@
       try {
         await this.api?.downloadVocalModel?.();
       } catch (err) {
-        console.error("[SettingsView] Vocal model download failed:", err);
+        console.error("[ModelSettingsPanel] Vocal model download failed:", err);
         this.alertFn(`보컬 분리 모델 다운로드 실패: ${err.message || err}`);
       } finally {
         this.isVocalModelDownloading = false;

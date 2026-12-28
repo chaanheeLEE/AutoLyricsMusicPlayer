@@ -533,7 +533,7 @@ class PlaylistManager {
             <span class="playlist-item-artist">${window.lyricsCore.escapeHtml(meta.artist)}</span>
           </div>
           <span class="playlist-item-duration">${durStr}</span>
-          <button class="playlist-item-remove" data-index="${index}" type="button" title="대기열에서 제외">✕</button>
+          <button class="playlist-item-remove" data-index="${index}" type="button" title="대기열에서 제외" aria-label="대기열에서 제외">✕</button>
         </div>
       `;
     });

@@ -48,8 +48,8 @@ def extract_dense_line_bounds(tok_starts, tok_ends, tok_probs, line_text):
     line_start_rel = float(tok_starts[0])
     line_end_rel = float(tok_ends[-1])
 
+    runs = []
     if stretched_indices:
-        runs = []
         run_start = None
         for idx, dur in enumerate(tok_durs):
             if dur <= stretch_thresh:
@@ -62,28 +62,23 @@ def extract_dense_line_bounds(tok_starts, tok_ends, tok_probs, line_text):
         if run_start is not None:
             runs.append((run_start, tok_count - 1))
 
-        if runs:
-            def run_score(bounds):
-                r_s, r_e = bounds
-                voiced = sum(1 for k in range(r_s, r_e + 1) if tok_durs[k] >= 0.03)
-                r_len = r_e - r_s + 1
-                mean_p = float(np.mean(tok_probs[r_s : r_e + 1])) if tok_probs else 0.0
-                return (voiced, r_len, mean_p)
+    if runs:
+        def run_score(bounds):
+            r_s, r_e = bounds
+            voiced = sum(1 for k in range(r_s, r_e + 1) if tok_durs[k] >= 0.03)
+            r_len = r_e - r_s + 1
+            mean_p = float(np.mean(tok_probs[r_s : r_e + 1])) if tok_probs else 0.0
+            return (voiced, r_len, mean_p)
 
-            c_start, c_end = max(runs, key=run_score)
-            line_start_rel = max(
-                float(tok_starts[0]),
-                float(tok_starts[c_start]) - min(1.8, c_start * med_dur),
-            )
-            line_end_rel = min(
-                float(tok_ends[-1]),
-                float(tok_ends[c_end]) + min(1.8, (tok_count - 1 - c_end) * med_dur),
-            )
-        else:
-            if tok_durs[0] > max(1.0, med_dur * 3.0):
-                line_start_rel = max(float(tok_starts[0]), float(tok_ends[0]) - min(0.8, med_dur * 1.5))
-            if tok_durs[-1] > max(1.5, med_dur * 4.0):
-                line_end_rel = min(float(tok_ends[-1]), float(tok_starts[-1]) + min(1.0, med_dur * 2.0))
+        c_start, c_end = max(runs, key=run_score)
+        line_start_rel = max(
+            float(tok_starts[0]),
+            float(tok_starts[c_start]) - min(1.8, c_start * med_dur),
+        )
+        line_end_rel = min(
+            float(tok_ends[-1]),
+            float(tok_ends[c_end]) + min(1.8, (tok_count - 1 - c_end) * med_dur),
+        )
     else:
         if tok_durs[0] > max(1.0, med_dur * 3.0):
             line_start_rel = max(float(tok_starts[0]), float(tok_ends[0]) - min(0.8, med_dur * 1.5))
@@ -609,22 +604,8 @@ def forced_align_lyrics(
         used_fallback_advance = False
         if not accepted:
             if recentered_cursor == line_cursor or near_audio_end:
-                if aligned_batch[0]["is_valid"]:
-                    accepted = [aligned_batch[0]]
-                    used_fallback_advance = True
-                else:
-                    if trace_events is not None:
-                        trace_events.append(
-                            {
-                                "event": "break_unaligned",
-                                "iter": loop_iter,
-                                "line_cursor": line_cursor,
-                                "seek_sec": round(seek_sec, 3),
-                                "chunk_dur": round(chunk_dur, 3),
-                                "batch": _summarize_trace_batch(aligned_batch, line_cursor),
-                            }
-                        )
-                    break
+                accepted = [aligned_batch[0]]
+                used_fallback_advance = True
             else:
                 next_seek = min(duration - 1.5, seek_sec + max(5.0, min(14.0, chunk_dur * 0.45)))
                 if trace_events is not None:

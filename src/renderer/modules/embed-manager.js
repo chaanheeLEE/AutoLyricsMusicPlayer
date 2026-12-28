@@ -2,7 +2,7 @@
  * embed-manager.js
  *
  * 음원 메타데이터 가사 내장(Embed to Audio) 관련 UI, 모달 팝업,
- * 푸른색 하이라이트 상태 제어 및 태깅 실행을 캡슐화한 클래스입니다.
+ * 강조 하이라이트 상태 제어 및 태깅 실행을 캡슐화한 클래스입니다.
  */
 
 class EmbedManager {
@@ -145,7 +145,7 @@ class EmbedManager {
         // 내장 성공 시 state 및 버튼 상태 갱신
         this.state.embeddedLyricsLines = targetLyrics.map((l) => (typeof l === "string" ? l : l.text));
         this.state.plainLyricsSource = window.lyricsCore?.LYRICS_SOURCE?.EMBEDDED_PLAIN || "embedded_plain";
-        this.updateHighlight(true); // 푸른색 하이라이트 해제
+        this.updateHighlight(true); // 강조 하이라이트 해제
         if (typeof this.updateAlignButtonState === "function") {
           this.updateAlignButtonState();
         }

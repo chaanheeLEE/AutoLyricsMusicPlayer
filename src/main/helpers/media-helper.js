@@ -5,6 +5,7 @@ const crypto = require("node:crypto");
 const { app } = require("electron");
 const { resolveFfmpeg } = require("../services/transcription-worker");
 const { parseFfmetadata } = require("../services/lyrics-sources");
+const { parseFilenameTitle } = require("../../shared/lyrics-core");
 const { isSafeCacheKey } = require("./cache-manager");
 
 // RAM 인메모리 캐시 (Key: cacheKey 또는 hash of audioPath)
@@ -17,12 +18,6 @@ function getAlbumArtCacheDir() {
 
 function getMetadataCacheDir() {
   return path.join(app.getPath("userData"), "metadata-cache");
-}
-
-async function ensureDir(dirPath) {
-  try {
-    await fs.mkdir(dirPath, { recursive: true });
-  } catch {}
 }
 
 function getCacheKey(audioPath, providedKey) {
@@ -65,15 +60,11 @@ function parseYearTag(rawValue) {
 }
 
 function parseFilenameFallback(fileName) {
-  const clean = (fileName || "").replace(/\.(mp3|flac|m4a|wav|ogg|aac|opus|webm)$/i, "").trim();
-  if (clean.includes(" - ")) {
-    const parts = clean.split(" - ");
-    return {
-      artist: parts[0].trim() || "",
-      title: parts.slice(1).join(" - ").trim() || clean
-    };
-  }
-  return { artist: "", title: clean || fileName || "" };
+  const parsed = parseFilenameTitle(fileName || "");
+  return {
+    artist: parsed.artist === "-" ? "" : parsed.artist,
+    title: parsed.title || fileName || ""
+  };
 }
 
 function pickTag(lowerTags, candidates) {
@@ -239,7 +230,7 @@ async function extractTrackMetadata(audioPath, providedCacheKey) {
 
       metadataRamCache.set(cacheKey, metadata);
       try {
-        await ensureDir(getMetadataCacheDir());
+        await fs.mkdir(getMetadataCacheDir(), { recursive: true });
         await fs.writeFile(getMetadataCacheFilePath(cacheKey), JSON.stringify(metadata), "utf8");
       } catch (e) {
         console.warn(`[Metadata Cache] Save failed: ${e.message}`);
@@ -344,7 +335,7 @@ async function extractAlbumArt(audioPath, providedCacheKey) {
 
         // 비동기 디스크 캐시 저장
         try {
-          await ensureDir(getAlbumArtCacheDir());
+          await fs.mkdir(getAlbumArtCacheDir(), { recursive: true });
           await fs.writeFile(getCacheFilePath(cacheKey), dataUrl, "utf8");
         } catch (e) {
           console.warn(`[AlbumArt Cache] Save failed: ${e.message}`);

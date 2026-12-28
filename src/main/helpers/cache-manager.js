@@ -99,13 +99,12 @@ async function loadLyricsCache(track) {
     try {
       embeddedInfo = await loadLyricsFromSources(track.path);
     } catch (err) {
-      console.log(`[Cache] loadLyricsFromSources failed: ${err.message}`);
+      console.warn(`[Cache] loadLyricsFromSources failed: ${err.message}`);
     }
   }
 
   // 내장/외부 가사 소스 활용
   if (embeddedInfo) {
-    console.log(`[Cache] Lyrics loaded from source: ${embeddedInfo.source}`);
     const isEmbeddedSource = isEmbeddedAudioSource(embeddedInfo.source);
     const result = {
       lyrics: embeddedInfo.lyrics,
@@ -171,7 +170,7 @@ async function saveLyricsCache(payload) {
     hasEmbeddedLyrics: hasEmbeddedLyrics,
     syncReviewed,
     metadata: {
-      source: payload.metadata?.source || "mock",
+      source: payload.metadata?.source || LYRICS_SOURCE.LOCAL,
       updatedAt: new Date().toISOString()
     }
   };
