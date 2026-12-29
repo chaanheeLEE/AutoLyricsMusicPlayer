@@ -36,7 +36,7 @@ Main (main.js → core/ipc-router.js → ipc/*.js 핸들러)
 2. **음성 인식(AI 전사)**: `transcription:start` — 기본은 로컬 Whisper(`transcription-worker.js` → `transcribe.py`, 개발 모드에서 불가하면 `bin/win32/transcribe.exe` 폴백). `sttEngine: "gemini"`를 선택한 경우에만 `gemini-service.js`로 외부 전송. 선택적 보컬 분리(`vocalIsolation`).
 3. **정렬(가사 싱크 맞추기)**: 기본은 로컬 `forced_aligner.py`(DTW). Gemini 보조 정렬은 `lyrics-aligner.js` 후처리를 거칩니다.
 4. **저장·표시**: `cache-manager.js`가 `<cacheKey>.json`으로 저장하고 RAM 캐시를 둡니다. 출처는 `LYRICS_SOURCE`(`embedded_lrc`, `embedded_plain`, `user_plain`, `whisper`, `forced_align`, `gemini_align`, `lrclib`, `lrclib_cached` …)로 기록됩니다.
-5. UI 상태(배지·버튼·CTA)는 `lyrics-core.js`의 `describe*State` 기술자로 계산합니다.
+5. UI 상태(배지·버튼·CTA), 강제 정렬 줄별 오류 요약(`summarizeForcedAlignmentIssues`), 가사 편집 순수 연산, 기본 단축키(`DEFAULT_SHORTCUTS`)는 `lyrics-core.js`에서 일원화합니다. 강제 정렬 오류 줄은 편집기에서 시각 수정·확인 완료(`syncResolved: true`)·삭제로 추적되며, 미해결 줄이 0개일 때만 저장 시 `syncReviewed: true` 및 라이브러리 `Y` 상태로 승격됩니다.
 
 ### Renderer 작업 관리 (곡 전환·분석 작업의 경합 방어)
 - **`track-controller.js`**: 곡 선택마다 `trackSelectionSeq`를 증가시키고, `await` 이후 `selectionSeq !== this.trackSelectionSeq || this.state.track !== track`이면 결과를 버립니다. `autoAnalyzeMode !== "off"`이면 `scheduleAutoAnalyze`가 타이머(`autoAnalyzeTimer`) 후 같은 가드를 다시 확인하고 `lyricsJobManager.handleAnalyzeClick({ isAuto: true, expectedTrackKey })`를 호출합니다. 이전 작업의 취소(`cancelPromise`)를 기다린 뒤 시작합니다.
@@ -54,9 +54,9 @@ Main (main.js → core/ipc-router.js → ipc/*.js 핸들러)
 ## 4. 저장 데이터 (`AppData\Roaming\auto-lyrics-player`)
 | 항목 | 위치·형식 | 비고 |
 | :--- | :--- | :--- |
-| 가사 캐시 | `lyrics-cache/<cacheKey>.json` (`cache-manager.js`) | `syncOffset`, 출처 메타데이터, 평문 가사 필드 포함. 읽기 시 구버전 필드를 기본값으로 보정 |
+| 가사 캐시 | `lyrics-cache/<cacheKey>.json` (`cache-manager.js`) | `syncOffset`, 출처 메타데이터, 평문 가사, `syncReviewed`, 줄별 `syncResolved` 필드 포함. 읽기 시 구버전 필드를 기본값으로 보정 |
 | 앨범 아트·메타데이터 캐시 | `album-art-cache/`, `metadata-cache/` (`media-helper.js`) | `cacheKey` 경로 검증 적용, 추출 실패 결과는 캐시하지 않음 |
-| 설정 | `settings.json` (`settings-manager.js`) | 기본 키 예: `theme`(`lyra`/`emerald`), `sttEngine`, `model`, `whisperDevice`, `vocalIsolation`, `geminiApiKey`, `geminiModel`, `autoAnalyzeMode`, `lrclibPreLookup`, `shortcuts`, 플로팅 스타일 |
+| 설정 | `settings.json` (`settings-manager.js`) | 기본 키 예: `theme`(`lyra`/`emerald`), `sttEngine`, `model`, `whisperDevice`, `vocalIsolation`, `geminiApiKey`, `geminiModel`, `autoAnalyzeMode`, `lrclibPreLookup`, `shortcuts`(재생 9종 + 가사 편집 전용 `WASD+QER` 7종, 기본값 깊은 병합 · 내부 물리 키 `e.code` 저장, UI 표시만 `formatShortcutLabel` 변환), 플로팅 스타일 |
 | 플로팅 창 위치 | `floating-bounds.json` | |
 | 모델·CUDA 팩·보컬 모델 | 하위 디렉터리 (`*-manager.js`) | 다운로드는 `download-helper.js` 공용(HTTPS 강제 · CUDA 팩 `SHA256SUMS.txt` 검증) |
 | Renderer `localStorage` | `playlist`, `playlist_index`, `player_volume` | Base64 `albumArt` 등 대용량/임시 필드는 저장에서 제외 |

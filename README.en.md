@@ -43,7 +43,7 @@
 - **Dual Dark Themes & Independent Fonts**: Switch between `Lyra Lavender` (default) and `Emerald Dark`, with independent font presets or custom system fonts for the main lyrics view and floating window.
 
 ### 4. Lyrics Editor & Everyday Reliability
-- **Built-in Sync Editor**: Adjust per-line text/timestamps or shift overall sync (`-0.5s` / `-0.1s` / `+0.1s` / `+0.5s`). Auto-advance is paused while editing, and changes are auto-saved on track switch.
+- **Built-in Sync Editor**: Edit per-line text/timestamps, multi-select (`Shift`/`Ctrl`) for batch sync shifts (`±0.1s`, `±0.5s`) and deletion, add/split/merge lines, undo/redo (`Ctrl+Z`/`Ctrl+Y`), and use customizable one-handed `WASD + QER` editor shortcuts (with duplicate-key conflict handling in Settings). Low-confidence or unaligned forced-alignment lines are highlighted in the editor with jump and confirm controls, and the library status promotes to **`Y`** only once all flagged lines are resolved. Auto-advance is paused while editing, and changes are auto-saved on track switch.
 - **LRC/VTT Export & Tag Embedding**: Export synced lyrics as `.lrc` or `.vtt` named after the source audio file, or embed lyrics directly into `MP3`, `FLAC`, and `M4A` tags.
 - **Missing File Recovery & State Persistence**: Reconnect moved or renamed tracks while preserving existing lyrics cache, and retain volume/playback state across restarts.
 
