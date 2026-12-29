@@ -1,6 +1,7 @@
 const { app } = require("electron");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { DEFAULT_SHORTCUTS } = require("../../shared/lyrics-core");
 
 const DEFAULT_SETTINGS = {
   theme: "lyra",
@@ -24,17 +25,7 @@ const DEFAULT_SETTINGS = {
   floatingFontColor: "#ffffff",
   floatingAlign: "center",
   floatingControlsPosition: "bottom-left",
-  shortcuts: {
-    togglePlay: "Space",
-    seekBackward: "ArrowLeft",
-    seekForward: "ArrowRight",
-    volumeUp: "ArrowUp",
-    volumeDown: "ArrowDown",
-    prevTrack: "KeyP",
-    nextTrack: "KeyN",
-    toggleMute: "KeyM",
-    toggleFloating: "KeyF",
-  },
+  shortcuts: { ...DEFAULT_SHORTCUTS },
 };
 
 function getFloatingBoundsPath() {

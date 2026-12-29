@@ -360,6 +360,41 @@
   line-height: 1.4;
 }
 
+.shortcut-tab-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.shortcut-tab-header-row .settings-shortcut-desc {
+  margin: 0;
+}
+
+.shortcut-conflict-notice {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--status-warning) 14%, var(--surface-panel));
+  border: 1px solid color-mix(in srgb, var(--status-warning) 42%, var(--border-subtle));
+}
+
+.shortcut-capture-btn.is-unassigned {
+  color: var(--text-secondary);
+  opacity: 0.75;
+}
+
+.settings-shortcut-hint {
+  margin: 8px 0 0;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
 .shortcut-list-container {
   display: flex;
   flex-direction: column;

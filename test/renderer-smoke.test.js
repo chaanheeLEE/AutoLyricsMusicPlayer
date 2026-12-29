@@ -130,6 +130,20 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
     elementsById.set(id, createVirtualElement(id));
   }
 
+  // Parse shortcut capture buttons (`class="shortcut-capture-btn"` + `data-action="..."`)
+  const shortcutCaptureBtns = [];
+  for (const m of html.matchAll(/<button\b[^>]*class=["'][^"']*shortcut-capture-btn[^"']*["'][^>]*>/gi)) {
+    const tag = m[0];
+    const idMatch = tag.match(/\bid=["']([^"']+)["']/i);
+    const actionMatch = tag.match(/\bdata-action=["']([^"']+)["']/i);
+    const el = idMatch ? elementsById.get(idMatch[1]) : null;
+    if (el) {
+      el.classList.add("shortcut-capture-btn");
+      if (actionMatch) el.dataset.action = actionMatch[1];
+      shortcutCaptureBtns.push(el);
+    }
+  }
+
   // Known special element defaults matching index.html
   const volumeBar = elementsById.get("volumeBar");
   volumeBar.value = "0.85";
@@ -177,9 +191,21 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
       if (selector.startsWith("#")) {
         return elementsById.get(selector.slice(1)) || null;
       }
+      if (selector === ".shortcut-capture-btn.capturing") {
+        return shortcutCaptureBtns.find((b) => b.classList.contains("capturing")) || null;
+      }
+      const actionSelMatch = selector.match(/^\.shortcut-capture-btn\[data-action="([^"]+)"\]$/);
+      if (actionSelMatch) {
+        return shortcutCaptureBtns.find((b) => b.dataset.action === actionSelMatch[1]) || null;
+      }
       return null;
     },
-    querySelectorAll: () => [],
+    querySelectorAll: (selector) => {
+      if (selector === ".shortcut-capture-btn") {
+        return shortcutCaptureBtns;
+      }
+      return [];
+    },
     createElement: (tag) => createVirtualElement("", { tagName: String(tag || "div").toUpperCase() }),
     addEventListener: (type, fn) => {
       if (!docListeners.has(type)) docListeners.set(type, []);
@@ -334,7 +360,7 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
     vm.runInContext(code, context, { filename: relSrc });
   }
 
-  return { context, elementsById, doc, localStorage, ipcCalls };
+  return { context, elementsById, doc, docListeners, localStorage, ipcCalls };
 }
 
 test("renderer smoke: real app.js boots, restores volume & cached lyrics, activates floating button, and handles menu actions", async () => {
@@ -588,4 +614,74 @@ test("renderer smoke: dev batch forced-align button is hidden in production and 
   const devBoot = bootRendererApp({ isDevMode: true });
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(devBoot.elementsById.get("devBatchAlignBtn").style.display, "");
+});
+
+test("renderer smoke: shortcut capture resolves duplicate conflicts, ignores modifiers, unassigns on Backspace, cancels on Escape, and restores defaults", async () => {
+  const { elementsById, docListeners } = bootRendererApp();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  const dialog = elementsById.get("settingsDialog");
+  dialog.open = true;
+
+  const dec1Btn = elementsById.get("btnShortcutEditSyncDec1");
+  const muteBtn = elementsById.get("btnShortcutToggleMute");
+  const syncCurBtn = elementsById.get("btnShortcutEditSyncCurrent");
+  const resetBtn = elementsById.get("resetShortcutsBtn");
+  const notice = elementsById.get("shortcutConflictNotice");
+
+  const fireKey = (code) => {
+    const ev = { code, preventDefault: () => {}, stopPropagation: () => {} };
+    for (const fn of docListeners.get("keydown") || []) {
+      fn(ev);
+    }
+  };
+
+  assert.equal(dec1Btn.textContent, "A");
+  assert.equal(dec1Btn.title, "A (KeyA)");
+  assert.equal(muteBtn.textContent, "M");
+  assert.equal(muteBtn.title, "M (KeyM)");
+  assert.equal(syncCurBtn.textContent, "R");
+
+  // 1. Modifier-only key is ignored while waiting
+  dec1Btn.click();
+  assert.equal(dec1Btn.textContent, "키 입력 대기 중...");
+  fireKey("ShiftLeft");
+  assert.equal(dec1Btn.classList.contains("capturing"), true);
+
+  // 2. Duplicate key (KeyM used by toggleMute) reassigns and unassigns previous action with inline notice
+  fireKey("KeyM");
+  assert.equal(dec1Btn.textContent, "M");
+  assert.equal(dec1Btn.title, "M (KeyM)");
+  assert.equal(dec1Btn.classList.contains("capturing"), false);
+  assert.equal(muteBtn.textContent, "None");
+  assert.equal(muteBtn.classList.contains("is-unassigned"), true);
+  assert.equal(notice.style.display, "");
+  assert.match(notice.textContent, /M 키는/);
+  assert.match(notice.textContent, /음소거 토글/);
+
+  // 3. Backspace unassigns the shortcut
+  syncCurBtn.click();
+  fireKey("Backspace");
+  assert.equal(syncCurBtn.textContent, "None");
+  assert.equal(syncCurBtn.classList.contains("is-unassigned"), true);
+  assert.match(notice.textContent, /해제/);
+
+  // 4. Escape cancels capture without changing assigned key
+  dec1Btn.click();
+  fireKey("Escape");
+  assert.equal(dec1Btn.textContent, "M");
+  assert.equal(dec1Btn.classList.contains("capturing"), false);
+
+  // 5. Reset button restores all defaults including WASD+QER
+  resetBtn.click();
+  assert.equal(dec1Btn.textContent, "A");
+  assert.equal(muteBtn.textContent, "M");
+  assert.equal(muteBtn.classList.contains("is-unassigned"), false);
+  assert.equal(syncCurBtn.textContent, "R");
+  assert.equal(elementsById.get("btnShortcutEditPrevLine").textContent, "W");
+  assert.equal(elementsById.get("btnShortcutEditNextLine").textContent, "S");
+  assert.equal(elementsById.get("btnShortcutEditSyncDec5").textContent, "Q");
+  assert.equal(elementsById.get("btnShortcutEditSyncInc5").textContent, "E");
+  assert.equal(elementsById.get("btnShortcutEditSyncInc1").textContent, "D");
+  assert.match(notice.textContent, /기본값으로 복원/);
 });

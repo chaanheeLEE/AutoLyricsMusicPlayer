@@ -255,3 +255,91 @@ test("ShellControls syncs exportDropdownBtn aria-expanded with menu visibility",
   assert.equal(exportMenu.classList.contains("show"), false);
   assert.equal(exportBtn.getAttribute("aria-expanded"), "false");
 });
+
+test("ShellControls routes WASD+QER and Ctrl+Z/Y/A/Delete edit shortcuts only in editMode and respects cleared keys", () => {
+  const calls = [];
+  const state = {
+    editMode: false,
+    settings: {
+      shortcuts: {
+        ...DEFAULT_SHORTCUTS,
+        editSyncDec5: "" // explicitly cleared
+      }
+    },
+    playlist: []
+  };
+  const doc = {
+    activeElement: { tagName: "BUTTON" },
+    querySelector: () => null
+  };
+  const controls = new ShellControls({
+    state,
+    player: { togglePlay: () => calls.push("togglePlay") },
+    lyricsViewer: {
+      moveEditSelection: (dir, opts) => calls.push(`move:${dir}:${Boolean(opts?.extend)}`),
+      adjustSelectedLine: (delta) => calls.push(`adjust:${delta}`),
+      syncSelectedLineWithAudio: () => calls.push("syncCurrent"),
+      undo: () => calls.push("undo"),
+      redo: () => calls.push("redo"),
+      selectAllEditLines: () => calls.push("selectAll"),
+      deleteSelectedLines: () => calls.push("delete")
+    },
+    doc
+  });
+
+  const fire = (code, extra = {}) => controls._handleKeyDown({ code, preventDefault: () => {}, ...extra });
+
+  // Outside editMode, edit shortcuts must be ignored
+  fire("KeyW");
+  fire("KeyA");
+  fire("KeyR");
+  fire("KeyZ", { ctrlKey: true });
+  fire("Delete");
+  assert.deepEqual(calls, []);
+
+  // Inside editMode
+  state.editMode = true;
+  fire("KeyW");
+  fire("KeyS", { shiftKey: true });
+  fire("KeyA");
+  fire("KeyD");
+  fire("KeyQ"); // cleared -> ignored
+  fire("KeyE");
+  fire("KeyR");
+  fire("Space"); // playback shortcut still works inside editMode
+  fire("KeyZ", { ctrlKey: true });
+  fire("KeyZ", { ctrlKey: true, shiftKey: true });
+  fire("KeyY", { ctrlKey: true });
+  fire("KeyA", { ctrlKey: true });
+  fire("Delete");
+
+  assert.deepEqual(calls, [
+    "move:-1:false",
+    "move:1:true",
+    "adjust:-0.1",
+    "adjust:0.1",
+    "adjust:0.5",
+    "syncCurrent",
+    "togglePlay",
+    "undo",
+    "redo",
+    "redo",
+    "selectAll",
+    "delete"
+  ]);
+
+  // While typing inside text input, edit shortcuts must not be intercepted
+  calls.length = 0;
+  doc.activeElement = { tagName: "INPUT", type: "text" };
+  fire("KeyW");
+  fire("KeyZ", { ctrlKey: true });
+  fire("Delete");
+  assert.deepEqual(calls, []);
+
+  // While a native dialog is open, shortcuts must not fire
+  doc.activeElement = { tagName: "BUTTON" };
+  doc.querySelector = (sel) => (sel === "dialog[open]" ? { open: true } : null);
+  fire("KeyA");
+  fire("Space");
+  assert.deepEqual(calls, []);
+});
