@@ -174,17 +174,24 @@ test("PlainLyricsModal.handleSave aborts cleanly if track switches while embeddi
   assert.equal(h.forcedAlignCalls.length, 0);
 });
 
-test("PlainLyricsModal.handleSave preserves existing synced lyrics when runForcedAlign is true", async () => {
+test("PlainLyricsModal.handleSave preserves existing synced lyrics and quality state when runForcedAlign is true", async () => {
   const h = createModalHarness({ cacheKey: "trk-keep", title: "Keep Song", path: "/k.mp3" });
   const existingSynced = [{ id: "l1", start: 5.0, end: 8.0, text: "Synced 1" }];
+  const existingQuality = { isLowConfidence: true, reason: "unaligned_tail" };
   h.state.lyrics = existingSynced;
   h.state.lyricsSource = "forced_align";
+  h.state.lastAlignmentQuality = existingQuality;
+  h.state.syncReviewed = false;
+  h.state.alignmentNoticeDismissedTrackKey = "trk-keep";
   h.elements["#plainLyricsTextarea"].value = "Updated 1\nUpdated 2";
   h.elements["#plainLyricsAlsoEmbed"].checked = false;
 
   const ok = await h.modal.handleSave({ runForcedAlign: true });
   assert.equal(ok, true);
   assert.deepEqual(h.state.lyrics, existingSynced);
+  assert.deepEqual(h.state.lastAlignmentQuality, existingQuality);
+  assert.equal(h.state.syncReviewed, false);
+  assert.equal(h.state.alignmentNoticeDismissedTrackKey, "trk-keep");
   assert.deepEqual(h.persisted[0].lyrics, existingSynced);
   assert.deepEqual(h.persisted[0].embeddedPlainLyrics, ["Updated 1", "Updated 2"]);
   assert.deepEqual(h.forcedAlignCalls, ["trk-keep"]);

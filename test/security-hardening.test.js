@@ -26,7 +26,8 @@ function loadWithElectronMock(modulePath) {
   }
 }
 
-const { replaceFileSafely } = require("../src/main/services/lyrics-tagger");
+const { replaceFileSafely, insertGlobalLyricsIntoFfmetadata } = require("../src/main/services/lyrics-tagger");
+const { parseFfmetadata } = require("../src/main/services/lyrics-sources");
 const { isSupportedModelId, getModelDir, deleteModel } = require("../src/main/services/model-manager");
 const { alignAndInterpolateLyrics } = require("../src/main/helpers/lyrics-aligner");
 const { parseSha256Sums } = loadWithElectronMock("../src/main/services/cuda-manager");
@@ -68,6 +69,48 @@ test("replaceFileSafely preserves original on lock failure and restores backup o
   const restoreCall = calls2.find((c) => c[0] === "rename" && c[2] === "/m/song.mp3" && c[1].includes(".backup_embed_"));
   assert.ok(restoreCall, "backup must be restored to original path");
   assert.equal(calls2.some((c) => c[0] === "unlink" && c[1].includes(".backup_embed_")), false);
+
+  // 3) Both second and third rename fail: keeps backup intact without unlinking it
+  const calls3 = [];
+  const fsRestoreFail = {
+    rename: async (from, to) => {
+      calls3.push(["rename", from, to]);
+      if (from === "/m/.temp.mp3" || from.includes(".backup_embed_")) {
+        throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+      }
+    },
+    unlink: async (target) => {
+      calls3.push(["unlink", target]);
+    }
+  };
+  const res3 = await replaceFileSafely("/m/song.mp3", "/m/.temp.mp3", fsRestoreFail);
+  assert.equal(res3.ok, false);
+  assert.match(res3.error, /file_replace_failed_backup_kept/);
+  assert.equal(calls3.some((c) => c[0] === "unlink" && c[1].includes(".backup_embed_")), false);
+});
+
+test("insertGlobalLyricsIntoFfmetadata inserts lyrics before CHAPTER/STREAM sections", () => {
+  const existing = [
+    ";FFMETADATA1",
+    "title=Album With Chapters",
+    "lyrics=Old global lyrics",
+    "[CHAPTER]",
+    "TIMEBASE=1/1000",
+    "START=0",
+    "END=10000",
+    "title=Chapter 1",
+    "lyrics=Keep chapter lyric"
+  ].join("\n");
+
+  const nextMeta = insertGlobalLyricsIntoFfmetadata(existing, "[00:01.00]New global lyric");
+  const lyricsIdx = nextMeta.indexOf("LYRICS=");
+  const chapterIdx = nextMeta.indexOf("[CHAPTER]");
+  assert.ok(lyricsIdx !== -1 && chapterIdx !== -1 && lyricsIdx < chapterIdx);
+
+  const globalOnlyMeta = nextMeta.slice(0, chapterIdx);
+  const parsedGlobal = parseFfmetadata(globalOnlyMeta);
+  assert.equal(parsedGlobal.lyrics, "[00:01.00]New global lyric");
+  assert.equal(nextMeta.includes("lyrics=Keep chapter lyric"), true);
 });
 
 test("model-manager blocks unsupported and Windows backslash traversal modelIds", async () => {
@@ -78,6 +121,21 @@ test("model-manager blocks unsupported and Windows backslash traversal modelIds"
     await deleteModel("..\\..\\Desktop\\target"),
     { ok: false, modelId: "..\\..\\Desktop\\target", error: "invalid_model_id" }
   );
+
+  // Drive-root HUGGINGFACE_HUB_CACHE (e.g. C:\) must not reject valid child model dirs
+  const origHfHome = process.env.HF_HOME;
+  const origHubCache = process.env.HUGGINGFACE_HUB_CACHE;
+  try {
+    delete process.env.HF_HOME;
+    process.env.HUGGINGFACE_HUB_CACHE = process.platform === "win32" ? "C:\\" : "/";
+    const rootModelDir = getModelDir("small");
+    assert.ok(rootModelDir.includes("models--Systran--faster-whisper-small"));
+  } finally {
+    if (origHfHome === undefined) delete process.env.HF_HOME;
+    else process.env.HF_HOME = origHfHome;
+    if (origHubCache === undefined) delete process.env.HUGGINGFACE_HUB_CACHE;
+    else process.env.HUGGINGFACE_HUB_CACHE = origHubCache;
+  }
 });
 
 test("cache-manager rejects path traversal cacheKeys", async () => {

@@ -161,15 +161,21 @@
           this.callbacks.onEmbeddedSuccess?.();
         }
 
+        // 기존 싱크 가사가 있으면 runForcedAlign 실패/취소 시 유실을 막기 위해 정렬 완료 전까지 가사·품질·검토 상태 보존
+        const preserveSyncedLyrics = Array.isArray(this.state.lyrics) && this.state.lyrics.length > 0;
+
         this.state.embeddedLyricsLines = lines;
         this.state.plainLyricsSource = nextPlainSource;
-        this.state.lastAlignmentQuality = null;
-        this.state.syncReviewed = false;
         this.state.lrclibMissedTrackKey = null;
-        this.state.alignmentNoticeDismissedTrackKey = null;
 
-        // 기존 싱크 가사가 있으면 runForcedAlign 실패/취소 시 유실을 막기 위해 정렬 완료 전까지 보존
-        const preserveSyncedLyrics = Array.isArray(this.state.lyrics) && this.state.lyrics.length > 0;
+        if (!preserveSyncedLyrics) {
+          this.state.lastAlignmentQuality = null;
+          this.state.syncReviewed = false;
+          this.state.alignmentNoticeDismissedTrackKey = null;
+          this.state.lyrics = [];
+          this.state.lyricsSource = nextPlainSource;
+        }
+
         const cachePayload = preserveSyncedLyrics
           ? {
               track: targetTrack,
@@ -177,7 +183,7 @@
               syncOffset: this.state.syncOffset || 0,
               embeddedPlainLyrics: lines,
               plainLyricsSource: nextPlainSource,
-              syncReviewed: false,
+              syncReviewed: Boolean(this.state.syncReviewed),
               metadata: { source: this.state.lyricsSource || "local" }
             }
           : {
@@ -189,11 +195,6 @@
               syncReviewed: false,
               metadata: { source: nextPlainSource }
             };
-
-        if (!preserveSyncedLyrics) {
-          this.state.lyrics = [];
-          this.state.lyricsSource = nextPlainSource;
-        }
 
         await (this.callbacks.persistLyricsImmediately
           ? this.callbacks.persistLyricsImmediately(cachePayload)

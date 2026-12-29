@@ -482,16 +482,19 @@ const lyricsViewer = new LyricsViewer(state, {
     lyricsViewer.updateActive(time, player.isPlaying());
   },
   onOffsetChange: () => {
+    lyricsJobManager.markTrackEdited(state.track?.cacheKey);
     trackController.persistLyricsSoon();
     lyricsViewer.updateActive(player.getCurrentTime(), player.isPlaying());
     updateDeleteCacheButtonState();
   },
   onLyricTextChange: () => {
+    lyricsJobManager.markTrackEdited(state.track?.cacheKey);
     trackController.persistLyricsSoon();
     lyricsViewer.updateActive(player.getCurrentTime(), player.isPlaying());
     updateDeleteCacheButtonState();
   },
   onEditDone: () => {
+    lyricsJobManager.markTrackEdited(state.track?.cacheKey);
     if (
       state.lyricsSource === window.lyricsCore.LYRICS_SOURCE.FORCED_ALIGN &&
       state.lastAlignmentQuality?.isLowConfidence

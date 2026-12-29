@@ -1021,6 +1021,7 @@
     escapeHtml,
     parseTimeString,
     adjustTimestamp,
+    parseFilenameTitle,
     resolveTrackMeta,
     syncShuffleQueue,
     LYRICS_FONT_PRESETS,

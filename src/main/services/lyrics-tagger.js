@@ -49,7 +49,18 @@ function stripLyricMetadataKeys(ffmetadataText) {
   const lines = String(ffmetadataText || ";FFMETADATA1\n").split(/\r?\n/);
   const filtered = [];
   let skipping = false;
+  let inSection = false;
   for (const line of lines) {
+    if (/^\[(CHAPTER|STREAM)\]\s*$/i.test(line)) {
+      skipping = false;
+      inSection = true;
+      filtered.push(line);
+      continue;
+    }
+    if (inSection) {
+      filtered.push(line);
+      continue;
+    }
     if (skipping) {
       const endsWithOddBackslash = /(?<!\\)(?:\\\\)*\\$/.test(line);
       if (!endsWithOddBackslash) skipping = false;
@@ -66,6 +77,21 @@ function stripLyricMetadataKeys(ffmetadataText) {
     filtered.push(line);
   }
   return filtered.join("\n").trimEnd() + "\n";
+}
+
+function insertGlobalLyricsIntoFfmetadata(ffmetadataText, lrcText) {
+  const cleaned = stripLyricMetadataKeys(ffmetadataText);
+  const escaped = escapeFfmetadataValue(lrcText);
+  const lyricsBlock = `LYRICS=${escaped}\nlyrics=${escaped}\nUNSYNCHRONIZEDLYRICS=${escaped}\n`;
+  const lines = cleaned.split(/\r?\n/);
+  const sectionIdx = lines.findIndex((line) => /^\[(CHAPTER|STREAM)\]\s*$/i.test(line));
+  if (sectionIdx === -1) {
+    return `${cleaned}${lyricsBlock}`;
+  }
+  const head = lines.slice(0, sectionIdx).join("\n").trimEnd();
+  const tail = lines.slice(sectionIdx).join("\n").trimEnd();
+  const safeHead = head ? `${head}\n` : ";FFMETADATA1\n";
+  return `${safeHead}${lyricsBlock}${tail}\n`;
 }
 
 /**
@@ -135,9 +161,7 @@ async function embedLyricsToAudio(filePath, lyrics, syncOffset = 0) {
 
   if (lrcText.length > LONG_LYRICS_CLI_THRESHOLD) {
     const existing = await readExistingFfmetadata(ffmpegBin, filePath);
-    const cleaned = stripLyricMetadataKeys(existing);
-    const escaped = escapeFfmetadataValue(lrcText);
-    const nextMeta = `${cleaned}LYRICS=${escaped}\nlyrics=${escaped}\nUNSYNCHRONIZEDLYRICS=${escaped}\n`;
+    const nextMeta = insertGlobalLyricsIntoFfmetadata(existing, lrcText);
     metaFilePath = path.join(os.tmpdir(), `alp_ffmeta_${Date.now()}_${process.pid}.txt`);
     try {
       await fs.writeFile(metaFilePath, nextMeta, "utf8");
@@ -204,6 +228,7 @@ async function embedLyricsToAudio(filePath, lyrics, syncOffset = 0) {
 
 module.exports = {
   ALLOWED_AUDIO_EXTENSIONS,
+  insertGlobalLyricsIntoFfmetadata,
   replaceFileSafely,
   embedLyricsToAudio
 };

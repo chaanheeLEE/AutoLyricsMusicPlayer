@@ -184,6 +184,7 @@ async function extractTrackMetadata(audioPath, providedCacheKey) {
     proc.stderr.on("data", (chunk) => { stderrText += chunk; });
 
     proc.on("close", async (code) => {
+      clearTimeout(timeoutId);
       if (settled) return;
       if (code !== 0) {
         finish(buildFallbackResult(parseStreamTechnicalInfo(stderrText), false));
@@ -240,6 +241,7 @@ async function extractTrackMetadata(audioPath, providedCacheKey) {
     });
 
     proc.on("error", () => {
+      clearTimeout(timeoutId);
       finish(buildFallbackResult({}, false));
     });
   });
@@ -318,6 +320,7 @@ async function extractAlbumArt(audioPath, providedCacheKey) {
     });
 
     proc.on("close", async (code) => {
+      clearTimeout(timeoutId);
       if (settled || abortedForLimit) {
         finish(null);
         return;
@@ -350,6 +353,7 @@ async function extractAlbumArt(audioPath, providedCacheKey) {
     });
 
     proc.on("error", () => {
+      clearTimeout(timeoutId);
       finish(null);
     });
   });

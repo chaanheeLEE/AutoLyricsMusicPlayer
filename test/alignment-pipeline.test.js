@@ -963,4 +963,29 @@ test("alignAndInterpolateLyrics rejects whitespace API key and filters out-of-ra
   assert.equal(dedupRes.ok, true);
   assert.equal(dedupRes.matchedCount, 1);
   assert.equal(dedupRes.totalCount, 2);
+
+  // When null or nonexistent whisper_id precedes a valid match for the same official_index, valid match must win
+  const nullFirstRes = await alignAndInterpolateLyrics(
+    {
+      track: { title: "Song", duration: 60 },
+      whisperLyrics: [
+        { id: "line_001", start: 2, end: 5, text: "Line 1" }
+      ],
+      settings: { geminiApiKey: "valid-key" },
+      embeddedLyricsLines: ["Line 1", "Line 2"]
+    },
+    {
+      deps: {
+        alignLyricsWithGemini: async () => [
+          { official_index: 0, whisper_id: null },
+          { official_index: 0, whisper_id: "missing_id" },
+          { official_index: 0, whisper_id: "line_001" }
+        ]
+      }
+    }
+  );
+  assert.equal(nullFirstRes.ok, true);
+  assert.equal(nullFirstRes.source, "gemini");
+  assert.equal(nullFirstRes.matchedCount, 1);
+  assert.equal(nullFirstRes.lyrics[0].start, 2);
 });

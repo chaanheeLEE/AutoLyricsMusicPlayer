@@ -237,12 +237,22 @@ class LyricsViewer {
     });
   }
 
+  _bumpTrackEditRevision() {
+    const key = this.state.track?.cacheKey;
+    if (!key) return;
+    if (!this.state.trackEditRevisions || typeof this.state.trackEditRevisions !== "object") {
+      this.state.trackEditRevisions = {};
+    }
+    this.state.trackEditRevisions[key] = (this.state.trackEditRevisions[key] || 0) + 1;
+  }
+
   setOffset(offset, { silent = false } = {}) {
     this.state.syncOffset = Number(Number(offset).toFixed(1));
     this.syncOffsetBadge.textContent = `Offset ${this.state.syncOffset >= 0 ? "+" : ""}${this.state.syncOffset.toFixed(1)}s`;
     this.syncOffsetBadge.style.color = this.state.syncOffset === 0 ? "var(--muted)" : "var(--warning)";
 
     if (!silent) {
+      this._bumpTrackEditRevision();
       this.callbacks.onOffsetChange();
     }
   }
@@ -268,6 +278,7 @@ class LyricsViewer {
     }
 
     if (wasEditMode && !this.state.editMode) {
+      this._bumpTrackEditRevision();
       if (this.callbacks.onEditDone) {
         this.callbacks.onEditDone();
       } else {
@@ -305,6 +316,7 @@ class LyricsViewer {
       }
     }
     if (changed) {
+      this._bumpTrackEditRevision();
       this.callbacks.onLyricTextChange?.();
     }
   }

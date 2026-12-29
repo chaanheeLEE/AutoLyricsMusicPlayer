@@ -76,7 +76,8 @@ function getModelDir(modelId) {
   const hubDir = path.resolve(getHubCacheDir());
   const matched = SUPPORTED_MODELS.find((m) => m.id === modelId);
   const targetDir = path.resolve(hubDir, `models--${matched.repoId.replace(/[\\/]/g, "--")}`);
-  if (!targetDir.startsWith(hubDir + path.sep)) {
+  const rel = path.relative(hubDir, targetDir);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
     throw new Error("invalid_model_id");
   }
   return targetDir;

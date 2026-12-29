@@ -793,21 +793,27 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
     }
 
     failureStage = "matching";
-    const seenOfficialIndices = new Set();
-    const alignment = (Array.isArray(rawAlignment) ? rawAlignment : []).filter((item) => {
+    const whisperMap = new Map();
+    whisperLyrics.forEach((item) => whisperMap.set(item.id, item));
+
+    const alignmentByIndex = new Map();
+    for (const item of (Array.isArray(rawAlignment) ? rawAlignment : [])) {
       const idx = item?.official_index;
       if (!Number.isInteger(idx) || idx < 0 || idx >= officialLines.length) {
-        return false;
+        continue;
       }
-      if (seenOfficialIndices.has(idx)) {
-        return false;
+      const existing = alignmentByIndex.get(idx);
+      const isValidWhisper = typeof item?.whisper_id === "string" && whisperMap.has(item.whisper_id);
+      if (!existing) {
+        alignmentByIndex.set(idx, item);
+      } else {
+        const existingValid = typeof existing?.whisper_id === "string" && whisperMap.has(existing.whisper_id);
+        if (!existingValid && isValidWhisper) {
+          alignmentByIndex.set(idx, item);
+        }
       }
-      seenOfficialIndices.add(idx);
-      return true;
-    });
-
-    const whisperMap = new Map();
-    whisperLyrics.forEach(item => whisperMap.set(item.id, item));
+    }
+    const alignment = Array.from(alignmentByIndex.values());
 
     rehomeEarlyRepeatedBlocks(alignment, whisperMap, officialLines);
     const { invalidatedCount } = invalidateTimeReversals(alignment, whisperMap, officialLines.length);

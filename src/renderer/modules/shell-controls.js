@@ -186,19 +186,26 @@
       }
 
       if (this.exportDropdownBtn && this.exportDropdownMenu) {
+        const setExportMenuOpen = (isOpen) => {
+          const open = Boolean(isOpen);
+          this.exportDropdownMenu.classList.toggle("show", open);
+          this.exportDropdownBtn.setAttribute?.("aria-expanded", String(open));
+        };
+
         this.exportDropdownBtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          this.exportDropdownMenu.classList.toggle("show");
+          const willOpen = !this.exportDropdownMenu.classList.contains("show");
+          setExportMenuOpen(willOpen);
         });
 
         this.doc.addEventListener("click", (e) => {
           if (!e.target?.closest?.(".dropdown-wrap")) {
-            this.exportDropdownMenu.classList.remove("show");
+            setExportMenuOpen(false);
           }
         });
 
         this.exportDropdownMenu.addEventListener("click", () => {
-          this.exportDropdownMenu.classList.remove("show");
+          setExportMenuOpen(false);
         });
       }
 

@@ -268,6 +268,38 @@
       return this.activeJobId === jobId && Boolean(this.state.track && this.state.track.cacheKey === trackKey);
     }
 
+    markTrackEdited(trackKey) {
+      if (!trackKey) return;
+      if (!this.state.trackEditRevisions || typeof this.state.trackEditRevisions !== "object") {
+        this.state.trackEditRevisions = {};
+      }
+      this.state.trackEditRevisions[trackKey] = (this.state.trackEditRevisions[trackKey] || 0) + 1;
+    }
+
+    getTrackEditRevision(trackKey) {
+      if (!trackKey || !this.state.trackEditRevisions || typeof this.state.trackEditRevisions !== "object") {
+        return 0;
+      }
+      return this.state.trackEditRevisions[trackKey] || 0;
+    }
+
+    _restorePendingQualityIfSameTrack(trackKey) {
+      const snap = this._pendingQualityRestore;
+      if (!snap || snap.trackKey !== trackKey) return;
+      this._pendingQualityRestore = null;
+      if (
+        this.state.track?.cacheKey === trackKey &&
+        Array.isArray(this.state.lyrics) &&
+        this.state.lyrics.length > 0
+      ) {
+        this.state.lastAlignmentQuality = snap.lastAlignmentQuality;
+        this.state.syncReviewed = snap.syncReviewed;
+        this.state.alignmentNoticeDismissedTrackKey = snap.alignmentNoticeDismissedTrackKey;
+        this.callbacks.updateTrackStatusBadge?.();
+        this.callbacks.updateAlignmentNotice?.();
+      }
+    }
+
     _finishJobIfCurrent(jobId) {
       if (this.activeJobId !== jobId) return;
       this.activeJobId = null;
@@ -281,7 +313,7 @@
 
     async _saveBackgroundResult(targetTrack, lyrics, embeddedPlainLyrics, source, plainLyricsSource = null, { quiet = false } = {}) {
       if (!targetTrack?.cacheKey || !Array.isArray(lyrics) || lyrics.length === 0) {
-        return;
+        return false;
       }
       const payload = {
         track: targetTrack,
@@ -293,16 +325,23 @@
         metadata: { source }
       };
       try {
+        let saveRes;
         if (this.callbacks.persistLyricsImmediately) {
-          await this.callbacks.persistLyricsImmediately(payload);
+          saveRes = await this.callbacks.persistLyricsImmediately(payload);
         } else if (this.api?.saveCachedLyrics) {
-          await this.api.saveCachedLyrics(payload);
+          saveRes = await this.api.saveCachedLyrics(payload);
+        }
+        if (saveRes && saveRes.ok === false) {
+          console.warn("[JobManager] Failed to persist background job result:", saveRes.error || "save_failed");
+          return false;
         }
         if (!quiet) {
           console.log(`[JobManager] Background job completed for switched track (${targetTrack.title}); saved safely to original track cache.`);
         }
+        return true;
       } catch (err) {
         console.warn("[JobManager] Failed to persist background job result:", err);
+        return false;
       }
     }
 
@@ -379,6 +418,7 @@
 
     async cancelActiveJob({ silent = false } = {}) {
       const hadActive = Boolean(this.activeJobId || this.state.isTranscribing || this.state.isAutoAnalyzing);
+      const prevTrackKey = this.activeTrackKey;
 
       // 곡 전환·사용자 취소 시 즉시 현재 작업 토큰과 UI 상태를 무효화해 경합 차단
       this.activeJobId = null;
@@ -386,6 +426,7 @@
       this.state.isTranscribing = false;
       this.state.isAutoAnalyzing = false;
 
+      this._restorePendingQualityIfSameTrack(prevTrackKey);
       this._setTranscribingUI(false);
       this.hideProgress();
       if (!silent) {
@@ -464,6 +505,12 @@
       const jobId = ++this.jobSeq;
       this.activeJobId = jobId;
       this.activeTrackKey = originalTrackKey;
+      this._pendingQualityRestore = {
+        trackKey: originalTrackKey,
+        lastAlignmentQuality: this.state.lastAlignmentQuality || null,
+        syncReviewed: Boolean(this.state.syncReviewed),
+        alignmentNoticeDismissedTrackKey: this.state.alignmentNoticeDismissedTrackKey || null
+      };
       this.state.isTranscribing = true;
       this.state.isAutoAnalyzing = Boolean(isAuto);
       this.state.alignSuggestedTrackKey = null;
@@ -541,11 +588,13 @@
         }
 
         if (result?.cancelled) {
+          this._restorePendingQualityIfSameTrack(originalTrackKey);
           this._finishJobIfCurrent(jobId);
           return;
         }
 
         if (result?.ok && result.lyrics?.length > 0) {
+          this._pendingQualityRestore = null;
           if (persistedPlain.lines) {
             this.state.embeddedLyricsLines = persistedPlain.lines;
             this.state.plainLyricsSource = persistedPlain.source;
@@ -665,14 +714,17 @@
         }
 
         if (result?.ok && result.lyrics?.length === 0) {
+          this._restorePendingQualityIfSameTrack(originalTrackKey);
           this._setTrackStatus("AI 전사 결과가 없습니다. 설정이나 음원 파일을 확인하세요.");
         } else {
+          this._restorePendingQualityIfSameTrack(originalTrackKey);
           console.error("[JobManager] Transcription failed:", result?.error);
           this._setTrackStatus(`AI 전사 실패: ${result?.error || "알 수 없는 오류"}`);
         }
       } catch (err) {
         console.error("[JobManager] Transcription exception:", err);
         if (this._isCurrentJob(jobId, originalTrackKey)) {
+          this._restorePendingQualityIfSameTrack(originalTrackKey);
           this._setTrackStatus(`AI 전사 실패: ${err?.message || "알 수 없는 오류"}`);
         }
       } finally {
@@ -959,6 +1011,7 @@
             ? this.lyricsCore.extractPlainLyricsForForcedAlign(cached)
             : { lines: [], source: null };
 
+          const startEditRevision = this.getTrackEditRevision(targetTrack.cacheKey);
           const jobId = ++this.jobSeq;
           this.devBatchJobId = jobId;
           this.devBatchProgressCallback = (action) => {
@@ -1022,12 +1075,13 @@
             continue;
           }
 
-          if (isEditingActiveTrack()) {
+          const editedDuringJob = this.getTrackEditRevision(targetTrack.cacheKey) !== startEditRevision;
+          if (isEditingActiveTrack() || editedDuringJob) {
             summary.skipped += 1;
             summary.rows.push({
               track: title,
               status: "skipped",
-              reason: "editing_active_track",
+              reason: isEditingActiveTrack() ? "editing_active_track" : "manual_edit_protected",
               lines: 0,
               avgConf: "-"
             });
@@ -1047,7 +1101,7 @@
               ? this.lyricsCore.evaluateForcedAlignmentQuality(res.lyrics)
               : null);
 
-          await this._saveBackgroundResult(
+          const saved = await this._saveBackgroundResult(
             targetTrack,
             res.lyrics,
             persistedPlain.lines,
@@ -1055,6 +1109,18 @@
             persistedPlain.source,
             { quiet: true }
           );
+          if (!saved) {
+            summary.failed += 1;
+            summary.rows.push({
+              track: title,
+              status: "failed",
+              reason: "cache_save_failed",
+              lines: 0,
+              avgConf: "-"
+            });
+            callbacks.onTrackComplete?.({ index: i, total: queue.length, track: targetTrack, summary });
+            continue;
+          }
 
           if (Boolean(targetTrack.cacheKey && this.state.track?.cacheKey === targetTrack.cacheKey) && !this.state.editMode) {
             this.state.lyrics = res.lyrics;

@@ -570,10 +570,12 @@ test("runDevBatchForcedAlign processes tracks sequentially, protects editMode, a
 
   // Cancellation stops before starting next track
   const gate = createDeferred();
+  const startedT1 = createDeferred();
   const cancelKeys = [];
   h.setStartHandler(async (trk) => {
     cancelKeys.push(trk.cacheKey);
     if (trk.cacheKey === "t1") {
+      startedT1.resolve();
       await gate.promise;
       return { ok: false, cancelled: true };
     }
@@ -581,7 +583,7 @@ test("runDevBatchForcedAlign processes tracks sequentially, protects editMode, a
   });
 
   const batchPromise = h.manager.runDevBatchForcedAlign(tracks);
-  await new Promise((r) => setTimeout(r, 10));
+  await startedT1.promise;
   await h.manager.cancelDevBatchForcedAlign();
   gate.resolve();
   const cancelledSummary = await batchPromise;
@@ -601,9 +603,11 @@ test("runDevBatchForcedAlign isolates jobId from cancelActiveJob, routes progres
 
   // 1) Track switch (cancelActiveJob) must not cancel batch worker; progress must not pollute main bar
   const t1Gate = createDeferred();
+  const t1Started = createDeferred();
   const progressEvents = [];
   h.setStartHandler(async (trk) => {
     if (trk.cacheKey === "t1") {
+      t1Started.resolve();
       await t1Gate.promise;
     }
     return {
@@ -619,7 +623,7 @@ test("runDevBatchForcedAlign isolates jobId from cancelActiveJob, routes progres
   const p1 = h.manager.runDevBatchForcedAlign([track1, track2], {
     onTrackProgress: (evt) => progressEvents.push(evt)
   });
-  await new Promise((r) => setTimeout(r, 10));
+  await t1Started.promise;
 
   const batchJobId = h.manager.devBatchJobId;
   assert.ok(batchJobId);
@@ -667,7 +671,9 @@ test("runDevBatchForcedAlign isolates jobId from cancelActiveJob, routes progres
   h.state.editMode = false;
   h.state.lyrics = [{ id: "edit_keep", start: 0, end: 1, text: "Unsaved edit" }];
   const midEditGate = createDeferred();
+  const midEditStarted = createDeferred();
   h.setStartHandler(async () => {
+    midEditStarted.resolve();
     await midEditGate.promise;
     return {
       ok: true,
@@ -676,7 +682,7 @@ test("runDevBatchForcedAlign isolates jobId from cancelActiveJob, routes progres
     };
   });
   const midEditRun = h.manager.runDevBatchForcedAlign([track1]);
-  await new Promise((r) => setTimeout(r, 10));
+  await midEditStarted.promise;
   h.state.editMode = true;
   midEditGate.resolve();
   const midEditSummary = await midEditRun;
@@ -717,7 +723,9 @@ test("handleAnalyzeClick clears isTranscribing on IPC reject, omits apiKey for l
 
   // 2) Track switch during persistLyricsImmediately does not overwrite switched track status
   const persistGate = createDeferred();
+  const persistStarted = createDeferred();
   h.manager.callbacks.persistLyricsImmediately = async () => {
+    persistStarted.resolve();
     await persistGate.promise;
   };
   h.setStartHandler(async () => ({
@@ -726,10 +734,95 @@ test("handleAnalyzeClick clears isTranscribing on IPC reject, omits apiKey for l
     lyrics: [{ id: "line_001", start: 1, end: 2, text: "A line" }]
   }));
   const runPromise = h.manager.handleAnalyzeClick({ isAuto: false });
-  await new Promise((r) => setTimeout(r, 10));
+  await persistStarted.promise;
   h.state.track = trackB;
   h.elements["#trackStatus"].textContent = "Track B status";
   persistGate.resolve();
   await runPromise;
   assert.equal(h.elements["#trackStatus"].textContent, "Track B status");
+});
+
+test("runDevBatchForcedAlign protects completed manual edits and counts cache save failures as failed", async () => {
+  const track1 = { cacheKey: "t-edit", path: "/m/edit.mp3", title: "Edit Song", duration: 180 };
+  const h = createTestHarness(track1);
+  h.manager.api.loadCachedLyrics = async () => ({
+    embeddedPlainLyrics: ["a"],
+    plainLyricsSource: "embedded_plain"
+  });
+
+  // 1) Manual edit saved & exited while batch job is in flight must not be overwritten
+  const editGate = createDeferred();
+  const editStarted = createDeferred();
+  h.state.lyrics = [{ id: "orig", start: 0, end: 1, text: "Original" }];
+  h.setStartHandler(async () => {
+    editStarted.resolve();
+    await editGate.promise;
+    return {
+      ok: true,
+      source: "forced_align",
+      lyrics: [{ id: "stale_batch", start: 1, end: 2, text: "Stale batch", confidence: 0.9 }]
+    };
+  });
+  const editRun = h.manager.runDevBatchForcedAlign([track1]);
+  await editStarted.promise;
+  h.state.lyrics = [{ id: "manual", start: 0.5, end: 1.5, text: "Manual edit" }];
+  h.state.editMode = false;
+  h.manager.markTrackEdited(track1.cacheKey);
+  editGate.resolve();
+  const editSummary = await editRun;
+  assert.equal(editSummary.skipped, 1);
+  assert.equal(editSummary.synced, 0);
+  assert.equal(editSummary.rows[0].reason, "manual_edit_protected");
+  assert.equal(h.persisted.length, 0);
+  assert.equal(h.state.lyrics[0].id, "manual");
+
+  // 2) Cache save failure (EACCES) must be counted as failed and must not update active state
+  h.manager.callbacks.persistLyricsImmediately = async () => {
+    throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+  };
+  h.setStartHandler(async () => ({
+    ok: true,
+    source: "forced_align",
+    lyrics: [{ id: "align_fail_save", start: 1, end: 2, text: "Unsaved", confidence: 0.9 }]
+  }));
+  const saveFailSummary = await h.manager.runDevBatchForcedAlign([track1]);
+  assert.equal(saveFailSummary.synced, 0);
+  assert.equal(saveFailSummary.failed, 1);
+  assert.equal(saveFailSummary.rows[0].reason, "cache_save_failed");
+  assert.equal(h.state.lyrics[0].id, "manual");
+});
+
+test("handleAnalyzeClick restores previous quality and reviewed state on cancel or failure", async () => {
+  const track = { cacheKey: "q-restore", title: "Quality Song", duration: 180 };
+  const h = createTestHarness(track);
+  const existingQuality = { isLowConfidence: true, reason: "unaligned_tail" };
+  h.state.lyrics = [{ id: "old_1", start: 1, end: 2, text: "Existing" }];
+  h.state.lyricsSource = "forced_align";
+  h.state.lastAlignmentQuality = existingQuality;
+  h.state.syncReviewed = false;
+  h.state.alignmentNoticeDismissedTrackKey = "q-restore";
+
+  // Failure path restores quality metadata
+  h.setStartHandler(async () => ({ ok: false, error: "align_failed" }));
+  await h.manager.handleAnalyzeClick({ isAuto: false });
+  assert.deepEqual(h.state.lastAlignmentQuality, existingQuality);
+  assert.equal(h.state.syncReviewed, false);
+  assert.equal(h.state.alignmentNoticeDismissedTrackKey, "q-restore");
+
+  // Cancel path restores quality metadata
+  const cancelGate = createDeferred();
+  const started = createDeferred();
+  h.setStartHandler(async () => {
+    started.resolve();
+    await cancelGate.promise;
+    return { ok: false, cancelled: true };
+  });
+  const run = h.manager.handleAnalyzeClick({ isAuto: false });
+  await started.promise;
+  await h.manager.cancelActiveJob({ silent: true });
+  cancelGate.resolve();
+  await run;
+  assert.deepEqual(h.state.lastAlignmentQuality, existingQuality);
+  assert.equal(h.state.syncReviewed, false);
+  assert.equal(h.state.alignmentNoticeDismissedTrackKey, "q-restore");
 });
