@@ -493,22 +493,67 @@ const lyricsViewer = new LyricsViewer(state, {
     lyricsViewer.updateActive(player.getCurrentTime(), player.isPlaying());
     updateDeleteCacheButtonState();
   },
-  onEditDone: () => {
+  onEditDone: async () => {
     lyricsJobManager.markTrackEdited(state.track?.cacheKey);
+    if (!Array.isArray(state.lyrics) || state.lyrics.length === 0) {
+      const targetTrack = state.track;
+      if (targetTrack?.cacheKey) {
+        trackController.cancelPendingSaveForKey?.(targetTrack.cacheKey);
+        const res = await window.lyricsPlayer.deleteTrackCache(targetTrack);
+        if (state.track !== targetTrack) {
+          if (res?.ok) {
+            playlist.clearTrackLyricsStatus?.(targetTrack.cacheKey);
+            playlist.renderLibraryTable?.();
+          }
+          return;
+        }
+        if (res?.ok) {
+          state.lyricsSource = null;
+          state.syncOffset = 0;
+          state.alignSuggestedTrackKey = null;
+          state.lastAlignmentQuality = null;
+          state.syncReviewed = false;
+          state.lrclibMissedTrackKey = null;
+          state.alignmentNoticeDismissedTrackKey = null;
+          lyricsViewer.setOffset(0, { silent: true });
+          lyricsViewer.render();
+          setTrackStatusText("가사 캐시 삭제됨 · 가사를 다시 생성할 수 있습니다.");
+          updateTrackStatusBadge();
+          updateAlignmentNotice();
+          updateActionButtonsState();
+          updateDeleteCacheButtonState();
+          playlist.clearTrackLyricsStatus?.(targetTrack.cacheKey);
+          playlist.renderLibraryTable?.();
+          lyricsViewer.updateActive(player.getCurrentTime(), player.isPlaying());
+          return;
+        }
+        setTrackStatusText(`가사 캐시 삭제 실패: ${res?.error || "알 수 없는 오류"}`);
+        return;
+      }
+      lyricsViewer.updateActive(player.getCurrentTime(), player.isPlaying());
+      updateDeleteCacheButtonState();
+      return;
+    }
+
     if (state.lyricsSource === window.lyricsCore.LYRICS_SOURCE.FORCED_ALIGN) {
-      const issueSummary = window.lyricsCore.summarizeForcedAlignmentIssues(
-        state.lyrics,
-        state.lyricsSource,
-        false
-      );
-      if (!issueSummary.hasIssues) {
-        state.syncReviewed = true;
+      if (state.syncReviewed) {
         state.lastAlignmentQuality = null;
         trackController.persistLyricsImmediately({ syncReviewed: true });
       } else {
-        state.syncReviewed = false;
-        state.lastAlignmentQuality = issueSummary.quality;
-        trackController.persistLyricsImmediately({ syncReviewed: false });
+        const issueSummary = window.lyricsCore.summarizeForcedAlignmentIssues(
+          state.lyrics,
+          state.lyricsSource,
+          false
+        );
+        if (!issueSummary.hasIssues) {
+          state.syncReviewed = true;
+          state.lastAlignmentQuality = null;
+          trackController.persistLyricsImmediately({ syncReviewed: true });
+        } else {
+          state.syncReviewed = false;
+          state.lastAlignmentQuality = issueSummary.quality;
+          trackController.persistLyricsImmediately({ syncReviewed: false });
+        }
       }
       updateTrackStatusBadge();
       updateAlignmentNotice();

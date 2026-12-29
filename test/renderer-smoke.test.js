@@ -222,6 +222,8 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
 
   const ipcCalls = {
     loadCachedLyrics: [],
+    saveCachedLyrics: [],
+    deleteTrackCache: [],
     toggleFloating: [],
     checkTrackExists: [],
     previewFloatingVisuals: [],
@@ -258,8 +260,14 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
       ipcCalls.loadCachedLyrics.push(track?.cacheKey || track?.path);
       return cachedByKey[track?.cacheKey] ?? null;
     },
-    saveCachedLyrics: async () => ({ ok: true }),
-    deleteTrackCache: async () => ({ ok: true }),
+    saveCachedLyrics: async (payload) => {
+      ipcCalls.saveCachedLyrics.push(payload);
+      return { ok: true };
+    },
+    deleteTrackCache: async (track) => {
+      ipcCalls.deleteTrackCache.push(track?.cacheKey || track?.path);
+      return { ok: true };
+    },
     exportLyrics: async () => ({ ok: true }),
     embedLyricsToFile: async () => ({ ok: true }),
     toggleFloating: async (next) => {
@@ -616,12 +624,13 @@ test("renderer smoke: dev batch forced-align button is hidden in production and 
   assert.equal(devBoot.elementsById.get("devBatchAlignBtn").style.display, "");
 });
 
-test("renderer smoke: shortcut capture resolves duplicate conflicts, ignores modifiers, unassigns on Backspace, cancels on Escape, and restores defaults", async () => {
+test("renderer smoke: shortcut capture resolves duplicate conflicts, ignores modifiers, cancels on tab switch, unassigns on Backspace, cancels on Escape, and restores defaults", async () => {
   const { elementsById, docListeners } = bootRendererApp();
   await new Promise((resolve) => setTimeout(resolve, 30));
 
   const dialog = elementsById.get("settingsDialog");
   dialog.open = true;
+  elementsById.get("tabShortcutsBtn").click();
 
   const dec1Btn = elementsById.get("btnShortcutEditSyncDec1");
   const muteBtn = elementsById.get("btnShortcutToggleMute");
@@ -647,6 +656,15 @@ test("renderer smoke: shortcut capture resolves duplicate conflicts, ignores mod
   assert.equal(dec1Btn.textContent, "키 입력 대기 중...");
   fireKey("ShiftLeft");
   assert.equal(dec1Btn.classList.contains("capturing"), true);
+
+  // 1b. Switching away from Shortcuts tab cancels capture and prevents intercepting keys
+  elementsById.get("tabAppBtn").click();
+  assert.equal(dec1Btn.classList.contains("capturing"), false);
+  assert.equal(dec1Btn.textContent, "A");
+  fireKey("KeyK");
+  assert.equal(dec1Btn.textContent, "A");
+  elementsById.get("tabShortcutsBtn").click();
+  dec1Btn.click();
 
   // 2. Duplicate key (KeyM used by toggleMute) reassigns and unassigns previous action with inline notice
   fireKey("KeyM");
@@ -684,4 +702,54 @@ test("renderer smoke: shortcut capture resolves duplicate conflicts, ignores mod
   assert.equal(elementsById.get("btnShortcutEditSyncInc5").textContent, "E");
   assert.equal(elementsById.get("btnShortcutEditSyncInc1").textContent, "D");
   assert.match(notice.textContent, /기본값으로 복원/);
+});
+
+test("renderer smoke: editing already syncReviewed track keeps Y and deleting all lines deletes cache", async () => {
+  const track = {
+    cacheKey: "trk-reviewed",
+    path: "C:\\music\\reviewed.mp3",
+    url: "file:///C:/music/reviewed.mp3",
+    title: "Reviewed Song",
+    artist: "Tester",
+    duration: 180,
+    metadataLoaded: true
+  };
+  const { context, elementsById, ipcCalls } = bootRendererApp({
+    localStorageSeed: {
+      playlist: JSON.stringify([track]),
+      playlist_index: "0"
+    },
+    cachedByKey: {
+      "trk-reviewed": {
+        lyrics: [
+          { id: "l1", start: 1, end: 3, text: "Line 1", confidence: 0.9 },
+          { id: "l2", start: 4, end: 6, text: "Legacy zero", confidence: 0 }
+        ],
+        syncOffset: 0,
+        syncReviewed: true,
+        metadata: { source: "forced_align" }
+      }
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  // Re-editing and saving an already reviewed track preserves syncReviewed=true (Y)
+  assert.equal(elementsById.get("trackStatusBadge").textContent, "싱크 완료 (2줄)");
+  elementsById.get("navEditLyricsBtn").click();
+  elementsById.get("saveEditBtn").click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  const lastSave = ipcCalls.saveCachedLyrics.at(-1);
+  assert.equal(lastSave?.syncReviewed, true);
+  assert.equal(elementsById.get("trackStatusBadge").textContent, "싱크 완료 (2줄)");
+
+  // Deleting all lines in edit mode and saving triggers cache deletion and resets lyrics state
+  elementsById.get("navEditLyricsBtn").click();
+  vm.runInContext("lyricsViewer.selectAllEditLines(); lyricsViewer.deleteSelectedLines();", context);
+  elementsById.get("saveEditBtn").click();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  assert.deepEqual(ipcCalls.deleteTrackCache, ["trk-reviewed"]);
+  assert.equal(elementsById.get("trackStatusBadge").textContent, "가사 없음");
+  assert.match(elementsById.get("trackStatus").textContent, /가사 캐시 삭제됨/);
 });

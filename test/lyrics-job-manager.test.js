@@ -826,3 +826,25 @@ test("handleAnalyzeClick restores previous quality and reviewed state on cancel 
   assert.equal(h.state.syncReviewed, false);
   assert.equal(h.state.alignmentNoticeDismissedTrackKey, "q-restore");
 });
+
+test("forced_align completion flags single zero-confidence line immediately via summarizeForcedAlignmentIssues", async () => {
+  const h = createTestHarness({ cacheKey: "trk-single-zero", title: "Single Zero", duration: 180 });
+  const lyrics = Array.from({ length: 10 }, (_, idx) => ({
+    id: `align_${idx + 1}`,
+    start: idx * 10 + 1,
+    end: idx * 10 + 5,
+    text: `Line ${idx + 1}`,
+    confidence: idx === 9 ? 0 : 0.9
+  }));
+  h.setStartHandler(async () => ({
+    ok: true,
+    source: "forced_align",
+    alignmentQuality: { isLowConfidence: false, reason: null },
+    lyrics
+  }));
+
+  await h.manager.handleAnalyzeClick({ isAuto: false });
+  assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
+  assert.equal(h.state.lastAlignmentQuality?.unresolvedIssueCount, 1);
+  assert.match(h.elements["#trackStatus"].textContent, /정확도 확인 필요/);
+});

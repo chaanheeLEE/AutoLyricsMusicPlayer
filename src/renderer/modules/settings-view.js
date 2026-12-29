@@ -241,6 +241,7 @@ class SettingsView {
 
   _handleShortcutCaptureKeyDown(e) {
     if (!this.capturingAction || !this.settingsDialog?.open) return;
+    if (this.tabShortcutsContent && !this.tabShortcutsContent.classList.contains("active")) return;
 
     e.preventDefault();
     e.stopPropagation();
@@ -277,6 +278,10 @@ class SettingsView {
   }
 
   switchTab(activeTab) {
+    if (this.capturingAction) {
+      this.capturingAction = null;
+      this._renderShortcutButtons();
+    }
     const tabs = [
       { key: "app", btn: this.tabAppBtn, content: this.tabAppContent },
       { key: "general", btn: this.tabGeneralBtn, content: this.tabGeneralContent },

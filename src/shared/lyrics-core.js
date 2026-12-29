@@ -423,6 +423,9 @@
     }));
   }
 
+  const LOW_CONFIDENCE_LINE_THRESHOLD = 0.25;
+  const LOW_AVG_CONFIDENCE_THRESHOLD = 0.3;
+
   function hasNumericConfidence(line) {
     return (
       line?.confidence !== undefined &&
@@ -434,6 +437,10 @@
 
   function clampConfidenceValue(value) {
     return Math.min(1, Math.max(0, Number(value)));
+  }
+
+  function isResolvableConfidenceValue(line) {
+    return hasNumericConfidence(line) && clampConfidenceValue(line.confidence) < LOW_AVG_CONFIDENCE_THRESHOLD;
   }
 
   function findLongestConfidenceRange(lines, predicate, totalCount) {
@@ -575,7 +582,7 @@
       if (conf === 0) {
         zeroConfidenceCount += 1;
       }
-      if (conf < 0.25) {
+      if (conf < LOW_CONFIDENCE_LINE_THRESHOLD) {
         lowConfidenceCount += 1;
       }
     }
@@ -602,7 +609,7 @@
     let reason = null;
     if (zeroConfidenceRatio >= 0.2) {
       reason = "unaligned_tail";
-    } else if (avgConfidence < 0.3) {
+    } else if (avgConfidence < LOW_AVG_CONFIDENCE_THRESHOLD) {
       reason = "low_average_confidence";
     } else if (lowConfidenceRatio >= 0.4) {
       reason = "many_low_confidence_lines";
@@ -615,7 +622,7 @@
     );
     const lowConfidenceRange = findLongestConfidenceRange(
       lines,
-      (line) => hasNumericConfidence(line) && clampConfidenceValue(line.confidence) < 0.25,
+      (line) => hasNumericConfidence(line) && clampConfidenceValue(line.confidence) < LOW_CONFIDENCE_LINE_THRESHOLD,
       totalCount
     );
 
@@ -1012,6 +1019,9 @@
     }
 
     const rawQuality = evaluateForcedAlignmentQuality(lyrics);
+    const lowLineThreshold = rawQuality.reason === "low_average_confidence"
+      ? LOW_AVG_CONFIDENCE_THRESHOLD
+      : LOW_CONFIDENCE_LINE_THRESHOLD;
     const issueById = {};
     const unresolvedIds = [];
     const resolvedIds = [];
@@ -1022,7 +1032,7 @@
       let kind = null;
       if (conf === 0) {
         kind = "unaligned";
-      } else if (rawQuality.isLowConfidence && conf < 0.25) {
+      } else if (rawQuality.isLowConfidence && conf < lowLineThreshold) {
         kind = "low_confidence";
       }
       if (!kind) continue;
@@ -1040,9 +1050,7 @@
     }
 
     const totalIssueCount = unresolvedIds.length + resolvedIds.length;
-    const hasIssues = totalIssueCount > 0
-      ? unresolvedIds.length > 0
-      : Boolean(rawQuality.isLowConfidence);
+    const hasIssues = unresolvedIds.length > 0;
 
     let quality = null;
     if (hasIssues) {
@@ -1058,7 +1066,7 @@
         ),
         lowConfidenceRange: findLongestConfidenceRange(
           lyrics,
-          (line) => !line?.syncResolved && hasNumericConfidence(line) && clampConfidenceValue(line.confidence) < 0.25,
+          (line) => !line?.syncResolved && hasNumericConfidence(line) && clampConfidenceValue(line.confidence) < lowLineThreshold,
           lyrics.length
         ),
         unresolvedIssueCount: unresolvedIds.length
@@ -1089,8 +1097,7 @@
     const nextLyrics = list.map((line) => {
       if (
         idSet.has(line.id) &&
-        hasNumericConfidence(line) &&
-        clampConfidenceValue(line.confidence) < 0.25 &&
+        isResolvableConfidenceValue(line) &&
         line.syncResolved !== true
       ) {
         resolvedCount += 1;
@@ -1248,8 +1255,7 @@
         : line.end;
       const shouldResolve =
         numericDelta !== 0 &&
-        hasNumericConfidence(line) &&
-        clampConfidenceValue(line.confidence) < 0.25;
+        isResolvableConfidenceValue(line);
       movedCount += 1;
       return {
         ...line,
@@ -1520,6 +1526,7 @@
     extractPlainLyricsForForcedAlign,
     buildPlainLyricsPlaceholderLines,
     evaluateForcedAlignmentQuality,
+    isResolvableConfidenceValue,
     summarizeForcedAlignmentIssues,
     resolveLyricLineIssues,
     formatLowConfidenceNotice,

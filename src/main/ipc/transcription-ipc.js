@@ -3,7 +3,7 @@ const { IPC_CHANNELS } = require("./channels");
 const {
   LYRICS_SOURCE,
   normalizePlainLyricsLines,
-  evaluateForcedAlignmentQuality
+  summarizeForcedAlignmentIssues
 } = require("../../shared/lyrics-core");
 
 /**
@@ -354,7 +354,9 @@ function registerTranscriptionIpc({
             return;
           }
           const source = useForcedAlign ? LYRICS_SOURCE.FORCED_ALIGN : LYRICS_SOURCE.WHISPER;
-          const alignmentQuality = useForcedAlign ? evaluateForcedAlignmentQuality(lines) : null;
+          const alignmentQuality = useForcedAlign
+            ? summarizeForcedAlignmentIssues(lines, LYRICS_SOURCE.FORCED_ALIGN, false).quality
+            : null;
           resolve({
             ok: true,
             lyrics: lines,

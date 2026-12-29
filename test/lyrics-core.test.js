@@ -903,3 +903,32 @@ test("summarizeForcedAlignmentIssues tracks partial vs full resolution and descr
     { kind: "synced", label: "Y", tooltip: "싱크 완료" }
   );
 });
+
+test("summarizeForcedAlignmentIssues avoids permanent ! deadlock when low_average_confidence lines are in 0.25..0.29", () => {
+  const lines = [
+    { id: "l1", start: 1, end: 2, text: "A", confidence: 0.28 },
+    { id: "l2", start: 3, end: 4, text: "B", confidence: 0.28 },
+    { id: "l3", start: 5, end: 6, text: "C", confidence: 0.28 }
+  ];
+
+  const initial = summarizeForcedAlignmentIssues(lines, LYRICS_SOURCE.FORCED_ALIGN, false);
+  assert.equal(initial.hasIssues, true);
+  assert.equal(initial.unresolvedCount, 3);
+  assert.equal(initial.allResolved, false);
+  assert.deepEqual(initial.unresolvedIds, ["l1", "l2", "l3"]);
+  assert.equal(initial.issueById.l1.kind, "low_confidence");
+
+  // Shifting l1 resolves it; resolving l2 and l3 clears the warning completely
+  const shifted = shiftSelectedLyricLines(lines, ["l1"], 0.1);
+  assert.equal(shifted.lyrics[0].syncResolved, true);
+  const partial = summarizeForcedAlignmentIssues(shifted.lyrics, LYRICS_SOURCE.FORCED_ALIGN, false);
+  assert.equal(partial.hasIssues, true);
+  assert.equal(partial.unresolvedCount, 2);
+
+  const resolved = resolveLyricLineIssues(shifted.lyrics, ["l2", "l3"]);
+  assert.equal(resolved.resolvedCount, 2);
+  const done = summarizeForcedAlignmentIssues(resolved.lyrics, LYRICS_SOURCE.FORCED_ALIGN, false);
+  assert.equal(done.hasIssues, false);
+  assert.equal(done.unresolvedCount, 0);
+  assert.equal(done.allResolved, true);
+});

@@ -248,6 +248,7 @@ test("LyricsViewer highlights forced-align issues, jumps between them, resolves 
   assert.equal(h.elements["#editIssueBar"].style.display, "");
   assert.equal(h.elements["#editIssueBar"].classList.contains("resolved"), false);
   assert.match(h.elements["#editIssueText"].textContent, /미해결 2줄/);
+  assert.doesNotMatch(h.elements["#editIssueText"].textContent, /강제 정렬/);
   assert.equal(h.elements["#editResolveIssueBtn"].style.display, "none");
   assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
   assert.match(h.elements["#editLyricsList"].innerHTML, /has-issue/);
@@ -274,6 +275,7 @@ test("LyricsViewer highlights forced-align issues, jumps between them, resolves 
   assert.equal(h.state.lyrics[2].syncResolved, true);
   assert.equal(h.elements["#editIssueBar"].classList.contains("resolved"), true);
   assert.match(h.elements["#editIssueText"].textContent, /모두 해결됨/);
+  assert.doesNotMatch(h.elements["#editIssueText"].textContent, /강제 정렬/);
   assert.equal(h.elements["#editNextIssueBtn"].style.display, "none");
   assert.equal(h.state.lastAlignmentQuality, null);
 
@@ -283,4 +285,34 @@ test("LyricsViewer highlights forced-align issues, jumps between them, resolves 
   assert.equal(h.elements["#editIssueBar"].classList.contains("resolved"), false);
   assert.match(h.elements["#editIssueText"].textContent, /미해결 1줄/);
   assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
+});
+
+test("LyricsViewer hides issue bar when deleting all lines and commits pending inputs on toggleEditMode(false)", () => {
+  const h = createViewerHarness([
+    { id: "err1", start: 5.0, end: 7.0, text: "Zero line", confidence: 0 },
+    { id: "ok1", start: 2.0, end: 4.0, text: "Healthy", confidence: 0.9 }
+  ]);
+  h.state.lyricsSource = "forced_align";
+  h.state.syncReviewed = false;
+  h.viewer.renderEditView();
+
+  // Issue bar is shown initially
+  assert.equal(h.elements["#editIssueBar"].style.display, "");
+
+  // Delete all lines -> issue bar and resolve button must hide
+  h.viewer.selectAllEditLines();
+  assert.equal(h.viewer.deleteSelectedLines(), true);
+  assert.equal(h.state.lyrics.length, 0);
+  assert.equal(h.elements["#editIssueBar"].style.display, "none");
+  assert.equal(h.elements["#editResolveIssueBtn"].style.display, "none");
+
+  // Restore via undo, edit time input without blurring, then toggleEditMode(false)
+  assert.equal(h.viewer.undo(), true);
+  h.viewer.selectEditLine("err1", false);
+  h.elements["#editLineTimeInput"].value = "00:01.00";
+  h.viewer.toggleEditMode(false);
+  // Committed start 1.0 should be sorted before ok1 (2.0)
+  assert.equal(h.state.lyrics[0].id, "err1");
+  assert.equal(h.state.lyrics[0].start, 1.0);
+  assert.equal(h.state.lyrics[0].syncResolved, true);
 });

@@ -421,7 +421,13 @@
 
     toggleEditMode(forceState = null) {
       const wasEditMode = this.state.editMode;
-      this.state.editMode = typeof forceState === "boolean" ? forceState : !this.state.editMode;
+      const nextEditMode = typeof forceState === "boolean" ? forceState : !this.state.editMode;
+
+      if (wasEditMode && !nextEditMode) {
+        this.commitActiveEditInputs();
+      }
+
+      this.state.editMode = nextEditMode;
 
       if (!wasEditMode && this.state.editMode) {
         this.clearEditHistory();
@@ -697,9 +703,7 @@
     _markLineResolvedIfLowConfidence(line) {
       if (
         line &&
-        typeof line.confidence === "number" &&
-        Number.isFinite(line.confidence) &&
-        Math.min(Math.max(line.confidence, 0), 1) < 0.25 &&
+        this.lyricsCore.isResolvableConfidenceValue(line) &&
         line.syncResolved !== true
       ) {
         line.syncResolved = true;
@@ -741,13 +745,13 @@
           this.editIssueBar.style.display = "";
           this.editIssueBar.classList.remove("resolved");
           this.editIssueText.textContent = summary.resolvedCount > 0
-            ? `강제 정렬 확인 필요 · 미해결 ${summary.unresolvedCount}줄 (${summary.resolvedCount}줄 해결됨)`
-            : `강제 정렬 확인 필요 · 미해결 ${summary.unresolvedCount}줄`;
+            ? `싱크 확인 필요 · 미해결 ${summary.unresolvedCount}줄 (${summary.resolvedCount}줄 해결됨)`
+            : `싱크 확인 필요 · 미해결 ${summary.unresolvedCount}줄`;
           if (this.editNextIssueBtn) this.editNextIssueBtn.style.display = "";
         } else if (summary.resolvedCount > 0) {
           this.editIssueBar.style.display = "";
           this.editIssueBar.classList.add("resolved");
-          this.editIssueText.textContent = `강제 정렬 오류 ${summary.resolvedCount}줄 모두 해결됨 · 저장 시 완료(Y)로 반영됩니다`;
+          this.editIssueText.textContent = `싱크 오류 ${summary.resolvedCount}줄 모두 해결됨 · 저장 시 완료(Y)로 반영됩니다`;
           if (this.editNextIssueBtn) this.editNextIssueBtn.style.display = "none";
         } else {
           this.editIssueBar.style.display = "none";
@@ -952,6 +956,7 @@
           </div>
         `;
         this._syncEditSelectionUI();
+        this._syncAlignmentIssueUI();
         this._updateUndoRedoButtons();
         return;
       }
