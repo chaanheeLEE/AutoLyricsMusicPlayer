@@ -461,8 +461,7 @@
         LYRICS_SOURCE,
         isEmbeddedAudioSource,
         isPlainOnlyLyricsSource,
-        resolvePlainLyricsSourceLabel,
-        evaluateForcedAlignmentQuality
+        resolvePlainLyricsSourceLabel
       } = this.lyricsCore;
 
       // 내장 가사 존재 여부에 따른 Embed 버튼 하이라이트 지정
@@ -507,16 +506,12 @@
         this.state.lyricsSource = cached.metadata?.source || "local";
         this.state.syncReviewed = Boolean(cached.syncReviewed);
         if (this.state.lyricsSource === LYRICS_SOURCE.FORCED_ALIGN && !this.state.syncReviewed) {
-          if (this.lyricsCore.summarizeForcedAlignmentIssues) {
-            const issueSummary = this.lyricsCore.summarizeForcedAlignmentIssues(
-              cached.lyrics,
-              this.state.lyricsSource,
-              this.state.syncReviewed
-            );
-            this.state.lastAlignmentQuality = issueSummary.hasIssues ? issueSummary.quality : null;
-          } else {
-            this.state.lastAlignmentQuality = evaluateForcedAlignmentQuality(cached.lyrics);
-          }
+          const issueSummary = this.lyricsCore.summarizeForcedAlignmentIssues(
+            cached.lyrics,
+            this.state.lyricsSource,
+            this.state.syncReviewed
+          );
+          this.state.lastAlignmentQuality = issueSummary.hasIssues ? issueSummary.quality : null;
         }
         this.lyricsViewer?.setOffset?.(cached.syncOffset || 0, { silent: true });
         this.callbacks.setTrackStatusText?.("");

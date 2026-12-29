@@ -229,9 +229,7 @@ class SettingsView {
     this.shortcutBtns.forEach((btn) => {
       const action = btn.dataset.action;
       const val = this.tempShortcuts[action] || "";
-      const label = val
-        ? (window.lyricsCore?.formatShortcutLabel ? window.lyricsCore.formatShortcutLabel(val) : val)
-        : "None";
+      const label = val ? window.lyricsCore.formatShortcutLabel(val) : "None";
       btn.textContent = label;
       btn.title = val ? `${label} (${val})` : "할당되지 않음";
       btn.classList.remove("capturing");
@@ -268,9 +266,7 @@ class SettingsView {
       this._showShortcutNotice(`'${targetLabel}' 단축키 할당을 해제했습니다.`);
     } else if (res.clearedAction) {
       const clearedLabel = SHORTCUT_ACTION_LABELS[res.clearedAction] || res.clearedAction;
-      const keyLabel = window.lyricsCore?.formatShortcutLabel
-        ? window.lyricsCore.formatShortcutLabel(nextKey)
-        : nextKey;
+      const keyLabel = window.lyricsCore.formatShortcutLabel(nextKey);
       this._showShortcutNotice(`${keyLabel} 키는 이미 '${clearedLabel}'에 할당되어 있어 기존 할당을 해제하고 '${targetLabel}'로 교체했습니다.`);
     } else {
       this._hideShortcutNotice();

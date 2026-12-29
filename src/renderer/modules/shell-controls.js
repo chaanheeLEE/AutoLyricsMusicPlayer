@@ -3,24 +3,7 @@
     (root && root.lyricsCore) ||
     (typeof require === "function" ? require("../../shared/lyrics-core") : null);
 
-  const DEFAULT_SHORTCUTS = defaultLyricsCore?.DEFAULT_SHORTCUTS || Object.freeze({
-    togglePlay: "Space",
-    seekBackward: "ArrowLeft",
-    seekForward: "ArrowRight",
-    volumeUp: "ArrowUp",
-    volumeDown: "ArrowDown",
-    prevTrack: "KeyP",
-    nextTrack: "KeyN",
-    toggleMute: "KeyM",
-    toggleFloating: "KeyF",
-    editPrevLine: "KeyW",
-    editNextLine: "KeyS",
-    editSyncDec1: "KeyA",
-    editSyncInc1: "KeyD",
-    editSyncDec5: "KeyQ",
-    editSyncInc5: "KeyE",
-    editSyncCurrent: "KeyR",
-  });
+  const DEFAULT_SHORTCUTS = defaultLyricsCore.DEFAULT_SHORTCUTS;
 
   const ICON_MAXIMIZE = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>`;
   const ICON_RESTORE = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="3.5" width="6.5" height="6.5" rx="0.8"/><path d="M3.8 3.5V2.4a.8.8 0 0 1 .8-.8h5a.8.8 0 0 1 .8.8v5a.8.8 0 0 1-.8.8H8.3"/></svg>`;

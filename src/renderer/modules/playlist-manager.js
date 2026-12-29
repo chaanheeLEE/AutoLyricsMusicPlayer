@@ -301,20 +301,18 @@ class PlaylistManager {
             ${(() => {
               let status;
               if (isPlaying && window.lyricsCore?.describeLibraryLyricsStatus) {
-                const issueSummary = window.lyricsCore.summarizeForcedAlignmentIssues
-                  ? window.lyricsCore.summarizeForcedAlignmentIssues(
-                      this.state.lyrics,
-                      this.state.lyricsSource,
-                      Boolean(this.state.syncReviewed)
-                    )
-                  : null;
+                const issueSummary = window.lyricsCore.summarizeForcedAlignmentIssues(
+                  this.state.lyrics,
+                  this.state.lyricsSource,
+                  Boolean(this.state.syncReviewed)
+                );
                 status = window.lyricsCore.describeLibraryLyricsStatus({
                   lyricsCount: Array.isArray(this.state.lyrics) ? this.state.lyrics.length : 0,
                   lyricsSource: this.state.lyricsSource,
                   plainLyricsCount: Array.isArray(this.state.embeddedLyricsLines) ? this.state.embeddedLyricsLines.length : 0,
-                  isLowConfidence: issueSummary ? Boolean(issueSummary.hasIssues) : Boolean(this.state.lastAlignmentQuality?.isLowConfidence),
+                  isLowConfidence: Boolean(issueSummary.hasIssues),
                   syncReviewed: Boolean(this.state.syncReviewed),
-                  unresolvedIssueCount: issueSummary?.unresolvedCount || 0
+                  unresolvedIssueCount: issueSummary.unresolvedCount || 0
                 });
                 if (track.cacheKey) {
                   this.lyricsStatusByKey.set(track.cacheKey, status);

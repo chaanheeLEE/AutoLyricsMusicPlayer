@@ -713,19 +713,6 @@
     }
 
     _getAlignmentIssueSummary() {
-      if (!this.lyricsCore?.summarizeForcedAlignmentIssues) {
-        return {
-          hasIssues: false,
-          totalIssueCount: 0,
-          unresolvedCount: 0,
-          resolvedCount: 0,
-          unresolvedIds: [],
-          resolvedIds: [],
-          issueById: {},
-          quality: null,
-          allResolved: true
-        };
-      }
       return this.lyricsCore.summarizeForcedAlignmentIssues(
         this.state.lyrics,
         this.state.lyricsSource,
@@ -984,9 +971,7 @@
         const isSelected = this.selectedEditLineIds.has(line.id);
         const isPrimary = isMulti && line.id === this.selectedEditLineId;
         const issue = issueSummary.issueById[line.id] || null;
-        const issueClass = issue
-          ? (issue.resolved ? "issue-resolved" : `has-issue ${issue.kind === "unaligned" ? "issue-unaligned" : "issue-low"}`)
-          : "";
+        const issueClass = issue && !issue.resolved ? "has-issue" : "";
         const issueBadgeHtml = issue
           ? (issue.resolved
             ? `<span class="edit-line-issue-badge resolved">해결됨</span>`
