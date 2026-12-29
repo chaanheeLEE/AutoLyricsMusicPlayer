@@ -186,3 +186,59 @@ test("media-helper clears FFmpeg timeout on close before disk cache write comple
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("cache-manager.getLyricsCacheStatuses keeps ! until all forced-align issue lines are resolved", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "alp-cache-status-test-"));
+  const originalLoad = Module._load;
+  Module._load = function patchedLoad(request, parent, isMain) {
+    if (request === "electron") {
+      return { app: { getPath: () => tmpDir } };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try {
+    const resolved = require.resolve("../src/main/helpers/cache-manager");
+    delete require.cache[resolved];
+    const cacheManager = require("../src/main/helpers/cache-manager");
+
+    const partialKey = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const doneKey = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    await cacheManager.saveLyricsCache({
+      track: { cacheKey: partialKey, path: "/m/partial.mp3", title: "Partial" },
+      lyrics: [
+        { id: "l1", start: 1, end: 2, text: "OK", confidence: 0.9 },
+        { id: "l2", start: 3, end: 4, text: "Fixed", confidence: 0, syncResolved: true },
+        { id: "l3", start: 5, end: 6, text: "Still bad", confidence: 0.1 }
+      ],
+      syncReviewed: false,
+      metadata: { source: "forced_align" }
+    });
+
+    await cacheManager.saveLyricsCache({
+      track: { cacheKey: doneKey, path: "/m/done.mp3", title: "Done" },
+      lyrics: [
+        { id: "l1", start: 1, end: 2, text: "OK", confidence: 0.9 },
+        { id: "l2", start: 3, end: 4, text: "Fixed 1", confidence: 0, syncResolved: true },
+        { id: "l3", start: 5, end: 6, text: "Fixed 2", confidence: 0.1, syncResolved: true }
+      ],
+      syncReviewed: false,
+      metadata: { source: "forced_align" }
+    });
+
+    const statuses = await cacheManager.getLyricsCacheStatuses([partialKey, doneKey]);
+    assert.deepEqual(statuses[partialKey], {
+      kind: "warning",
+      label: "!",
+      tooltip: "싱크 확인 필요 (미해결 1줄)"
+    });
+    assert.deepEqual(statuses[doneKey], {
+      kind: "synced",
+      label: "Y",
+      tooltip: "싱크 완료"
+    });
+  } finally {
+    Module._load = originalLoad;
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});

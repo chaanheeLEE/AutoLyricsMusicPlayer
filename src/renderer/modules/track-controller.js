@@ -507,7 +507,16 @@
         this.state.lyricsSource = cached.metadata?.source || "local";
         this.state.syncReviewed = Boolean(cached.syncReviewed);
         if (this.state.lyricsSource === LYRICS_SOURCE.FORCED_ALIGN && !this.state.syncReviewed) {
-          this.state.lastAlignmentQuality = evaluateForcedAlignmentQuality(cached.lyrics);
+          if (this.lyricsCore.summarizeForcedAlignmentIssues) {
+            const issueSummary = this.lyricsCore.summarizeForcedAlignmentIssues(
+              cached.lyrics,
+              this.state.lyricsSource,
+              this.state.syncReviewed
+            );
+            this.state.lastAlignmentQuality = issueSummary.hasIssues ? issueSummary.quality : null;
+          } else {
+            this.state.lastAlignmentQuality = evaluateForcedAlignmentQuality(cached.lyrics);
+          }
         }
         this.lyricsViewer?.setOffset?.(cached.syncOffset || 0, { silent: true });
         this.callbacks.setTrackStatusText?.("");

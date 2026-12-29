@@ -1,0 +1,286 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { LyricsViewer } = require("../src/renderer/modules/lyrics-viewer");
+
+function createFakeClassList() {
+  const set = new Set();
+  return {
+    add: (...names) => names.forEach((n) => set.add(n)),
+    remove: (...names) => names.forEach((n) => set.delete(n)),
+    toggle: (name, force) => {
+      if (force === undefined) {
+        if (set.has(name)) { set.delete(name); return false; }
+        set.add(name); return true;
+      }
+      if (force) set.add(name); else set.delete(name);
+      return Boolean(force);
+    },
+    contains: (name) => set.has(name)
+  };
+}
+
+function createFakeEl(initial = {}) {
+  const listeners = new Map();
+  return {
+    value: "",
+    placeholder: "",
+    textContent: "",
+    innerHTML: "",
+    disabled: false,
+    selectionStart: null,
+    style: { display: "", color: "" },
+    dataset: {},
+    classList: createFakeClassList(),
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    dispatch: (type, ev = {}) => listeners.get(type)?.(ev),
+    focus: () => {},
+    blur: () => {},
+    scrollIntoView: () => {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    ...initial
+  };
+}
+
+function createViewerHarness(initialLyrics = null) {
+  const elements = {
+    "#lyricsList": createFakeEl(),
+    "#syncOffsetBadge": createFakeEl(),
+    "#resumeScrollBtn": createFakeEl(),
+    "#editLyricsList": createFakeEl(),
+    "#editLineCount": createFakeEl(),
+    "#editSelectionBadge": createFakeEl(),
+    "#editLineTextInput": createFakeEl(),
+    "#editLineTimeInput": createFakeEl(),
+    "#editSyncCurrentBtn": createFakeEl(),
+    "#editLineDec5": createFakeEl(),
+    "#editLineDec1": createFakeEl(),
+    "#editLineInc1": createFakeEl(),
+    "#editLineInc5": createFakeEl(),
+    "#editAddLineBtn": createFakeEl(),
+    "#editUndoBtn": createFakeEl(),
+    "#editRedoBtn": createFakeEl(),
+    "#editSplitLineBtn": createFakeEl(),
+    "#editMergeLinesBtn": createFakeEl(),
+    "#editDeleteLinesBtn": createFakeEl(),
+    "#editIssueBar": createFakeEl(),
+    "#editIssueText": createFakeEl(),
+    "#editNextIssueBtn": createFakeEl(),
+    "#editResolveIssueBtn": createFakeEl()
+  };
+
+  const state = {
+    track: { cacheKey: "trk-edit-1", title: "Edit Song" },
+    lyrics: initialLyrics || [
+      { id: "l1", start: 1.0, end: 3.0, text: "hello world" },
+      { id: "l2", start: 3.0, end: 5.0, text: "second line" },
+      { id: "l3", start: 5.0, end: 8.0, text: "third line" }
+    ],
+    syncOffset: 0,
+    editMode: true,
+    activeLineId: null,
+    trackEditRevisions: {}
+  };
+
+  const seeks = [];
+  let changeCount = 0;
+  let currentAudioTime = 4.2;
+
+  const viewer = new LyricsViewer(
+    state,
+    {
+      onSeek: (t) => seeks.push(t),
+      onOffsetChange: () => { changeCount += 1; },
+      onLyricTextChange: () => { changeCount += 1; },
+      onGetCurrentTime: () => currentAudioTime,
+      onEditDone: () => {}
+    },
+    {
+      doc: { querySelector: (sel) => elements[sel] || null }
+    }
+  );
+  viewer.renderEditView();
+
+  return {
+    state,
+    elements,
+    viewer,
+    seeks,
+    getChangeCount: () => changeCount,
+    setAudioTime: (t) => { currentAudioTime = t; }
+  };
+}
+
+test("LyricsViewer supports multi-select (Ctrl/Shift/SelectAll), disables single-line inputs, and shifts selected lines in batch", () => {
+  const h = createViewerHarness();
+
+  // Single select defaults to first line
+  assert.deepEqual(Array.from(h.viewer.selectedEditLineIds), ["l1"]);
+  assert.equal(h.elements["#editLineTextInput"].disabled, false);
+  assert.equal(h.elements["#editSelectionBadge"].style.display, "none");
+
+  // Ctrl-click adds l3
+  h.viewer.selectEditLine("l3", false, { ctrlKey: true });
+  assert.deepEqual(Array.from(h.viewer.selectedEditLineIds), ["l1", "l3"]);
+  assert.equal(h.elements["#editLineTextInput"].disabled, true);
+  assert.equal(h.elements["#editLineTimeInput"].disabled, true);
+  assert.equal(h.elements["#editSyncCurrentBtn"].disabled, true);
+  assert.equal(h.elements["#editSplitLineBtn"].disabled, true);
+  assert.equal(h.elements["#editMergeLinesBtn"].disabled, false);
+  assert.equal(h.elements["#editDeleteLinesBtn"].disabled, false);
+  assert.equal(h.elements["#editSelectionBadge"].textContent, "2줄 선택됨");
+  assert.equal(h.elements["#editLineCount"].textContent, "2/3줄 선택");
+
+  // Batch shift moves only l1 and l3
+  h.viewer.adjustSelectedLine(0.5);
+  assert.equal(h.state.lyrics[0].start, 1.5);
+  assert.equal(h.state.lyrics[1].start, 3.0);
+  assert.equal(h.state.lyrics[2].start, 5.5);
+
+  // Select all selects all 3 lines
+  h.viewer.selectAllEditLines();
+  assert.equal(h.viewer.selectedEditLineIds.size, 3);
+  assert.equal(h.elements["#editSelectionBadge"].textContent, "3줄 선택됨");
+
+  // Undo restores previous timestamps and selection
+  assert.equal(h.viewer.undo(), true);
+  assert.equal(h.state.lyrics[0].start, 1.0);
+  assert.equal(h.state.lyrics[2].start, 5.0);
+  assert.deepEqual(Array.from(h.viewer.selectedEditLineIds), ["l1", "l3"]);
+});
+
+test("LyricsViewer moveEditSelection navigates with W/S and extends range with Shift", () => {
+  const h = createViewerHarness();
+
+  h.viewer.moveEditSelection(1);
+  assert.equal(h.viewer.selectedEditLineId, "l2");
+  assert.deepEqual(Array.from(h.viewer.selectedEditLineIds), ["l2"]);
+  assert.equal(h.seeks.at(-1), 3.0);
+
+  h.viewer.moveEditSelection(1, { extend: true });
+  assert.deepEqual(Array.from(h.viewer.selectedEditLineIds), ["l2", "l3"]);
+
+  h.viewer.moveEditSelection(-1);
+  assert.equal(h.viewer.selectedEditLineId, "l2");
+  assert.deepEqual(Array.from(h.viewer.selectedEditLineIds), ["l2"]);
+});
+
+test("LyricsViewer supports add, split (with cursor offset), merge, delete, and Undo/Redo stack", () => {
+  const h = createViewerHarness();
+
+  // Add line after l1 -> average timestamp (1.0 + 3.0)/2 = 2.0
+  const inserted = h.viewer.addEditLine();
+  assert.equal(h.state.lyrics.length, 4);
+  assert.equal(inserted.start, 2.0);
+  assert.equal(h.viewer.selectedEditLineId, inserted.id);
+
+  // Undo add
+  assert.equal(h.viewer.undo(), true);
+  assert.equal(h.state.lyrics.length, 3);
+  // Redo add
+  assert.equal(h.viewer.redo(), true);
+  assert.equal(h.state.lyrics.length, 4);
+  // Delete added line
+  assert.equal(h.viewer.deleteSelectedLines(), true);
+  assert.equal(h.state.lyrics.length, 3);
+
+  // Split l1 at cursor offset 5 ("hello" | "world")
+  h.viewer.selectEditLine("l1", false);
+  h.elements["#editLineTextInput"].selectionStart = 5;
+  assert.equal(h.viewer.splitSelectedLine(), true);
+  assert.equal(h.state.lyrics.length, 4);
+  assert.equal(h.state.lyrics[0].text, "hello");
+  assert.equal(h.state.lyrics[1].text, "world");
+
+  // Merge split lines back
+  h.viewer.selectEditLine(h.state.lyrics[0].id, false);
+  h.viewer.selectEditLine(h.state.lyrics[1].id, false, { ctrlKey: true });
+  assert.equal(h.viewer.mergeSelectedLines(), true);
+  assert.equal(h.state.lyrics.length, 3);
+  assert.equal(h.state.lyrics[0].text, "hello world");
+
+  // Typing session records only 1 undo snapshot per focus session
+  const undoBeforeTyping = h.viewer.undoStack.length;
+  h.elements["#editLineTextInput"].dispatch("focus");
+  h.elements["#editLineTextInput"].value = "hello world!";
+  h.elements["#editLineTextInput"].dispatch("input");
+  h.elements["#editLineTextInput"].value = "hello world!!";
+  h.elements["#editLineTextInput"].dispatch("input");
+  assert.equal(h.viewer.undoStack.length, undoBeforeTyping + 1);
+  assert.equal(h.viewer.undo(), true);
+  assert.equal(h.state.lyrics[0].text, "hello world");
+
+  // Re-entering edit mode clears undo/redo history
+  h.viewer.toggleEditMode(false);
+  assert.equal(h.viewer.undoStack.length, 0);
+  assert.equal(h.viewer.redoStack.length, 0);
+  assert.ok((h.state.trackEditRevisions["trk-edit-1"] || 0) > 0);
+});
+
+test("LyricsViewer can add a line into empty lyrics and delete all lines safely", () => {
+  const h = createViewerHarness([]);
+  h.setAudioTime(12.5);
+  assert.equal(h.elements["#editAddLineBtn"].disabled, false);
+
+  const first = h.viewer.addEditLine();
+  assert.equal(first.start, 12.5);
+  assert.equal(h.state.lyrics.length, 1);
+
+  assert.equal(h.viewer.deleteSelectedLines(), true);
+  assert.equal(h.state.lyrics.length, 0);
+  assert.equal(h.viewer.selectedEditLineIds.size, 0);
+
+  assert.equal(h.viewer.undo(), true);
+  assert.equal(h.state.lyrics.length, 1);
+});
+
+test("LyricsViewer highlights forced-align issues, jumps between them, resolves on edit or confirm, and restores on undo", () => {
+  const h = createViewerHarness([
+    { id: "ok1", start: 1.0, end: 3.0, text: "Healthy", confidence: 0.9 },
+    { id: "err1", start: 5.0, end: 7.0, text: "Zero line", confidence: 0 },
+    { id: "err2", start: 9.0, end: 11.0, text: "Low line", confidence: 0.1 }
+  ]);
+  h.state.lyricsSource = "forced_align";
+  h.state.syncReviewed = false;
+  h.viewer.renderEditView();
+
+  // Issue bar visible with 2 unresolved issues
+  assert.equal(h.elements["#editIssueBar"].style.display, "");
+  assert.equal(h.elements["#editIssueBar"].classList.contains("resolved"), false);
+  assert.match(h.elements["#editIssueText"].textContent, /미해결 2줄/);
+  assert.equal(h.elements["#editResolveIssueBtn"].style.display, "none");
+  assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
+  assert.match(h.elements["#editLyricsList"].innerHTML, /has-issue/);
+  assert.match(h.elements["#editLyricsList"].innerHTML, /미정렬/);
+  assert.match(h.elements["#editLyricsList"].innerHTML, /저신뢰/);
+
+  // Jump to first unresolved issue (err1)
+  assert.equal(h.viewer.jumpToNextIssueLine(), true);
+  assert.equal(h.viewer.selectedEditLineId, "err1");
+  assert.equal(h.elements["#editResolveIssueBtn"].style.display, "");
+
+  // Shifting err1 resolves err1 only -> 1 unresolved remains
+  h.viewer.adjustSelectedLine(0.1);
+  assert.equal(h.state.lyrics[1].syncResolved, true);
+  assert.match(h.elements["#editIssueText"].textContent, /미해결 1줄 \(1줄 해결됨\)/);
+  assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
+
+  // Jump wraps/moves to remaining unresolved issue (err2)
+  assert.equal(h.viewer.jumpToNextIssueLine(), true);
+  assert.equal(h.viewer.selectedEditLineId, "err2");
+
+  // Confirming err2 resolves all issues -> resolved banner & quality cleared
+  assert.equal(h.viewer.markSelectedIssuesResolved(), true);
+  assert.equal(h.state.lyrics[2].syncResolved, true);
+  assert.equal(h.elements["#editIssueBar"].classList.contains("resolved"), true);
+  assert.match(h.elements["#editIssueText"].textContent, /모두 해결됨/);
+  assert.equal(h.elements["#editNextIssueBtn"].style.display, "none");
+  assert.equal(h.state.lastAlignmentQuality, null);
+
+  // Undo reverts err2 back to unresolved
+  assert.equal(h.viewer.undo(), true);
+  assert.equal(h.state.lyrics[2].syncResolved, undefined);
+  assert.equal(h.elements["#editIssueBar"].classList.contains("resolved"), false);
+  assert.match(h.elements["#editIssueText"].textContent, /미해결 1줄/);
+  assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
+});

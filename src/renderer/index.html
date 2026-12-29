@@ -191,7 +191,16 @@
                 <span class="col-start">START</span>
                 <span class="col-lyrics">LYRICS</span>
               </div>
-              <span id="editLineCount" class="edit-subtext">총 0줄</span>
+              <div class="edit-list-actions">
+                <button id="editAddLineBtn" class="edit-mini-btn" type="button" title="선택한 줄 아래에 새 가사 줄 추가">+ 줄 추가</button>
+                <button id="editUndoBtn" class="edit-mini-btn" type="button" disabled title="실행 취소 (Ctrl+Z)">실행 취소</button>
+                <button id="editRedoBtn" class="edit-mini-btn" type="button" disabled title="다시 실행 (Ctrl+Y / Ctrl+Shift+Z)">다시 실행</button>
+                <span id="editLineCount" class="edit-subtext">총 0줄</span>
+              </div>
+            </div>
+            <div id="editIssueBar" class="edit-issue-bar" role="status" aria-live="polite" style="display: none;">
+              <span id="editIssueText" class="edit-issue-text"></span>
+              <button id="editNextIssueBtn" class="edit-mini-btn edit-issue-jump-btn" type="button" title="다음 미해결 오류 줄로 이동">다음 오류 줄</button>
             </div>
             <div id="editLyricsList" class="edit-lyrics-list">
               <!-- 동적으로 편집 가능한 라인들이 렌더링됨 -->
@@ -204,6 +213,7 @@
             <div class="edit-section">
               <div class="edit-section-header">
                 <h4>선택한 줄 편집</h4>
+                <span id="editSelectionBadge" class="edit-selection-pill" style="display: none;">0줄 선택됨</span>
               </div>
               
               <div class="edit-field-group">
@@ -215,18 +225,28 @@
                 <label for="editLineTimeInput">시작 시각</label>
                 <div class="edit-field-row">
                   <input id="editLineTimeInput" class="edit-input" type="text" placeholder="00:00.00" disabled style="flex: 1;" />
-                  <button id="editLineDec1" class="edit-btn small" type="button" disabled title="0.1초 앞당기기" style="flex: 0 0 auto;">-0.1s</button>
-                  <button id="editLineInc1" class="edit-btn small" type="button" disabled title="0.1초 늦추기" style="flex: 0 0 auto;">+0.1s</button>
+                  <button id="editLineDec1" class="edit-btn small" type="button" disabled title="0.1초 앞당기기 (A)" style="flex: 0 0 auto;">-0.1s</button>
+                  <button id="editLineInc1" class="edit-btn small" type="button" disabled title="0.1초 늦추기 (D)" style="flex: 0 0 auto;">+0.1s</button>
                 </div>
               </div>
 
               <div class="edit-btn-row">
-                <button id="editLineDec5" class="edit-btn small" type="button" disabled title="0.5초 앞당기기">-0.5s</button>
-                <button id="editSyncCurrentBtn" class="edit-btn accent" type="button" disabled title="현재 음악 재생 시점으로 이 줄의 싱크를 맞춥니다." style="flex: 1.5;">
+                <button id="editLineDec5" class="edit-btn small" type="button" disabled title="0.5초 앞당기기 (Q)">-0.5s</button>
+                <button id="editSyncCurrentBtn" class="edit-btn accent" type="button" disabled title="현재 음악 재생 시점으로 이 줄의 싱크를 맞춥니다 (R)" style="flex: 1.5;">
                   현재 시점 Sync
                 </button>
-                <button id="editLineInc5" class="edit-btn small" type="button" disabled title="0.5초 늦추기">+0.5s</button>
+                <button id="editLineInc5" class="edit-btn small" type="button" disabled title="0.5초 늦추기 (E)">+0.5s</button>
               </div>
+
+              <div class="edit-btn-row edit-line-ops-row">
+                <button id="editSplitLineBtn" class="edit-btn small secondary" type="button" disabled title="선택한 줄을 커서 위치 또는 중앙에서 두 줄로 분할">분할</button>
+                <button id="editMergeLinesBtn" class="edit-btn small secondary" type="button" disabled title="선택한 줄들을 하나로 병합 (단일 선택 시 다음 줄과 병합)">병합</button>
+                <button id="editDeleteLinesBtn" class="edit-btn small danger" type="button" disabled title="선택한 줄 삭제 (Delete)">삭제</button>
+              </div>
+
+              <button id="editResolveIssueBtn" class="edit-btn small accent edit-resolve-issue-btn" type="button" style="display: none;" title="타임스탬프를 바꾸지 않고 선택한 오류 줄을 이상 없음(해결됨)으로 표시합니다">
+                선택 오류 확인 완료
+              </button>
             </div>
 
             <!-- 섹션 2: 곡 전체 싱크 조정 -->
@@ -856,9 +876,13 @@
 
         <!-- 4. Shortcuts Settings Tab Content -->
         <div id="tabShortcutsContent" class="tab-content settings-shortcut-tab">
-          <p class="settings-shortcut-desc">
-            키 지정을 하려면 해당 단축키 버튼을 클릭하고 새로운 키를 입력하십시오. (Esc 입력 시 취소)
-          </p>
+          <div class="shortcut-tab-header-row">
+            <p class="settings-shortcut-desc">
+              키 지정을 하려면 해당 단축키 버튼을 클릭하고 새로운 키를 입력하십시오. (Esc: 취소 · Backspace: 해제)
+            </p>
+            <button id="resetShortcutsBtn" type="button" class="edit-btn small secondary">기본값 복원</button>
+          </div>
+          <div id="shortcutConflictNotice" class="shortcut-conflict-notice" role="status" aria-live="polite" style="display: none;"></div>
 
           <div class="settings-card">
             <div class="settings-card-header">재생 및 탐색 제어</div>
@@ -876,7 +900,7 @@
                   <span>이전 곡 재생</span>
                 </div>
                 <div class="settings-control">
-                  <button id="btnShortcutPrevTrack" type="button" class="shortcut-capture-btn" data-action="prevTrack">KeyP</button>
+                  <button id="btnShortcutPrevTrack" type="button" class="shortcut-capture-btn" data-action="prevTrack">P</button>
                 </div>
               </div>
               <div class="settings-item">
@@ -884,7 +908,7 @@
                   <span>다음 곡 재생</span>
                 </div>
                 <div class="settings-control">
-                  <button id="btnShortcutNextTrack" type="button" class="shortcut-capture-btn" data-action="nextTrack">KeyN</button>
+                  <button id="btnShortcutNextTrack" type="button" class="shortcut-capture-btn" data-action="nextTrack">N</button>
                 </div>
               </div>
               <div class="settings-item">
@@ -892,7 +916,7 @@
                   <span>5초 뒤로 이동</span>
                 </div>
                 <div class="settings-control">
-                  <button id="btnShortcutSeekBackward" type="button" class="shortcut-capture-btn" data-action="seekBackward">ArrowLeft</button>
+                  <button id="btnShortcutSeekBackward" type="button" class="shortcut-capture-btn" data-action="seekBackward">←</button>
                 </div>
               </div>
               <div class="settings-item">
@@ -900,7 +924,7 @@
                   <span>5초 앞으로 이동</span>
                 </div>
                 <div class="settings-control">
-                  <button id="btnShortcutSeekForward" type="button" class="shortcut-capture-btn" data-action="seekForward">ArrowRight</button>
+                  <button id="btnShortcutSeekForward" type="button" class="shortcut-capture-btn" data-action="seekForward">→</button>
                 </div>
               </div>
             </div>
@@ -914,7 +938,7 @@
                   <span>볼륨 올리기</span>
                 </div>
                 <div class="settings-control">
-                  <button id="btnShortcutVolumeUp" type="button" class="shortcut-capture-btn" data-action="volumeUp">ArrowUp</button>
+                  <button id="btnShortcutVolumeUp" type="button" class="shortcut-capture-btn" data-action="volumeUp">↑</button>
                 </div>
               </div>
               <div class="settings-item">
@@ -922,7 +946,7 @@
                   <span>볼륨 내리기</span>
                 </div>
                 <div class="settings-control">
-                  <button id="btnShortcutVolumeDown" type="button" class="shortcut-capture-btn" data-action="volumeDown">ArrowDown</button>
+                  <button id="btnShortcutVolumeDown" type="button" class="shortcut-capture-btn" data-action="volumeDown">↓</button>
                 </div>
               </div>
               <div class="settings-item">
@@ -930,7 +954,7 @@
                   <span>음소거 토글</span>
                 </div>
                 <div class="settings-control">
-                  <button id="btnShortcutToggleMute" type="button" class="shortcut-capture-btn" data-action="toggleMute">KeyM</button>
+                  <button id="btnShortcutToggleMute" type="button" class="shortcut-capture-btn" data-action="toggleMute">M</button>
                 </div>
               </div>
               <div class="settings-item">
@@ -938,10 +962,75 @@
                   <span>플로팅 가사창 토글</span>
                 </div>
                 <div class="settings-control">
-                  <button id="btnShortcutToggleFloating" type="button" class="shortcut-capture-btn" data-action="toggleFloating">KeyF</button>
+                  <button id="btnShortcutToggleFloating" type="button" class="shortcut-capture-btn" data-action="toggleFloating">F</button>
                 </div>
               </div>
             </div>
+          </div>
+
+          <div class="settings-card">
+            <div class="settings-card-header">가사 편집 (편집 화면 전용)</div>
+            <div class="shortcut-list-container">
+              <div class="settings-item">
+                <div class="settings-info">
+                  <span>이전 줄 선택</span>
+                </div>
+                <div class="settings-control">
+                  <button id="btnShortcutEditPrevLine" type="button" class="shortcut-capture-btn" data-action="editPrevLine">W</button>
+                </div>
+              </div>
+              <div class="settings-item">
+                <div class="settings-info">
+                  <span>다음 줄 선택</span>
+                </div>
+                <div class="settings-control">
+                  <button id="btnShortcutEditNextLine" type="button" class="shortcut-capture-btn" data-action="editNextLine">S</button>
+                </div>
+              </div>
+              <div class="settings-item">
+                <div class="settings-info">
+                  <span>선택 줄 싱크 -0.1초</span>
+                </div>
+                <div class="settings-control">
+                  <button id="btnShortcutEditSyncDec1" type="button" class="shortcut-capture-btn" data-action="editSyncDec1">A</button>
+                </div>
+              </div>
+              <div class="settings-item">
+                <div class="settings-info">
+                  <span>선택 줄 싱크 +0.1초</span>
+                </div>
+                <div class="settings-control">
+                  <button id="btnShortcutEditSyncInc1" type="button" class="shortcut-capture-btn" data-action="editSyncInc1">D</button>
+                </div>
+              </div>
+              <div class="settings-item">
+                <div class="settings-info">
+                  <span>선택 줄 싱크 -0.5초</span>
+                </div>
+                <div class="settings-control">
+                  <button id="btnShortcutEditSyncDec5" type="button" class="shortcut-capture-btn" data-action="editSyncDec5">Q</button>
+                </div>
+              </div>
+              <div class="settings-item">
+                <div class="settings-info">
+                  <span>선택 줄 싱크 +0.5초</span>
+                </div>
+                <div class="settings-control">
+                  <button id="btnShortcutEditSyncInc5" type="button" class="shortcut-capture-btn" data-action="editSyncInc5">E</button>
+                </div>
+              </div>
+              <div class="settings-item">
+                <div class="settings-info">
+                  <span>현재 재생 시점 Sync</span>
+                </div>
+                <div class="settings-control">
+                  <button id="btnShortcutEditSyncCurrent" type="button" class="shortcut-capture-btn" data-action="editSyncCurrent">R</button>
+                </div>
+              </div>
+            </div>
+            <p class="settings-shortcut-hint">
+              Shift + 이전/다음 줄로 다중 선택 범위를 확장할 수 있습니다. 표준 편집 키(Ctrl+Z / Ctrl+Y / Ctrl+A / Delete)는 고정 지원됩니다.
+            </p>
           </div>
         </div>
 

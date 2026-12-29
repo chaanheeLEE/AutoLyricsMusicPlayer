@@ -495,13 +495,21 @@ const lyricsViewer = new LyricsViewer(state, {
   },
   onEditDone: () => {
     lyricsJobManager.markTrackEdited(state.track?.cacheKey);
-    if (
-      state.lyricsSource === window.lyricsCore.LYRICS_SOURCE.FORCED_ALIGN &&
-      state.lastAlignmentQuality?.isLowConfidence
-    ) {
-      state.syncReviewed = true;
-      state.lastAlignmentQuality = null;
-      trackController.persistLyricsImmediately({ syncReviewed: true });
+    if (state.lyricsSource === window.lyricsCore.LYRICS_SOURCE.FORCED_ALIGN) {
+      const issueSummary = window.lyricsCore.summarizeForcedAlignmentIssues(
+        state.lyrics,
+        state.lyricsSource,
+        false
+      );
+      if (!issueSummary.hasIssues) {
+        state.syncReviewed = true;
+        state.lastAlignmentQuality = null;
+        trackController.persistLyricsImmediately({ syncReviewed: true });
+      } else {
+        state.syncReviewed = false;
+        state.lastAlignmentQuality = issueSummary.quality;
+        trackController.persistLyricsImmediately({ syncReviewed: false });
+      }
       updateTrackStatusBadge();
       updateAlignmentNotice();
       updateActionButtonsState();
