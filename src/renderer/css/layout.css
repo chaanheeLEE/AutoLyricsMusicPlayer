@@ -149,18 +149,6 @@ input {
   color: var(--accent-hover);
 }
 
-.nav-btn.primary {
-  background: var(--accent);
-  color: var(--surface-app);
-  border: none;
-  font-weight: 700;
-}
-
-.nav-btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  color: var(--surface-app);
-}
-
 .nav-icon-btn {
   background: transparent;
   border: none;
@@ -311,16 +299,6 @@ input {
   padding-left: 36px;
 }
 
-.eyebrow,
-.label {
-  margin: 0 0 4px;
-  color: var(--accent);
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
 h1,
 h2,
 h3,
@@ -338,26 +316,6 @@ h2 {
   margin-bottom: 0;
   font-size: 1.25rem;
   font-weight: 700;
-}
-
-.primary-button {
-  min-width: 120px;
-  height: 38px;
-  padding: 0 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent);
-  color: var(--surface-app);
-  font-weight: 700;
-  border: none;
-  border-radius: var(--radius-md);
-  box-sizing: border-box;
-}
-
-.primary-button:hover:not(:disabled) {
-  background: var(--accent-hover);
-  color: var(--surface-app);
 }
 
 /* Now Playing Area (좌측 정렬 대형 앨범 커버 & 곡 정보) */
@@ -491,10 +449,6 @@ h2 {
 
 .track-ai-section .main-analysis-actions {
   margin-top: 4px;
-}
-
-.track-ai-section .vocal-isolation-chip {
-  margin-top: 2px;
 }
 
 .track-status-row {
@@ -940,13 +894,6 @@ h2 {
   margin-top: 4px;
 }
 
-.track-copy p:last-child {
-  margin-bottom: 0;
-  color: var(--text-secondary);
-  font-size: 0.84rem;
-  line-height: 1.4;
-}
-
 input[type="range"] {
   width: 100%;
   margin: 4px 0;
@@ -960,18 +907,18 @@ input[type="range"] {
 }
 
 #cancelButton:hover:not(:disabled) {
-  background: rgba(255, 92, 92, 0.12);
+  background: color-mix(in srgb, var(--status-error) 12%, transparent);
   border-color: var(--status-error);
 }
 
 #analyzeButton {
   border-color: var(--accent-strong);
   color: var(--accent-strong);
-  background: rgba(184, 158, 255, 0.08);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 #analyzeButton:hover:not(:disabled) {
-  background: rgba(184, 158, 255, 0.18);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
   border-color: var(--accent);
 }
 
@@ -984,11 +931,11 @@ input[type="range"] {
 #alignButton {
   border-color: var(--accent-strong);
   color: var(--accent-strong);
-  background: rgba(184, 158, 255, 0.08);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 #alignButton:hover:not(:disabled) {
-  background: rgba(184, 158, 255, 0.18);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
   border-color: var(--accent);
 }
 
@@ -1002,7 +949,6 @@ input[type="range"] {
   background: var(--surface-selected);
   border-color: var(--accent);
   color: var(--accent-strong);
-  animation: alignSuggestPulse 1.6s ease-in-out 3;
 }
 
 #embedAudioButton.highlight-blue {
@@ -1085,8 +1031,11 @@ input[type="range"] {
   box-sizing: border-box;
 }
 
-.custom-lyrics-section textarea:focus {
+.custom-lyrics-section textarea:focus:not(:focus-visible) {
   outline: none;
+}
+
+.custom-lyrics-section textarea:focus {
   border-color: var(--accent);
 }
 

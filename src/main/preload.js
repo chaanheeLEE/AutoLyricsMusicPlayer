@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("lyricsPlayer", {
+  isDevMode: process.argv.includes("--alp-dev"),
   openTrack: () => ipcRenderer.invoke("track:open"),
   getTrackAlbumArt: (payload) => ipcRenderer.invoke("track:get-album-art", payload),
   getTrackMetadata: (payload) => ipcRenderer.invoke("track:get-metadata", payload),
@@ -19,7 +20,7 @@ contextBridge.exposeInMainWorld("lyricsPlayer", {
   setIgnoreMouseEvents: (ignore, options) => ipcRenderer.send("floating:set-ignore-mouse", ignore, options),
   sendPlaybackCommand: (command) => ipcRenderer.send("playback:command", command),
   onFloatingClosed: (callback) => {
-    ipcRenderer.on("floating:closed", callback);
+    ipcRenderer.on("floating:closed", () => callback());
   },
   onFloatingLine: (callback) => {
     ipcRenderer.on("floating:line", (_event, payload) => callback(payload));

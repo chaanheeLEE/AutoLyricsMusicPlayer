@@ -68,9 +68,16 @@ async function loadSettings() {
       parsed.autoAnalyzeMode = parsed.autoAnalyze ? "analyze" : "off";
     }
 
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      shortcuts: {
+        ...DEFAULT_SETTINGS.shortcuts,
+        ...(parsed?.shortcuts && typeof parsed.shortcuts === "object" ? parsed.shortcuts : {})
+      }
+    };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, shortcuts: { ...DEFAULT_SETTINGS.shortcuts } };
   }
 }
 
@@ -100,32 +107,42 @@ function normalizeFloatingControlsPosition(value) {
 }
 
 async function saveSettings(settings) {
-  const fontSizeVal = Number(settings.floatingFontSize);
-  const opacityVal = Number(settings.floatingOpacity);
+  const src = settings && typeof settings === "object" ? settings : {};
+  const fontSizeRaw = Number(src.floatingFontSize);
+  const opacityRaw = Number(src.floatingOpacity);
+  const sttEngine = ["whisper", "gemini"].includes(src.sttEngine)
+    ? src.sttEngine
+    : DEFAULT_SETTINGS.sttEngine;
+  const whisperDevice = ["auto", "cuda", "cpu"].includes(src.whisperDevice)
+    ? src.whisperDevice
+    : DEFAULT_SETTINGS.whisperDevice;
 
   const safe = {
-    theme: settings.theme === "emerald" ? "emerald" : "lyra",
-    sttEngine: settings.sttEngine || DEFAULT_SETTINGS.sttEngine,
-    model: settings.model || DEFAULT_SETTINGS.model,
-    whisperDevice: settings.whisperDevice || DEFAULT_SETTINGS.whisperDevice,
-    vocalIsolation: settings.vocalIsolation !== undefined ? Boolean(settings.vocalIsolation) : DEFAULT_SETTINGS.vocalIsolation,
-    language: settings.language || null,
-    geminiApiKey: settings.geminiApiKey || "",
-    geminiModel: settings.geminiModel || DEFAULT_SETTINGS.geminiModel,
-    autoAnalyzeMode: settings.autoAnalyzeMode || "off",
-    lrclibPreLookup: settings.lrclibPreLookup !== undefined ? Boolean(settings.lrclibPreLookup) : DEFAULT_SETTINGS.lrclibPreLookup,
-    firstRunCompleted: settings.firstRunCompleted !== undefined ? Boolean(settings.firstRunCompleted) : DEFAULT_SETTINGS.firstRunCompleted,
-    lyricsFontPreset: normalizeFontPreset(settings.lyricsFontPreset),
-    lyricsFontCustom: normalizeCustomFont(settings.lyricsFontCustom),
-    floatingFontPreset: normalizeFontPreset(settings.floatingFontPreset),
-    floatingFontCustom: normalizeCustomFont(settings.floatingFontCustom),
-    floatingFontSize: isNaN(fontSizeVal) ? DEFAULT_SETTINGS.floatingFontSize : fontSizeVal,
-    floatingOpacity: isNaN(opacityVal) ? DEFAULT_SETTINGS.floatingOpacity : opacityVal,
-    floatingBgColor: settings.floatingBgColor || DEFAULT_SETTINGS.floatingBgColor,
-    floatingFontColor: settings.floatingFontColor || DEFAULT_SETTINGS.floatingFontColor,
-    floatingAlign: settings.floatingAlign || DEFAULT_SETTINGS.floatingAlign,
-    floatingControlsPosition: normalizeFloatingControlsPosition(settings.floatingControlsPosition),
-    shortcuts: settings.shortcuts || DEFAULT_SETTINGS.shortcuts,
+    theme: src.theme === "emerald" ? "emerald" : "lyra",
+    sttEngine,
+    model: typeof src.model === "string" && src.model.trim() ? src.model.trim() : DEFAULT_SETTINGS.model,
+    whisperDevice,
+    vocalIsolation: src.vocalIsolation !== undefined ? Boolean(src.vocalIsolation) : DEFAULT_SETTINGS.vocalIsolation,
+    language: typeof src.language === "string" && src.language.trim() ? src.language.trim() : null,
+    geminiApiKey: typeof src.geminiApiKey === "string" ? src.geminiApiKey : "",
+    geminiModel: typeof src.geminiModel === "string" && src.geminiModel.trim() ? src.geminiModel.trim() : DEFAULT_SETTINGS.geminiModel,
+    autoAnalyzeMode: typeof src.autoAnalyzeMode === "string" && src.autoAnalyzeMode.trim() ? src.autoAnalyzeMode.trim() : "off",
+    lrclibPreLookup: src.lrclibPreLookup !== undefined ? Boolean(src.lrclibPreLookup) : DEFAULT_SETTINGS.lrclibPreLookup,
+    firstRunCompleted: src.firstRunCompleted !== undefined ? Boolean(src.firstRunCompleted) : DEFAULT_SETTINGS.firstRunCompleted,
+    lyricsFontPreset: normalizeFontPreset(src.lyricsFontPreset),
+    lyricsFontCustom: normalizeCustomFont(src.lyricsFontCustom),
+    floatingFontPreset: normalizeFontPreset(src.floatingFontPreset),
+    floatingFontCustom: normalizeCustomFont(src.floatingFontCustom),
+    floatingFontSize: Number.isFinite(fontSizeRaw) ? Math.min(48, Math.max(10, fontSizeRaw)) : DEFAULT_SETTINGS.floatingFontSize,
+    floatingOpacity: Number.isFinite(opacityRaw) ? Math.min(1, Math.max(0, opacityRaw)) : DEFAULT_SETTINGS.floatingOpacity,
+    floatingBgColor: typeof src.floatingBgColor === "string" && src.floatingBgColor.trim() ? src.floatingBgColor.trim() : DEFAULT_SETTINGS.floatingBgColor,
+    floatingFontColor: typeof src.floatingFontColor === "string" && src.floatingFontColor.trim() ? src.floatingFontColor.trim() : DEFAULT_SETTINGS.floatingFontColor,
+    floatingAlign: ["left", "center", "right"].includes(src.floatingAlign) ? src.floatingAlign : DEFAULT_SETTINGS.floatingAlign,
+    floatingControlsPosition: normalizeFloatingControlsPosition(src.floatingControlsPosition),
+    shortcuts: {
+      ...DEFAULT_SETTINGS.shortcuts,
+      ...(src.shortcuts && typeof src.shortcuts === "object" ? src.shortcuts : {})
+    },
   };
   await fs.writeFile(getSettingsPath(), JSON.stringify(safe, null, 2), "utf8");
   return safe;

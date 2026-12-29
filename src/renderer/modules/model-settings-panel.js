@@ -238,6 +238,7 @@
 
     refreshOnOpen() {
       this.toggleAccordion(false);
+      this.refreshModelList();
       this.refreshCudaStatus();
       this.refreshVocalModelStatus();
     }
@@ -354,7 +355,6 @@
 
       try {
         await this.api?.downloadModel?.(modelId);
-        await this.refreshModelList();
       } catch (err) {
         console.error("[ModelManager] Download failed:", err);
         this.alertFn(`모델 다운로드 실패: ${err.message || err}`);
@@ -403,7 +403,7 @@
         const status = await this.api.checkCudaStatus();
         this.renderCudaStatus(status);
       } catch (err) {
-        console.error("[SettingsView] Failed to check CUDA status:", err);
+        console.error("[ModelSettingsPanel] Failed to check CUDA status:", err);
       }
     }
 
@@ -467,7 +467,7 @@
           this.alertFn("NVIDIA GPU 가속 팩(CUDA) 설치가 완료되었습니다!\n이제 Whisper 가속 장치에서 GPU(CUDA)를 사용할 수 있습니다.");
         }
       } catch (err) {
-        console.error("[SettingsView] CUDA pack install failed:", err);
+        console.error("[ModelSettingsPanel] CUDA pack install failed:", err);
         this.alertFn(`GPU 가속 팩 설치 실패: ${err.message || err}`);
       } finally {
         this.isCudaDownloading = false;
@@ -513,7 +513,11 @@
       if (!ok) return;
 
       try {
-        await this.api?.deleteCudaPack?.();
+        const delRes = await this.api?.deleteCudaPack?.();
+        if (!delRes?.ok) {
+          this.alertFn(`기존 GPU 가속 팩 삭제 실패: ${delRes?.error || "알 수 없는 오류"}`);
+          return;
+        }
         await this.installCudaPack();
       } catch (err) {
         this.alertFn(`재설치 중 오류 발생: ${err.message}`);
@@ -529,7 +533,7 @@
         const status = await this.api.getVocalModelStatus();
         this.renderVocalModelStatus(status);
       } catch (err) {
-        console.error("[SettingsView] Failed to check vocal model status:", err);
+        console.error("[ModelSettingsPanel] Failed to check vocal model status:", err);
       }
     }
 
@@ -592,7 +596,7 @@
       try {
         await this.api.cancelVocalModelDownload();
       } catch (err) {
-        console.error("[SettingsView] Failed to cancel vocal model download:", err);
+        console.error("[ModelSettingsPanel] Failed to cancel vocal model download:", err);
       }
     }
 
@@ -606,12 +610,9 @@
       await this.refreshVocalModelStatus();
 
       try {
-        const res = await this.api?.downloadVocalModel?.();
-        if (res?.ok) {
-          await this.refreshVocalModelStatus();
-        }
+        await this.api?.downloadVocalModel?.();
       } catch (err) {
-        console.error("[SettingsView] Vocal model download failed:", err);
+        console.error("[ModelSettingsPanel] Vocal model download failed:", err);
         this.alertFn(`보컬 분리 모델 다운로드 실패: ${err.message || err}`);
       } finally {
         this.isVocalModelDownloading = false;

@@ -113,7 +113,7 @@
     }
 
     async handleSave({ runForcedAlign = false } = {}) {
-      if (!this.state?.track) {
+      if (this._isSaving || !this.state?.track) {
         return false;
       }
 
@@ -124,94 +124,101 @@
         return false;
       }
 
-      const alsoEmbed = Boolean(this.alsoEmbedCheckbox?.checked);
-      const targetTrack = this.state.track;
-      const { LYRICS_SOURCE, buildPlainLyricsPlaceholderLines } = this.lyricsCore;
-      const placeholderLines = buildPlainLyricsPlaceholderLines(lines);
+      this._isSaving = true;
+      try {
+        const alsoEmbed = Boolean(this.alsoEmbedCheckbox?.checked);
+        const targetTrack = this.state.track;
+        const { LYRICS_SOURCE, buildPlainLyricsPlaceholderLines } = this.lyricsCore;
+        const placeholderLines = buildPlainLyricsPlaceholderLines(lines);
 
-      this.close();
+        this.close();
 
-      let nextPlainSource = LYRICS_SOURCE.USER_PLAIN;
-      let embedSucceeded = false;
-      if (alsoEmbed && this.api?.embedLyricsToFile) {
-        try {
-          const embedRes = await this.api.embedLyricsToFile({
-            track: targetTrack,
-            lyrics: placeholderLines,
-            syncOffset: 0
-          });
-          if (embedRes?.ok) {
-            nextPlainSource = LYRICS_SOURCE.EMBEDDED_PLAIN;
-            embedSucceeded = true;
-          } else {
-            this.alertFn(`음원 태그 내장 실패 (${embedRes?.error || "알 수 없는 오류"}). 앱 캐시에는 가사 텍스트를 저장합니다.`);
+        let nextPlainSource = LYRICS_SOURCE.USER_PLAIN;
+        let embedSucceeded = false;
+        if (alsoEmbed && this.api?.embedLyricsToFile) {
+          try {
+            const embedRes = await this.api.embedLyricsToFile({
+              track: targetTrack,
+              lyrics: placeholderLines,
+              syncOffset: 0
+            });
+            if (embedRes?.ok) {
+              nextPlainSource = LYRICS_SOURCE.EMBEDDED_PLAIN;
+              embedSucceeded = true;
+            } else {
+              this.alertFn(`음원 태그 내장 실패 (${embedRes?.error || "알 수 없는 오류"}). 앱 캐시에는 가사 텍스트를 저장합니다.`);
+            }
+          } catch (err) {
+            this.alertFn(`음원 태그 내장 오류 (${err.message}). 앱 캐시에는 가사 텍스트를 저장합니다.`);
           }
-        } catch (err) {
-          this.alertFn(`음원 태그 내장 오류 (${err.message}). 앱 캐시에는 가사 텍스트를 저장합니다.`);
         }
+
+        if (this.state.track !== targetTrack) {
+          return false;
+        }
+
+        if (embedSucceeded) {
+          this.callbacks.onEmbeddedSuccess?.();
+        }
+
+        // 기존 싱크 가사가 있으면 runForcedAlign 실패/취소 시 유실을 막기 위해 정렬 완료 전까지 가사·품질·검토 상태 보존
+        const preserveSyncedLyrics = Array.isArray(this.state.lyrics) && this.state.lyrics.length > 0;
+
+        this.state.embeddedLyricsLines = lines;
+        this.state.plainLyricsSource = nextPlainSource;
+        this.state.lrclibMissedTrackKey = null;
+
+        if (!preserveSyncedLyrics) {
+          this.state.lastAlignmentQuality = null;
+          this.state.syncReviewed = false;
+          this.state.alignmentNoticeDismissedTrackKey = null;
+          this.state.lyrics = [];
+          this.state.lyricsSource = nextPlainSource;
+        }
+
+        const cachePayload = preserveSyncedLyrics
+          ? {
+              track: targetTrack,
+              lyrics: this.state.lyrics,
+              syncOffset: this.state.syncOffset || 0,
+              embeddedPlainLyrics: lines,
+              plainLyricsSource: nextPlainSource,
+              syncReviewed: Boolean(this.state.syncReviewed),
+              metadata: { source: this.state.lyricsSource || "local" }
+            }
+          : {
+              track: targetTrack,
+              lyrics: placeholderLines,
+              syncOffset: 0,
+              embeddedPlainLyrics: lines,
+              plainLyricsSource: nextPlainSource,
+              syncReviewed: false,
+              metadata: { source: nextPlainSource }
+            };
+
+        await (this.callbacks.persistLyricsImmediately
+          ? this.callbacks.persistLyricsImmediately(cachePayload)
+          : (this.api?.saveCachedLyrics ? this.api.saveCachedLyrics(cachePayload) : Promise.resolve()));
+
+        if (this.state.track !== targetTrack) {
+          return false;
+        }
+
+        this.callbacks.renderLyrics?.();
+        this.callbacks.updateTrackStatusBadge?.();
+        this.callbacks.updateActionButtonsState?.();
+        this.callbacks.updateAlignmentNotice?.();
+        this.callbacks.updateDeleteCacheButtonState?.();
+
+        if (runForcedAlign) {
+          await this.callbacks.runForcedAlignment?.(targetTrack.cacheKey);
+        } else {
+          this.callbacks.setTrackStatusText?.(`가사 텍스트 ${lines.length}줄 저장 완료 · '가사 싱크 맞추기' 가능`);
+        }
+        return true;
+      } finally {
+        this._isSaving = false;
       }
-
-      if (this.state.track !== targetTrack) {
-        return false;
-      }
-
-      if (embedSucceeded) {
-        this.callbacks.onEmbeddedSuccess?.();
-      }
-
-      this.state.embeddedLyricsLines = lines;
-      this.state.plainLyricsSource = nextPlainSource;
-      this.state.lastAlignmentQuality = null;
-      this.state.syncReviewed = false;
-      this.state.lrclibMissedTrackKey = null;
-      this.state.alignmentNoticeDismissedTrackKey = null;
-
-      const preserveSyncedLyrics = Array.isArray(this.state.lyrics) && this.state.lyrics.length > 0 && !runForcedAlign;
-      const cachePayload = preserveSyncedLyrics
-        ? {
-            track: targetTrack,
-            lyrics: this.state.lyrics,
-            syncOffset: this.state.syncOffset || 0,
-            embeddedPlainLyrics: lines,
-            plainLyricsSource: nextPlainSource,
-            syncReviewed: false,
-            metadata: { source: this.state.lyricsSource || "local" }
-          }
-        : {
-            track: targetTrack,
-            lyrics: placeholderLines,
-            syncOffset: 0,
-            embeddedPlainLyrics: lines,
-            plainLyricsSource: nextPlainSource,
-            syncReviewed: false,
-            metadata: { source: nextPlainSource }
-          };
-
-      if (!preserveSyncedLyrics) {
-        this.state.lyrics = [];
-        this.state.lyricsSource = nextPlainSource;
-      }
-
-      await (this.callbacks.persistLyricsImmediately
-        ? this.callbacks.persistLyricsImmediately(cachePayload)
-        : (this.api?.saveCachedLyrics ? this.api.saveCachedLyrics(cachePayload) : Promise.resolve()));
-
-      if (this.state.track !== targetTrack) {
-        return false;
-      }
-
-      this.callbacks.renderLyrics?.();
-      this.callbacks.updateTrackStatusBadge?.();
-      this.callbacks.updateActionButtonsState?.();
-      this.callbacks.updateAlignmentNotice?.();
-      this.callbacks.updateDeleteCacheButtonState?.();
-
-      if (runForcedAlign) {
-        await this.callbacks.runForcedAlignment?.(targetTrack.cacheKey);
-      } else {
-        this.callbacks.setTrackStatusText?.(`가사 텍스트 ${lines.length}줄 저장 완료 · '가사 싱크 맞추기' 가능`);
-      }
-      return true;
     }
   }
 

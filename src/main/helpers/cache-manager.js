@@ -27,12 +27,24 @@ async function ensureCacheDir() {
   await fs.mkdir(getCacheDir(), { recursive: true });
 }
 
+function isSafeCacheKey(key) {
+  return typeof key === "string" && /^[a-zA-Z0-9._-]{1,128}$/.test(key) && !key.includes("..");
+}
+
 function getCachePath(cacheKey) {
-  return path.join(getCacheDir(), `${cacheKey}.json`);
+  if (!isSafeCacheKey(cacheKey)) {
+    throw new Error("invalid_cache_key");
+  }
+  const baseDir = path.resolve(getCacheDir());
+  const target = path.resolve(baseDir, `${cacheKey}.json`);
+  if (!target.startsWith(baseDir + path.sep)) {
+    throw new Error("invalid_cache_key");
+  }
+  return target;
 }
 
 async function loadLyricsCache(track) {
-  if (!track?.cacheKey) {
+  if (!isSafeCacheKey(track?.cacheKey)) {
     return null;
   }
 
@@ -87,13 +99,12 @@ async function loadLyricsCache(track) {
     try {
       embeddedInfo = await loadLyricsFromSources(track.path);
     } catch (err) {
-      console.log(`[Cache] loadLyricsFromSources failed: ${err.message}`);
+      console.warn(`[Cache] loadLyricsFromSources failed: ${err.message}`);
     }
   }
 
   // 내장/외부 가사 소스 활용
   if (embeddedInfo) {
-    console.log(`[Cache] Lyrics loaded from source: ${embeddedInfo.source}`);
     const isEmbeddedSource = isEmbeddedAudioSource(embeddedInfo.source);
     const result = {
       lyrics: embeddedInfo.lyrics,
@@ -117,9 +128,20 @@ async function saveLyricsCache(payload) {
   if (!payload?.track?.cacheKey) {
     return { ok: false, error: "missing_track_identity" };
   }
+  if (!isSafeCacheKey(payload.track.cacheKey)) {
+    return { ok: false, error: "invalid_cache_key" };
+  }
 
   await ensureCacheDir();
-  const existing = lyricsRamCache.get(payload.track.cacheKey);
+  let existing = lyricsRamCache.get(payload.track.cacheKey);
+  if (existing === undefined) {
+    try {
+      const raw = await fs.readFile(getCachePath(payload.track.cacheKey), "utf8");
+      existing = JSON.parse(raw);
+    } catch {
+      existing = null;
+    }
+  }
   const isEmbeddedSource = isEmbeddedAudioSource(payload.metadata?.source);
   const hasEmbeddedLyrics = typeof payload.hasEmbeddedLyrics === "boolean"
     ? payload.hasEmbeddedLyrics
@@ -148,7 +170,7 @@ async function saveLyricsCache(payload) {
     hasEmbeddedLyrics: hasEmbeddedLyrics,
     syncReviewed,
     metadata: {
-      source: payload.metadata?.source || "mock",
+      source: payload.metadata?.source || LYRICS_SOURCE.LOCAL,
       updatedAt: new Date().toISOString()
     }
   };
@@ -164,6 +186,9 @@ async function saveLyricsCache(payload) {
 async function deleteTrackCache(track) {
   if (!track?.cacheKey) {
     return { ok: false, error: "missing_track_identity" };
+  }
+  if (!isSafeCacheKey(track.cacheKey)) {
+    return { ok: false, error: "invalid_cache_key" };
   }
 
   lyricsRamCache.delete(track.cacheKey);
@@ -196,7 +221,7 @@ async function getLyricsCacheStatuses(cacheKeys) {
     return {};
   }
 
-  const uniqueKeys = [...new Set(cacheKeys.filter((k) => typeof k === "string" && k.trim().length > 0))];
+  const uniqueKeys = [...new Set(cacheKeys.filter((k) => isSafeCacheKey(k)))];
   const statuses = {};
 
   await Promise.all(
@@ -241,6 +266,7 @@ async function getLyricsCacheStatuses(cacheKeys) {
 }
 
 module.exports = {
+  isSafeCacheKey,
   getTrackCacheKey,
   getCacheDir,
   ensureCacheDir,

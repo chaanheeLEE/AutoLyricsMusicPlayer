@@ -2,6 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' file: blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ALP — Auto Lyrics Player</title>
     <link rel="stylesheet" href="./styles.css" />
@@ -19,7 +20,7 @@
       <div class="nav-actions">
         <button id="navEditLyricsBtn" class="nav-btn accent-pill" type="button" title="가사 편집 화면으로 전환">가사 편집</button>
         <button id="openTrackButton" class="nav-btn" type="button">+ 음악 추가</button>
-        <button id="settingsButton" class="nav-icon-btn" type="button" aria-label="Settings" title="설정">
+        <button id="settingsButton" class="nav-icon-btn" type="button" aria-label="설정" title="설정">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
         <span class="nav-divider" aria-hidden="true"></span>
@@ -167,7 +168,7 @@
             <button id="saveEditBtn" class="edit-btn primary" type="button" title="편집 내용 저장 및 감상으로 복귀">저장</button>
             <!-- 내보내기 드롭다운 -->
             <div class="dropdown-wrap">
-              <button id="exportDropdownBtn" class="edit-btn secondary" type="button">
+              <button id="exportDropdownBtn" class="edit-btn secondary" type="button" aria-haspopup="menu" aria-expanded="false">
                 <span>내보내기 ▾</span>
               </button>
               <div id="exportDropdownMenu" class="dropdown-menu">
@@ -295,9 +296,9 @@
               <span class="search-icon" aria-hidden="true">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               </span>
-              <input id="librarySearchInput" type="text" placeholder="제목, 아티스트, 앨범, 장르 검색…" />
+              <input id="librarySearchInput" type="text" placeholder="제목, 아티스트, 앨범, 장르 검색…" aria-label="라이브러리 곡 검색" />
             </div>
-            <select id="librarySortSelect" class="library-sort-select" title="정렬 기준">
+            <select id="librarySortSelect" class="library-sort-select" title="정렬 기준" aria-label="라이브러리 정렬 기준">
               <option value="reset" selected>추가된 순</option>
               <option value="album">앨범·트랙순</option>
               <option value="artist">아티스트순</option>
@@ -305,8 +306,14 @@
               <option value="year">발매 연도순</option>
               <option value="duration">재생 길이순</option>
             </select>
+            <button id="devBatchAlignBtn" class="edit-btn secondary dev-batch-align-btn" type="button" style="display: none;" title="[DEV] 목록 전곡의 로컬 가사 싱크 맞추기를 순차 실행합니다">[DEV] 전곡 싱크 맞추기</button>
             <button id="libraryClearBtn" class="edit-btn danger" type="button">비우기</button>
           </div>
+        </div>
+
+        <div id="devBatchAlignBar" class="dev-batch-align-bar" role="status" aria-live="polite" style="display: none;">
+          <span id="devBatchAlignText" class="dev-batch-align-text"></span>
+          <button id="devBatchAlignCloseBtn" class="dev-batch-align-close" type="button" aria-label="일괄 결과 닫기" title="닫기">×</button>
         </div>
 
         <div class="library-table-container">
@@ -343,7 +350,7 @@
         </div>
 
         <div class="queue-tools-row">
-          <select id="playlistSortSelect" class="sort-select-box" title="대기열 정렬">
+          <select id="playlistSortSelect" class="sort-select-box" title="대기열 정렬" aria-label="대기열 정렬 기준">
             <option value="reset" selected>추가된 순</option>
             <option value="album">앨범·트랙순</option>
             <option value="artist">아티스트순</option>
@@ -370,7 +377,7 @@
       <!-- 상단 인라인 타임라인 (현재 시간 + 시크바 + 총 시간) -->
       <div class="player-bar-timeline">
         <span id="currentTime" class="bar-time-label">0:00</span>
-        <input id="seekBar" class="player-bar-seek" type="range" min="0" max="1000" value="0" disabled title="탐색" />
+        <input id="seekBar" class="player-bar-seek" type="range" min="0" max="1000" value="0" disabled title="탐색" aria-label="재생 위치 탐색" />
         <span id="duration" class="bar-time-label">0:00</span>
       </div>
 
@@ -399,7 +406,7 @@
                 <line x1="4" y1="4" x2="9" y2="9"/>
               </svg>
             </button>
-            <button id="prevButton" class="bar-btn" type="button" disabled title="이전 곡 (Ctrl+Left)" aria-label="이전 곡">
+            <button id="prevButton" class="bar-btn" type="button" disabled title="이전 곡 (P)" aria-label="이전 곡">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/>
               </svg>
@@ -409,7 +416,7 @@
                 <path d="M7 5.5v13l11-6.5-11-6.5z"/>
               </svg>
             </button>
-            <button id="nextButton" class="bar-btn" type="button" disabled title="다음 곡 (Ctrl+Right)" aria-label="다음 곡">
+            <button id="nextButton" class="bar-btn" type="button" disabled title="다음 곡 (N)" aria-label="다음 곡">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M16 6h2v12h-2zm-10 0v12l8.5-6z"/>
               </svg>
@@ -428,14 +435,14 @@
         <!-- 우측: 볼륨, 플로팅 가사창, 대기열 토글 -->
         <div class="player-bar-actions">
           <div class="volume-box">
-            <span id="volumeIcon" class="volume-icon-btn" title="음소거" role="button" tabindex="0" aria-label="음소거 토글">
+            <button id="volumeIcon" class="volume-icon-btn" type="button" title="음소거" aria-label="음소거 토글">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
                 <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
                 <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
               </svg>
-            </span>
-            <input id="volumeBar" type="range" min="0" max="1" step="0.01" value="0.85" title="볼륨 조절" />
+            </button>
+            <input id="volumeBar" type="range" min="0" max="1" step="0.01" value="0.85" title="볼륨 조절" aria-label="볼륨 조절" />
           </div>
           <button id="floatingButton" class="bar-btn bar-action-icon-btn" type="button" disabled title="외부 투명 플로팅 가사창 열기" aria-label="외부 투명 플로팅 가사창 열기" aria-pressed="false">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -509,9 +516,9 @@
               <div class="settings-control">
                 <select id="settingLyricsFont" name="lyricsFontPreset">
                   <option value="default" selected>기본 고딕 (맑은 고딕)</option>
-                  <option value="serif">감성 명조 (Noto Serif KR / 바탕)</option>
-                  <option value="rounded">부드러운 라운드 (나눔스퀘어라운드)</option>
-                  <option value="mono">고정폭 (D2Coding / Consolas)</option>
+                  <option value="serif">감성 명조 (바탕 / Noto Serif KR)</option>
+                  <option value="rounded">부드러운 라운드 (굴림 / 나눔스퀘어라운드)</option>
+                  <option value="mono">고정폭 (Consolas / D2Coding)</option>
                   <option value="custom">직접 입력 (시스템 폰트명)</option>
                 </select>
               </div>
@@ -752,9 +759,9 @@
               <div class="settings-control">
                 <select id="settingFloatingFont" name="floatingFontPreset">
                   <option value="default" selected>기본 고딕 (맑은 고딕)</option>
-                  <option value="serif">감성 명조 (Noto Serif KR / 바탕)</option>
-                  <option value="rounded">부드러운 라운드 (나눔스퀘어라운드)</option>
-                  <option value="mono">고정폭 (D2Coding / Consolas)</option>
+                  <option value="serif">감성 명조 (바탕 / Noto Serif KR)</option>
+                  <option value="rounded">부드러운 라운드 (굴림 / 나눔스퀘어라운드)</option>
+                  <option value="mono">고정폭 (Consolas / D2Coding)</option>
                   <option value="custom">직접 입력 (시스템 폰트명)</option>
                 </select>
               </div>

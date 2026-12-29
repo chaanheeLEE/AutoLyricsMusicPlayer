@@ -86,7 +86,15 @@ function registerIpcHandlers(windowManager, overrides = {}) {
     mediaHelper: deps.mediaHelper
   });
 
-  return transcriptionControls;
+  return {
+    ...transcriptionControls,
+    shutdownAll() {
+      transcriptionControls?.cancelAllActiveJobs?.();
+      deps.modelManager?.cancelDownload?.();
+      deps.cudaManager?.cancelCudaDownload?.();
+      deps.vocalModelManager?.cancelVocalModelDownload?.();
+    }
+  };
 }
 
 module.exports = {

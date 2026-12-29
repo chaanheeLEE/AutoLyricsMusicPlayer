@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  escapeHtml,
   getActiveLineIndex,
   serializeLrc,
   serializeVtt,
@@ -14,6 +15,7 @@ const {
   isAiAnalyzedLyricsSource,
   resolvePlainLyricsSourceLabel,
   normalizePlainLyricsLines,
+  extractPlainLyricsForForcedAlign,
   buildPlainLyricsPlaceholderLines,
   evaluateForcedAlignmentQuality,
   formatLowConfidenceNotice,
@@ -597,4 +599,46 @@ test("describeMoreMenuState exposes fallback STT and fallback STT+align actions 
   assert.equal(geminiWithKey.fallbackSttAlign.show, true);
   assert.equal(geminiWithKey.align.show, true);
   assert.equal(geminiWithKey.align.disabled, true);
+});
+
+test("extractPlainLyricsForForcedAlign prefers embeddedPlainLyrics, reuses non-STT lyrics, and rejects whisper/gemini text", () => {
+  assert.deepEqual(extractPlainLyricsForForcedAlign(null), { lines: [], source: null });
+  assert.deepEqual(
+    extractPlainLyricsForForcedAlign({
+      embeddedPlainLyrics: ["  Official 1  ", "", "Official 2"],
+      plainLyricsSource: LYRICS_SOURCE.USER_PLAIN,
+      lyrics: [{ text: "Old line" }],
+      metadata: { source: LYRICS_SOURCE.WHISPER }
+    }),
+    { lines: ["Official 1", "Official 2"], source: LYRICS_SOURCE.USER_PLAIN }
+  );
+  assert.deepEqual(
+    extractPlainLyricsForForcedAlign({
+      lyrics: [{ text: "Synced 1" }, { text: "Synced 2" }],
+      metadata: { source: LYRICS_SOURCE.EMBEDDED_LRC },
+      hasEmbeddedLyrics: true
+    }),
+    { lines: ["Synced 1", "Synced 2"], source: LYRICS_SOURCE.EMBEDDED_PLAIN }
+  );
+  assert.deepEqual(
+    extractPlainLyricsForForcedAlign({
+      lyrics: [{ text: "STT guessed 1" }],
+      metadata: { source: LYRICS_SOURCE.WHISPER }
+    }),
+    { lines: [], source: null }
+  );
+  assert.deepEqual(
+    extractPlainLyricsForForcedAlign({
+      lyrics: [{ text: "Gemini guessed 1" }],
+      metadata: { source: LYRICS_SOURCE.GEMINI }
+    }),
+    { lines: [], source: null }
+  );
+});
+
+test("escapeHtml safely handles zero, null/undefined, and HTML special characters", () => {
+  assert.equal(escapeHtml(0), "0");
+  assert.equal(escapeHtml(null), "");
+  assert.equal(escapeHtml(undefined), "");
+  assert.equal(escapeHtml('"><img src=x onerror=1>'), "&quot;&gt;&lt;img src=x onerror=1&gt;");
 });

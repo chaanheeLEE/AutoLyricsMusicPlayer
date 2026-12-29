@@ -490,9 +490,20 @@ def resolve_whisper_model(
             compute_type = "int8"
             mode_msg = "Using CPU for transcription (fallback from forced CUDA)."
         else:
-            resolved_device = "cuda"
-            compute_type = "float16"
-            mode_msg = "Using CUDA (GPU) for transcription (forced)."
+            try:
+                model = create_whisper_model(whisper_model_cls, model_name, "cuda", "float16", cpu_threads)
+                resolved_device = "cuda"
+                compute_type = "float16"
+                mode_msg = "Using CUDA (GPU) for transcription (forced)."
+            except Exception as exc:
+                emit_fn({
+                    "type": "info",
+                    "message": f"CUDA initialization failed, falling back to CPU ({type(exc).__name__}: {exc}).",
+                })
+                resolved_device = "cpu"
+                compute_type = "int8"
+                mode_msg = "Using CPU for transcription (fallback from forced CUDA)."
+                model = None
     else:  # "auto"
         if cuda_ok:
             try:
@@ -815,10 +826,12 @@ def main():
         if not os.path.exists(args.audio_path):
             emit({"type": "error", "message": f"Audio file not found: {args.audio_path}"})
         else:
-            emit({"type": "error", "message": f"FileNotFoundError: {str(exc)}\n{traceback.format_exc()}"})
+            traceback.print_exc(file=sys.stderr)
+            emit({"type": "error", "message": f"FileNotFoundError: {exc}"})
         sys.exit(1)
-    except Exception:
-        emit({"type": "error", "message": traceback.format_exc()})
+    except Exception as exc:
+        traceback.print_exc(file=sys.stderr)
+        emit({"type": "error", "message": f"{type(exc).__name__}: {exc}"})
         sys.exit(1)
 
 

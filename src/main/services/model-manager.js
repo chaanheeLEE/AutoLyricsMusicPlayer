@@ -4,7 +4,7 @@ const fsSync = require("node:fs");
 const os = require("node:os");
 const { spawn } = require("node:child_process");
 const { formatBytes, getDirectorySize } = require("../helpers/download-helper");
-const { resolvePython } = require("./transcription-worker");
+const { resolvePython, terminateChildProcess } = require("./transcription-worker");
 
 // 크기 오름차순 정렬 (tiny → base → small → large-v3-turbo)
 const SUPPORTED_MODELS = [
@@ -62,14 +62,25 @@ function getHubCacheDir() {
   return path.join(os.homedir(), ".cache", "huggingface", "hub");
 }
 
+function isSupportedModelId(modelId) {
+  return typeof modelId === "string" && SUPPORTED_MODELS.some((m) => m.id === modelId);
+}
+
 /**
  * 모델 캐시 디렉토리 경로 가져오기
  */
 function getModelDir(modelId) {
-  const hubDir = getHubCacheDir();
+  if (!isSupportedModelId(modelId)) {
+    throw new Error("invalid_model_id");
+  }
+  const hubDir = path.resolve(getHubCacheDir());
   const matched = SUPPORTED_MODELS.find((m) => m.id === modelId);
-  const repoId = matched?.repoId || `Systran/faster-whisper-${modelId}`;
-  return path.join(hubDir, `models--${repoId.replace(/\//g, "--")}`);
+  const targetDir = path.resolve(hubDir, `models--${matched.repoId.replace(/[\\/]/g, "--")}`);
+  const rel = path.relative(hubDir, targetDir);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error("invalid_model_id");
+  }
+  return targetDir;
 }
 
 /**
@@ -116,8 +127,12 @@ async function listModels() {
  * 모델 삭제
  */
 async function deleteModel(modelId) {
-  const targetDir = getModelDir(modelId);
+  if (!isSupportedModelId(modelId)) {
+    return { ok: false, modelId, error: "invalid_model_id" };
+  }
+  let targetDir;
   try {
+    targetDir = getModelDir(modelId);
     if (fsSync.existsSync(targetDir)) {
       await fs.rm(targetDir, { recursive: true, force: true });
     }
@@ -130,26 +145,52 @@ async function deleteModel(modelId) {
 
 let activeDownloadProcess = null;
 let currentDownloadingModelId = null;
+let downloadCancelled = false;
 
 /**
  * 모델 다운로드 실행
  */
 function downloadModel(modelId, onProgress) {
+  if (!isSupportedModelId(modelId)) {
+    return Promise.reject(new Error("invalid_model_id"));
+  }
   if (activeDownloadProcess) {
     throw new Error(`이미 다른 모델(${currentDownloadingModelId})을 다운로드하는 중입니다.`);
   }
 
+  let scriptPath = path.join(__dirname, "transcribe.py");
+  if (scriptPath.includes("app.asar")) {
+    scriptPath = scriptPath.replace("app.asar", "app.asar.unpacked");
+  }
+  const packedTranscribe = process.resourcesPath
+    ? path.join(process.resourcesPath, "bin", "transcribe.exe")
+    : "";
+  const devTranscribe = path.join(__dirname, "..", "..", "..", "bin", "win32", "transcribe.exe");
+
   currentDownloadingModelId = modelId;
-  const scriptPath = path.join(__dirname, "transcribe.py");
-  const packedTranscribe = path.join(process.resourcesPath || "", "bin", "transcribe.exe");
+  downloadCancelled = false;
 
   let cmd, args;
-  if (fsSync.existsSync(packedTranscribe)) {
-    cmd = packedTranscribe;
-    args = ["--download_only", "--model", modelId];
-  } else {
-    cmd = resolvePython();
-    args = [scriptPath, "--download_only", "--model", modelId];
+  try {
+    if (packedTranscribe && fsSync.existsSync(packedTranscribe)) {
+      cmd = packedTranscribe;
+      args = ["--download_only", "--model", modelId];
+    } else {
+      try {
+        cmd = resolvePython();
+        args = [scriptPath, "--download_only", "--model", modelId];
+      } catch (pyErr) {
+        if (fsSync.existsSync(devTranscribe)) {
+          cmd = devTranscribe;
+          args = ["--download_only", "--model", modelId];
+        } else {
+          throw pyErr;
+        }
+      }
+    }
+  } catch (err) {
+    currentDownloadingModelId = null;
+    return Promise.reject(err);
   }
 
   return new Promise((resolve, reject) => {
@@ -160,65 +201,98 @@ function downloadModel(modelId, onProgress) {
       message: `${modelId} 모델 다운로드를 준비하고 있습니다...`
     });
 
-    const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     activeDownloadProcess = proc;
 
+    proc.stdout.setEncoding("utf8");
+    proc.stderr.setEncoding("utf8");
+    let stdoutBuf = "";
     let stderrBuf = "";
+    let lastPythonError = null;
 
-    proc.stdout.on("data", (chunk) => {
-      const lines = chunk.toString().split("\n");
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        try {
-          const msg = JSON.parse(trimmed);
-          if (msg.type === "progress") {
-            onProgress({
-              type: "model-download-progress",
-              modelId,
-              stage: msg.stage,
-              percent: msg.percent,
-              message: msg.message || `${modelId} 모델 다운로드 중...`
-            });
-          } else if (msg.type === "done") {
-            onProgress({
-              type: "model-download-progress",
-              modelId,
-              stage: "done",
-              percent: 1.0,
-              message: `${modelId} 모델 다운로드가 완료되었습니다!`
-            });
-          }
-        } catch {
-          // 일반 로그 메시지인 경우
+    const processStdoutLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      try {
+        const msg = JSON.parse(trimmed);
+        if (msg.type === "progress") {
           onProgress({
             type: "model-download-progress",
             modelId,
-            stage: "downloading",
-            message: trimmed
+            stage: msg.stage,
+            percent: msg.percent,
+            message: msg.message || `${modelId} 모델 다운로드 중...`
           });
+        } else if (msg.type === "done") {
+          onProgress({
+            type: "model-download-progress",
+            modelId,
+            stage: "done",
+            percent: 1.0,
+            message: `${modelId} 모델 다운로드가 완료되었습니다!`
+          });
+        } else if (msg.type === "error") {
+          lastPythonError = msg.message || "unknown_error";
         }
+      } catch {
+        // 일반 로그 메시지인 경우
+        onProgress({
+          type: "model-download-progress",
+          modelId,
+          stage: "downloading",
+          message: trimmed
+        });
+      }
+    };
+
+    proc.stdout.on("data", (chunk) => {
+      if (downloadCancelled) return;
+      stdoutBuf += chunk;
+      const lines = stdoutBuf.split("\n");
+      stdoutBuf = lines.pop() || "";
+      for (const line of lines) {
+        processStdoutLine(line);
       }
     });
 
     proc.stderr.on("data", (chunk) => {
-      stderrBuf += chunk.toString();
+      stderrBuf += chunk;
     });
 
     proc.on("close", (code) => {
-      activeDownloadProcess = null;
-      currentDownloadingModelId = null;
+      if (!downloadCancelled && stdoutBuf.trim()) {
+        processStdoutLine(stdoutBuf);
+        stdoutBuf = "";
+      }
+      const wasCancelled = downloadCancelled;
+      if (activeDownloadProcess === proc) {
+        activeDownloadProcess = null;
+        currentDownloadingModelId = null;
+        downloadCancelled = false;
+      }
 
-      if (code === 0) {
+      if (wasCancelled) {
+        onProgress({
+          type: "model-download-progress",
+          modelId,
+          stage: "cancelled",
+          message: "다운로드가 취소되었습니다."
+        });
+        resolve({ ok: false, cancelled: true, modelId });
+      } else if (code === 0) {
         resolve({ ok: true, modelId });
       } else {
-        reject(new Error(`모델 다운로드 실패 (종료 코드 ${code}):\n${stderrBuf.slice(-400)}`));
+        const detail = lastPythonError || stderrBuf.slice(-400);
+        reject(new Error(`모델 다운로드 실패 (종료 코드 ${code}):\n${detail}`));
       }
     });
 
     proc.on("error", (err) => {
-      activeDownloadProcess = null;
-      currentDownloadingModelId = null;
+      if (activeDownloadProcess === proc) {
+        activeDownloadProcess = null;
+        currentDownloadingModelId = null;
+        downloadCancelled = false;
+      }
       reject(err);
     });
   });
@@ -226,11 +300,9 @@ function downloadModel(modelId, onProgress) {
 
 function cancelDownload() {
   if (activeDownloadProcess) {
-    try {
-      activeDownloadProcess.kill();
-    } catch { /* ignore */ }
-    activeDownloadProcess = null;
-    currentDownloadingModelId = null;
+    downloadCancelled = true;
+    const proc = activeDownloadProcess;
+    terminateChildProcess(proc);
     return { ok: true };
   }
   return { ok: false, message: "진행 중인 다운로드가 없습니다." };
@@ -238,7 +310,9 @@ function cancelDownload() {
 
 module.exports = {
   SUPPORTED_MODELS,
+  isSupportedModelId,
   getHubCacheDir,
+  getModelDir,
   listModels,
   deleteModel,
   downloadModel,

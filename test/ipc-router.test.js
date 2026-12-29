@@ -756,3 +756,197 @@ test("transcription-ipc strips CLI-only debugTracePath and collectMetrics option
   assert.equal("collectMetrics" in capturedWorkerOptions, false);
   assert.deepEqual(capturedWorkerOptions.alignLyricsLines, ["line 1"]);
 });
+
+test("transcription-ipc honors forcedAlignOnly without calling Whisper or paid Gemini API", async () => {
+  let startCalled = 0;
+  let geminiCalled = 0;
+  let capturedOpts = null;
+
+  const { ipcMain } = createHarness({
+    startTranscription: (_track, opts) => {
+      startCalled += 1;
+      capturedOpts = opts;
+      return {
+        promise: Promise.resolve([{ id: "align_001", start: 1, end: 2, text: "line 1", confidence: 0.9 }]),
+        cancel() {}
+      };
+    },
+    transcribeAudioWithGemini: async () => {
+      geminiCalled += 1;
+      return [];
+    }
+  });
+
+  const skippedRes = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/audio/no_lyrics.mp3", title: "No Lyrics" },
+    options: {
+      forcedAlignOnly: true,
+      sttEngine: "gemini",
+      geminiApiKey: "secret-key",
+      lrclibPreLookup: false
+    }
+  });
+  assert.equal(skippedRes.ok, false);
+  assert.equal(skippedRes.skipped, true);
+  assert.equal(skippedRes.reason, "no_plain_lyrics");
+  assert.equal(startCalled, 0);
+  assert.equal(geminiCalled, 0);
+
+  const okRes = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/audio/with_lyrics.mp3", title: "With Lyrics" },
+    options: {
+      forcedAlignOnly: true,
+      sttEngine: "gemini",
+      geminiApiKey: "secret-key",
+      alignLyricsLines: ["line 1"]
+    }
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.source, "forced_align");
+  assert.equal(startCalled, 1);
+  assert.equal(geminiCalled, 0);
+  assert.equal("forcedAlignOnly" in capturedOpts, false);
+  assert.deepEqual(capturedOpts.alignLyricsLines, ["line 1"]);
+});
+
+test("IPC security boundaries reject traversal modelId, non-audio embed paths, and unknown playback commands", async () => {
+  let deleteCalled = 0;
+  let downloadCalled = 0;
+  let embedCalled = 0;
+
+  const { ipcMain, mainWindow, floatingWindow } = createHarness({
+    modelManager: {
+      listModels: async () => [],
+      isSupportedModelId: (id) => ["tiny", "base", "small", "large-v3-turbo"].includes(id),
+      downloadModel: async () => { downloadCalled += 1; return { ok: true }; },
+      cancelDownload: () => ({ ok: true }),
+      deleteModel: async () => { deleteCalled += 1; return { ok: true }; }
+    },
+    lyricsTagger: {
+      embedLyricsToAudio: async () => { embedCalled += 1; return { ok: true }; }
+    }
+  });
+
+  assert.deepEqual(await ipcMain.invoke(IPC_CHANNELS.MODELS_DELETE, "..\\..\\Desktop\\x"), { ok: false, error: "invalid_model_id" });
+  assert.deepEqual(await ipcMain.invoke(IPC_CHANNELS.MODELS_DOWNLOAD, "org/evil"), { ok: false, error: "invalid_model_id" });
+  assert.equal(deleteCalled, 0);
+  assert.equal(downloadCalled, 0);
+
+  assert.deepEqual(
+    await ipcMain.invoke(IPC_CHANNELS.LYRICS_EMBED_TO_FILE, {
+      trackPath: "/tmp/evil.exe",
+      lyrics: [{ start: 0, end: 1, text: "hi" }]
+    }),
+    { ok: false, error: "unsupported_audio_format" }
+  );
+  assert.equal(embedCalled, 0);
+
+  ipcMain.emitOn(IPC_CHANNELS.PLAYBACK_COMMAND, "arbitrary-cmd");
+  assert.equal(mainWindow.sent.length, 0);
+  ipcMain.emitOn(IPC_CHANNELS.PLAYBACK_COMMAND, "toggle-play");
+  assert.equal(mainWindow.sent.length, 1);
+
+  ipcMain.emitOn(IPC_CHANNELS.FLOATING_SET_IGNORE_MOUSE, "not-bool", { forward: true });
+  assert.equal(floatingWindow.ignoreMouseCalls.length, 0);
+});
+
+test("Batch C stability: shutdownAll, lazy floating hide, relocate syncReviewed, and transcription-ipc leak guards", async () => {
+  let modelCancelled = 0;
+  let cudaCancelled = 0;
+  let vocalCancelled = 0;
+  let floatingCreated = 0;
+  const savedRelocates = [];
+
+  const { ipcMain, controls } = createHarness({
+    windowManager: {
+      getMainWindow: () => createMockWindow(),
+      getFloatingWindow: () => null,
+      createFloatingWindow: async () => {
+        floatingCreated += 1;
+        return createMockWindow();
+      },
+      applyVisualsToFloating: () => {}
+    },
+    modelManager: {
+      listModels: async () => [],
+      downloadModel: async () => ({ ok: true }),
+      cancelDownload: () => { modelCancelled += 1; return { ok: true }; },
+      deleteModel: async () => ({ ok: true })
+    },
+    cudaManager: {
+      getCudaStatus: async () => ({ installed: false }),
+      downloadCudaPack: async () => ({ ok: true }),
+      cancelCudaDownload: () => { cudaCancelled += 1; return { ok: true }; },
+      deleteCudaPack: async () => ({ ok: true })
+    },
+    vocalModelManager: {
+      getVocalModelStatus: async () => ({ installed: false }),
+      downloadVocalModel: async () => ({ ok: true }),
+      cancelVocalModelDownload: () => { vocalCancelled += 1; return { ok: true }; },
+      deleteVocalModel: async () => ({ ok: true })
+    },
+    dialog: {
+      showOpenDialog: async () => ({ canceled: false, filePaths: ["/new/song.mp3"] }),
+      showSaveDialog: async () => ({ canceled: true, filePath: null })
+    },
+    fs: {
+      stat: async (p) => {
+        if (p.includes("locked")) {
+          const err = new Error("EACCES");
+          err.code = "EACCES";
+          throw err;
+        }
+        return { size: 100, mtimeMs: 1 };
+      }
+    },
+    cacheManager: {
+      getTrackCacheKey: () => "new-key",
+      loadLyricsCache: async (t) => (
+        t.cacheKey === "old-key"
+          ? { lyrics: [{ start: 1, end: 2, text: "A" }], syncReviewed: true, metadata: { source: "forced_align" } }
+          : null
+      ),
+      saveLyricsCache: async (payload) => { savedRelocates.push(payload); return { ok: true }; },
+      getLyricsCacheStatuses: async () => ({}),
+      deleteTrackCache: async () => ({ ok: true }),
+      clearLyricsCache: async () => ({ ok: true })
+    },
+    startTranscription: () => {
+      throw new Error("sync_spawn_boom");
+    }
+  });
+
+  // 1) shutdownAll cancels all active downloads
+  controls.shutdownAll();
+  assert.equal(modelCancelled, 1);
+  assert.equal(cudaCancelled, 1);
+  assert.equal(vocalCancelled, 1);
+
+  // 2) FLOATING_TOGGLE(false) does not create a hidden window when none exists
+  assert.equal(await ipcMain.invoke(IPC_CHANNELS.FLOATING_TOGGLE, false), false);
+  assert.equal(floatingCreated, 0);
+
+  // 3) TRACK_RELOCATE preserves syncReviewed
+  const relocateRes = await ipcMain.invoke(IPC_CHANNELS.TRACK_RELOCATE, {
+    path: "/old/song.mp3",
+    cacheKey: "old-key"
+  });
+  assert.equal(relocateRes.ok, true);
+  assert.equal(savedRelocates[0].syncReviewed, true);
+
+  // 4) Non-ENOENT stat failure returns error instead of proceeding
+  const statFailRes = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/audio/locked.mp3" },
+    options: {}
+  });
+  assert.equal(statFailRes.ok, false);
+  assert.equal(statFailRes.errorCode, "EACCES");
+
+  // 5) Synchronous startTranscription throw resolves cleanly without leaking activeTranscriptionJob
+  const boomRes = await ipcMain.invoke(IPC_CHANNELS.TRANSCRIPTION_START, {
+    track: { path: "/audio/ok.mp3" },
+    options: { lrclibPreLookup: false }
+  });
+  assert.equal(boomRes.ok, false);
+  assert.match(boomRes.error, /sync_spawn_boom/);
+});

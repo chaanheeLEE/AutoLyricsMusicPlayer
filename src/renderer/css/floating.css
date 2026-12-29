@@ -164,7 +164,8 @@
   pointer-events: none;
 }
 
-.floating-card.mouse-over .floating-controls button {
+.floating-card.mouse-over .floating-controls button,
+.floating-controls button:focus-visible {
   opacity: 1;
 }
 

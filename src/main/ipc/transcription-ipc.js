@@ -145,7 +145,7 @@ function registerTranscriptionIpc({
       }
     };
 
-    if (!track?.path) {
+    if (typeof track?.path !== "string" || !track.path.trim()) {
       return { ok: false, error: "missing_track_path" };
     }
 
@@ -159,13 +159,18 @@ function registerTranscriptionIpc({
           error: "원본 음원 파일을 찾을 수 없습니다."
         };
       }
+      return {
+        ok: false,
+        errorCode: err?.code || "stat_failed",
+        error: "음원 파일에 접근할 수 없습니다."
+      };
     }
 
     if (myStartSeq !== startSeq) {
       return { ok: false, cancelled: true, error: "cancelled" };
     }
 
-    if (options.sttEngine === "gemini") {
+    if (options.sttEngine === "gemini" && !options.forcedAlignOnly) {
       const apiKey = options.geminiApiKey;
       if (!apiKey || !apiKey.trim()) {
         return { ok: false, error: "missing_api_key" };
@@ -278,9 +283,21 @@ function registerTranscriptionIpc({
 
     // Layer 2: 로컬 강제 정렬 vs 일반 Whisper STT 실행
     const useForcedAlign = resolvedPlain.alignLyricsLines.length > 0;
+    if (options.forcedAlignOnly && !useForcedAlign) {
+      if (activeTranscriptionJob === jobHolder) {
+        activeTranscriptionJob = null;
+      }
+      return {
+        ok: false,
+        skipped: true,
+        reason: "no_plain_lyrics",
+        error: "강제 정렬할 가사 텍스트가 없습니다."
+      };
+    }
     const workerOptions = { ...options };
     delete workerOptions.debugTracePath;
     delete workerOptions.collectMetrics;
+    delete workerOptions.forcedAlignOnly;
     if (useForcedAlign) {
       workerOptions.alignLyricsLines = resolvedPlain.alignLyricsLines;
       // ADR-02: 강제 정렬 시에는 보컬 분리 자동 우회 (0.008s 차이 대비 2배 속도 저하 방지)
@@ -289,7 +306,15 @@ function registerTranscriptionIpc({
     } else {
       delete workerOptions.alignLyricsLines;
       if (workerOptions.vocalIsolation) {
-        const vocalStatus = await vocalModelManager.getVocalModelStatus();
+        let vocalStatus;
+        try {
+          vocalStatus = await vocalModelManager.getVocalModelStatus();
+        } catch (err) {
+          if (activeTranscriptionJob === jobHolder) {
+            activeTranscriptionJob = null;
+          }
+          return { ok: false, error: err?.message || "vocal_status_failed" };
+        }
         if (jobCancelled || abortController.signal.aborted) {
           if (activeTranscriptionJob === jobHolder) {
             activeTranscriptionJob = null;
@@ -305,11 +330,19 @@ function registerTranscriptionIpc({
     }
 
     return new Promise((resolve) => {
-      jobHolder.job = startTranscription(track, workerOptions, (msg) => {
-        if (!jobCancelled) {
-          sendJobProgress(jobHolder, msg);
+      try {
+        jobHolder.job = startTranscription(track, workerOptions, (msg) => {
+          if (!jobCancelled) {
+            sendJobProgress(jobHolder, msg);
+          }
+        });
+      } catch (err) {
+        if (activeTranscriptionJob === jobHolder) {
+          activeTranscriptionJob = null;
         }
-      });
+        resolve({ ok: false, error: err?.message || "transcription_start_failed" });
+        return;
+      }
 
       jobHolder.job.promise
         .then((lines) => {

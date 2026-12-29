@@ -80,7 +80,9 @@ async function withAbortAndTimeout(promiseFactory, { signal, timeoutMs = 45000 }
   let timer = null;
   let onAbort = null;
 
-  const racePromises = [promiseFactory()];
+  const taskPromise = promiseFactory();
+  taskPromise.catch(() => {});
+  const racePromises = [taskPromise];
 
   if (timeoutMs > 0) {
     racePromises.push(new Promise((_, reject) => {
@@ -414,11 +416,19 @@ async function transcribeAudioWithGemini(apiKey, filePath, duration = null, gemi
 
     console.log(`[Gemini STT] Uploading file to Gemini File API: ${tempFilePath} (${mimeType})`);
 
+    const uploadPromise = ai.files.upload({
+      file: tempFilePath,
+      config: { mimeType }
+    });
+    uploadPromise.then((res) => {
+      if (signal?.aborted && res?.name) {
+        return ai.files.delete({ name: res.name }).catch(() => {});
+      }
+      return undefined;
+    }).catch(() => {});
+
     uploadResult = await withAbortAndTimeout(
-      () => ai.files.upload({
-        file: tempFilePath,
-        config: { mimeType }
-      }),
+      () => uploadPromise,
       { signal, timeoutMs }
     );
 

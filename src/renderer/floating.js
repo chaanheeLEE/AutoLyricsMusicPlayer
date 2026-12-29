@@ -64,7 +64,6 @@ floatingHide.addEventListener("click", () => {
 const elControls = document.querySelector(".floating-controls");
 const elLines = document.querySelector(".floating-lines");
 
-// 마우스 클릭 시작 시점에 선제적으로 관통 해제 처리
 // 마우스 움직임에 따라 동적으로 관통 모드 제어
 window.addEventListener("mousemove", (e) => {
   // 드래그 중이거나 클릭이 진행 중인 경우 (왼쪽 버튼이 눌려 있는 상태): 관통 상태 전환 방지

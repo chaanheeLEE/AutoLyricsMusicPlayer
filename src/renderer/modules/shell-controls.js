@@ -18,7 +18,8 @@
     if (!activeEl) return false;
     const tag = activeEl.tagName;
     if (
-      (tag === "INPUT" && (activeEl.type === "text" || activeEl.type === "password" || activeEl.type === "number")) ||
+      (tag === "INPUT" && (activeEl.type === "text" || activeEl.type === "password" || activeEl.type === "number" || activeEl.type === "search")) ||
+      tag === "SELECT" ||
       tag === "TEXTAREA" ||
       activeEl.isContentEditable
     ) {
@@ -86,7 +87,6 @@
       this.queueDrawer = this._q("#queueDrawer");
       this.queueCloseBtn = this._q("#queueCloseBtn");
       this.queueToggleButton = this._q("#queueToggleButton");
-      this.editTrackTitle = this._q("#editTrackTitle");
       this.exitEditModeBtn = this._q("#exitEditModeBtn");
       this.saveEditBtn = this._q("#saveEditBtn");
       this.exportDropdownBtn = this._q("#exportDropdownBtn");
@@ -158,6 +158,10 @@
         });
 
         this.navLibraryBtn.addEventListener("click", () => {
+          if (this.state.editMode) {
+            this.lyricsViewer?.commitActiveEditInputs?.();
+            this.lyricsViewer?.toggleEditMode?.(false);
+          }
           this.switchView("library");
         });
       }
@@ -176,25 +180,32 @@
 
       if (this.saveEditBtn) {
         this.saveEditBtn.addEventListener("click", () => {
-          this.callbacks.onSaveEdit?.();
+          this.lyricsViewer?.commitActiveEditInputs?.();
           this.lyricsViewer?.toggleEditMode?.(false);
         });
       }
 
       if (this.exportDropdownBtn && this.exportDropdownMenu) {
+        const setExportMenuOpen = (isOpen) => {
+          const open = Boolean(isOpen);
+          this.exportDropdownMenu.classList.toggle("show", open);
+          this.exportDropdownBtn.setAttribute?.("aria-expanded", String(open));
+        };
+
         this.exportDropdownBtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          this.exportDropdownMenu.classList.toggle("show");
+          const willOpen = !this.exportDropdownMenu.classList.contains("show");
+          setExportMenuOpen(willOpen);
         });
 
         this.doc.addEventListener("click", (e) => {
           if (!e.target?.closest?.(".dropdown-wrap")) {
-            this.exportDropdownMenu.classList.remove("show");
+            setExportMenuOpen(false);
           }
         });
 
         this.exportDropdownMenu.addEventListener("click", () => {
-          this.exportDropdownMenu.classList.remove("show");
+          setExportMenuOpen(false);
         });
       }
 
@@ -330,13 +341,18 @@
     }
 
     async toggleFloating() {
-      if (!this.api?.toggleFloating) return;
-      this.state.floatingVisible = !this.state.floatingVisible;
-      const visible = await this.api.toggleFloating(this.state.floatingVisible);
-      this.state.floatingVisible = Boolean(visible);
-      this.updateFloatingButtonUI(this.state.floatingVisible);
-      this.lyricsViewer?.updateActive?.(this.player?.getCurrentTime?.(), this.player?.isPlaying?.());
-      this.storage?.setItem?.("floating_visible", String(this.state.floatingVisible));
+      if (!this.api?.toggleFloating || this._togglingFloating) return;
+      this._togglingFloating = true;
+      try {
+        this.state.floatingVisible = !this.state.floatingVisible;
+        const visible = await this.api.toggleFloating(this.state.floatingVisible);
+        this.state.floatingVisible = Boolean(visible);
+        this.updateFloatingButtonUI(this.state.floatingVisible);
+        this.lyricsViewer?.updateActive?.(this.player?.getCurrentTime?.(), this.player?.isPlaying?.());
+        this.storage?.setItem?.("floating_visible", String(this.state.floatingVisible));
+      } finally {
+        this._togglingFloating = false;
+      }
     }
 
     toggleMute() {
@@ -366,6 +382,9 @@
     }
 
     _handleKeyDown(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
       if (shouldIgnoreShortcutTarget(this.doc?.activeElement)) {
         return;
       }

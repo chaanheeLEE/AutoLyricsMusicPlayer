@@ -19,13 +19,54 @@ const {
   downloadFileWithRedirects,
   isCancelledError
 } = require("../helpers/download-helper");
+const { terminateChildProcess } = require("./transcription-worker");
 
 // 공식 릴리즈 최신(latest) Assets 또는 환경변수 오버라이드 URL
 const GITHUB_REPO = "chaanheeLEE/AutoLyricsMusicPlayer";
 const CUDA_PACK_FILENAME = "cuda-runtime-win64.zip";
-const CUDA_PACK_URL = process.env.CUDA_PACK_URL || `https://github.com/${GITHUB_REPO}/releases/latest/download/${CUDA_PACK_FILENAME}`;
+const DEFAULT_CUDA_PACK_URL = `https://github.com/${GITHUB_REPO}/releases/latest/download/${CUDA_PACK_FILENAME}`;
+const CUDA_PACK_URL = process.env.CUDA_PACK_URL || DEFAULT_CUDA_PACK_URL;
+const DEFAULT_SHA256SUMS_URL = `https://github.com/${GITHUB_REPO}/releases/latest/download/SHA256SUMS.txt`;
+
+function parseSha256Sums(content, filename) {
+  if (typeof content !== "string" || typeof filename !== "string" || !filename.trim()) {
+    return null;
+  }
+  const targetName = filename.trim();
+  const lines = content.split(/\r?\n/);
+  for (const line of lines) {
+    const match = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+    if (!match) continue;
+    const entryName = match[2].trim();
+    if (entryName === targetName) {
+      return match[1].toLowerCase();
+    }
+  }
+  return null;
+}
+
+const SAFE_DLL_EXTRACT_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  "Add-Type -AssemblyName System.IO.Compression.FileSystem",
+  "$zipPath = $env:ALP_ZIP_PATH",
+  "$destFull = [System.IO.Path]::GetFullPath($env:ALP_DEST_DIR)",
+  "if (-not $destFull.EndsWith([System.IO.Path]::DirectorySeparatorChar)) { $destFull += [System.IO.Path]::DirectorySeparatorChar }",
+  "$zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)",
+  "try {",
+  "  foreach ($entry in $zip.Entries) {",
+  "    if ([string]::IsNullOrEmpty($entry.Name)) { continue }",
+  "    if (-not $entry.Name.EndsWith('.dll', [System.StringComparison]::OrdinalIgnoreCase)) { throw \"Disallowed archive entry: $($entry.FullName)\" }",
+  "    $outPath = [System.IO.Path]::GetFullPath((Join-Path $destFull $entry.FullName))",
+  "    if (-not $outPath.StartsWith($destFull, [System.StringComparison]::OrdinalIgnoreCase)) { throw \"Archive entry escapes destination: $($entry.FullName)\" }",
+  "    $outDir = [System.IO.Path]::GetDirectoryName($outPath)",
+  "    if (-not (Test-Path -LiteralPath $outDir)) { [System.IO.Directory]::CreateDirectory($outDir) | Out-Null }",
+  "    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $outPath, $true)",
+  "  }",
+  "} finally { $zip.Dispose() }"
+].join("; ");
 
 let activeAbortController = null;
+let activeExtractProc = null;
 let isDownloading = false;
 
 function getNvidiaDir() {
@@ -52,7 +93,7 @@ function detectNvidiaGpu() {
       "-NoProfile",
       "-Command",
       "(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join '; '"
-    ], { timeout: 3000 }, (err, stdout) => {
+    ], { timeout: 3000, windowsHide: true }, (err, stdout) => {
       let gpuName = null;
       let hasNvidia = hasNvcuda;
 
@@ -149,13 +190,29 @@ async function downloadCudaPack(onProgress) {
   }
 
   isDownloading = true;
-  activeAbortController = new AbortController();
+  const myController = new AbortController();
+  activeAbortController = myController;
 
   const nvidiaDir = getNvidiaDir();
   const tempZip = path.join(os.tmpdir(), `cuda_pack_${Date.now()}.zip`);
+  const tempSums = path.join(os.tmpdir(), `cuda_sha256_${Date.now()}.txt`);
 
   try {
     await fs.mkdir(nvidiaDir, { recursive: true });
+
+    let expectedSha256 = null;
+    if (process.env.CUDA_PACK_SHA256 && /^[a-fA-F0-9]{64}$/.test(process.env.CUDA_PACK_SHA256.trim())) {
+      expectedSha256 = process.env.CUDA_PACK_SHA256.trim().toLowerCase();
+    } else if (CUDA_PACK_URL === DEFAULT_CUDA_PACK_URL) {
+      await downloadFileWithRedirects(DEFAULT_SHA256SUMS_URL, tempSums, {
+        signal: myController.signal
+      });
+      const sumsText = await fs.readFile(tempSums, "utf8");
+      expectedSha256 = parseSha256Sums(sumsText, CUDA_PACK_FILENAME);
+      if (!expectedSha256) {
+        throw new Error("릴리즈 SHA256SUMS.txt에서 GPU 가속 팩 해시를 찾을 수 없습니다.");
+      }
+    }
 
     onProgress({
       stage: "starting",
@@ -167,8 +224,15 @@ async function downloadCudaPack(onProgress) {
       onProgress,
       formatProgressMessage: ({ downloadedBytes, totalBytes }) =>
         `GPU 가속 팩 다운로드 중: ${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}`,
-      signal: activeAbortController.signal
+      signal: myController.signal,
+      expectedSha256
     });
+
+    if (myController.signal.aborted) {
+      const cancelErr = new Error("cancelled");
+      cancelErr.cancelled = true;
+      throw cancelErr;
+    }
 
     onProgress({
       stage: "extracting",
@@ -176,20 +240,35 @@ async function downloadCudaPack(onProgress) {
       message: "GPU 가속 팩 압축 해제 및 설치 중..."
     });
 
-    // PowerShell Expand-Archive 실행
+    // 경로 문자열 보간 없이 환경변수 전달 + Zip-Slip / .dll 화이트리스트 검증 해제
     await new Promise((resolve, reject) => {
-      execFile("powershell", [
-        "-NoProfile",
-        "-Command",
-        `Expand-Archive -LiteralPath '${tempZip}' -DestinationPath '${nvidiaDir}' -Force`
-      ], { timeout: 120000 }, (err) => {
-        if (err) return reject(new Error(`압축 해제 실패: ${err.message}`));
-        resolve();
-      });
+      const proc = execFile(
+        "powershell",
+        ["-NoProfile", "-Command", SAFE_DLL_EXTRACT_SCRIPT],
+        {
+          timeout: 120000,
+          windowsHide: true,
+          env: {
+            ...process.env,
+            ALP_ZIP_PATH: tempZip,
+            ALP_DEST_DIR: nvidiaDir
+          }
+        },
+        (err) => {
+          if (activeExtractProc === proc) {
+            activeExtractProc = null;
+          }
+          if (myController.signal.aborted) {
+            const cancelErr = new Error("cancelled");
+            cancelErr.cancelled = true;
+            return reject(cancelErr);
+          }
+          if (err) return reject(new Error(`압축 해제 실패: ${err.message}`));
+          resolve();
+        }
+      );
+      activeExtractProc = proc;
     });
-
-    // 임시 zip 파일 정리
-    try { await fs.unlink(tempZip); } catch {}
 
     const status = await getCudaStatus();
     onProgress({
@@ -201,15 +280,18 @@ async function downloadCudaPack(onProgress) {
 
     return { ok: true, status };
   } catch (err) {
-    try { await fs.unlink(tempZip); } catch {}
-    if (isCancelledError(err)) {
+    if (isCancelledError(err, myController.signal)) {
       onProgress({ stage: "cancelled", message: "다운로드가 취소되었습니다." });
       return { ok: false, error: "cancelled" };
     }
     throw err;
   } finally {
-    isDownloading = false;
-    activeAbortController = null;
+    try { await fs.unlink(tempZip); } catch {}
+    try { await fs.unlink(tempSums); } catch {}
+    if (activeAbortController === myController) {
+      isDownloading = false;
+      activeAbortController = null;
+    }
   }
 }
 
@@ -219,8 +301,10 @@ async function downloadCudaPack(onProgress) {
 function cancelCudaDownload() {
   if (activeAbortController) {
     activeAbortController.abort();
-    isDownloading = false;
-    activeAbortController = null;
+    if (activeExtractProc) {
+      terminateChildProcess(activeExtractProc);
+      activeExtractProc = null;
+    }
     return { ok: true };
   }
   return { ok: false, message: "진행 중인 다운로드가 없습니다." };
@@ -244,6 +328,7 @@ async function deleteCudaPack() {
 }
 
 module.exports = {
+  parseSha256Sums,
   getCudaStatus,
   downloadCudaPack,
   cancelCudaDownload,

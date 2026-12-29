@@ -76,9 +76,11 @@ function describeOnboardingSelection(modelId, installedMap = {}) {
 }
 
 class OnboardingManager {
-  constructor(state) {
+  constructor(state, callbacks = {}) {
     this.state = state;
+    this.callbacks = callbacks;
     this.installedMap = {};
+    this._confirmBusy = false;
     this.dialog = document.querySelector("#onboardingDialog");
     this.confirmBtn = document.querySelector("#onboardingConfirmBtn");
     this.skipBtn = document.querySelector("#onboardingSkipBtn");
@@ -115,6 +117,11 @@ class OnboardingManager {
   _initButtons() {
     this.confirmBtn?.addEventListener("click", () => this._onConfirm());
     this.skipBtn?.addEventListener("click", () => this._onSkip());
+    this.dialog?.addEventListener("cancel", (e) => {
+      if (this._confirmBusy || this.confirmBtn?.disabled) {
+        e.preventDefault();
+      }
+    });
   }
 
   async show() {
@@ -167,36 +174,41 @@ class OnboardingManager {
   }
 
   async _onConfirm() {
+    if (this._confirmBusy) return;
+    this._confirmBusy = true;
+    this._setConfirmBusy(true);
+
     const modelId = this._getSelectedModelId();
 
-    if (modelId === "gemini") {
-      await this._applyAndFinish("gemini", null);
-      return;
-    }
-
-    let alreadyInstalled = false;
     try {
-      const result = await window.lyricsPlayer.listModels();
-      const found = result?.models?.find((m) => m.id === modelId);
-      alreadyInstalled = found?.downloaded === true;
-    } catch { /* ignore */ }
+      if (modelId === "gemini") {
+        await this._applyAndFinish("gemini", null);
+        return;
+      }
 
-    if (alreadyInstalled) {
-      await this._applyAndFinish("whisper", modelId);
-      return;
-    }
+      let alreadyInstalled = false;
+      try {
+        const result = await window.lyricsPlayer.listModels();
+        const found = result?.models?.find((m) => m.id === modelId);
+        alreadyInstalled = found?.downloaded === true;
+      } catch { /* ignore */ }
 
-    this._setConfirmBusy(true);
-    if (this.progressBox) this.progressBox.style.display = "";
+      if (alreadyInstalled) {
+        await this._applyAndFinish("whisper", modelId);
+        return;
+      }
 
-    try {
+      if (this.progressBox) this.progressBox.style.display = "";
+
       await window.lyricsPlayer.downloadModel(modelId);
       await this._applyAndFinish("whisper", modelId);
     } catch (err) {
       console.error("[Onboarding] Download failed:", err);
-      this._setConfirmBusy(false);
       if (this.progressBox) this.progressBox.style.display = "none";
       alert(`모델 다운로드에 실패했습니다: ${err.message || err}`);
+    } finally {
+      this._confirmBusy = false;
+      this._setConfirmBusy(false);
     }
   }
 
@@ -211,6 +223,7 @@ class OnboardingManager {
       if (modelId) next.model = modelId;
       const saved = await window.lyricsPlayer.saveSettings(next);
       this.state.settings = saved;
+      this.callbacks?.onFinish?.(saved);
     } catch (e) {
       console.warn("[Onboarding] Failed to save settings:", e);
     }

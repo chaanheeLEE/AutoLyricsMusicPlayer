@@ -13,7 +13,9 @@ Main (main.js → core/ipc-router.js → ipc/*.js 핸들러)
                 gemini-service · lyrics-sources · lyrics-tagger · lyrics-scraper · *-manager(모델·CUDA·보컬)
 공유: src/shared/lyrics-core.js (UMD, Renderer·Node 테스트 공용)
 ```
-- Renderer는 Node 권한이 없으며(`contextIsolation: true`, `nodeIntegration: false`) Main과는 preload가 노출한 `window.lyricsPlayer` API로만 통신합니다.
+- Renderer는 Node 권한이 없으며(`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`) Main과는 preload가 노출한 `window.lyricsPlayer` API로만 통신합니다.
+- Renderer HTML(`index.html`, `floating.html`)은 외부 CDN·폰트를 허용하지 않는 로컬 CSP(`default-src 'self'`, `style-src 'self' 'unsafe-inline'`, `font-src 'self' data:`)를 적용하며, `window-manager.js`가 `will-navigate`/`setWindowOpenHandler`로 외부 탐색을 차단합니다.
+- 앱 종료 시(`before-quit`) `main.js`가 `shutdownAll()`로 활성 사이드카·다운로드·전사 워커를 일괄 정리합니다.
 
 ## 2. IPC 채널 맵
 채널명의 단일 출처는 [src/main/ipc/channels.js](../src/main/ipc/channels.js)의 `IPC_CHANNELS`입니다. preload는 문자열 리터럴을 쓰며, `test/ipc-router.test.js`가 둘의 정합성을 검증합니다.
@@ -40,27 +42,31 @@ Main (main.js → core/ipc-router.js → ipc/*.js 핸들러)
 - **`track-controller.js`**: 곡 선택마다 `trackSelectionSeq`를 증가시키고, `await` 이후 `selectionSeq !== this.trackSelectionSeq || this.state.track !== track`이면 결과를 버립니다. `autoAnalyzeMode !== "off"`이면 `scheduleAutoAnalyze`가 타이머(`autoAnalyzeTimer`) 후 같은 가드를 다시 확인하고 `lyricsJobManager.handleAnalyzeClick({ isAuto: true, expectedTrackKey })`를 호출합니다. 이전 작업의 취소(`cancelPromise`)를 기다린 뒤 시작합니다.
 - **`lyrics-job-manager.js` (`LyricsJobManager`)**:
   - 작업 시작마다 `jobId = ++jobSeq`, `activeJobId`, `activeTrackKey`를 설정하고 `startTranscription(track, { …settings, jobId, … })`로 Main에 전달합니다.
+  - DEV 일괄 정렬은 `devBatchJobId` / `devBatchProgressCallback`으로 `activeJobId`와 격리되며, 편집 모드(`editMode`) 중인 활성 곡은 백그라운드 결과가 화면 상태·디스크 캐시를 덮어쓰지 않도록 보호합니다.
   - 진행 이벤트는 `isProgressMessageForJob`이 `jobId`가 다르면 무시합니다(`jobId`가 없는 이벤트는 허용).
   - 완료 시 `_isCurrentJob(jobId, trackKey)`가 거짓이면(곡 전환·취소) 화면 상태를 건드리지 않고 `_saveBackgroundResult`로 **원곡 캐시만 저장**합니다. `_finishJobIfCurrent(jobId)`는 현재 작업일 때만 활성 상태를 해제합니다.
   - `resolveSyncPlan`이 모드를 결정합니다: `gemini`(`sttEngine: "gemini"`) / `whisper`(`skipForcedAlign`) / `forced_align`(보유·평문 가사 있음 → 로컬 강제 정렬) / `whisper_or_prelookup`(가사 없음 → `lrclibPreLookup` 허용 시 LRCLIB 선조회 후 Whisper).
   - 결과 출처(`lyricsSource`)는 `result.source` 우선, 없으면 모드로 추정(`gemini`/`forced_align`/`whisper`)합니다. `forced_align`이면 `evaluateForcedAlignmentQuality`로 정확도 확인 필요 여부를 판단합니다.
   - 전사 후 Gemini 보정(`_runAlignment`)은 ① `skipForcedAlign`인데 `autoAlignAfterFallback`+API 키, 또는 ② 자동 분석(`isAuto`)에서 `autoAnalyzeMode === "align"`+API 키일 때만 자동 실행되며, 그 외에는 `alignSuggestedTrackKey`로 `AI 가사 보정 가능`만 안내합니다. API 키가 없으면 외부 전송이 일어나지 않습니다.
 - 자동 분석 모드(`autoAnalyzeMode`)는 `off`(수동) / `analyze`(자동 생성: 공식·입력 가사 우선 싱크 맞추기, 없으면 AI 전사) / `align`(자동 생성 + AI 가사 보정, API 키 필요)입니다.
-- `CHANGELOG.md`에 언급된 `LyricsSourceResolver`/`LyricsSyncPipeline`이라는 이름은 현재 `src/`·`test/` 코드에 존재하지 않습니다. 같은 역할은 `lyrics-job-manager.js`의 `resolveSyncPlan`과 Main 쪽 `lyrics-sources.js`·`transcription-ipc.js`가 맡는 것으로 보입니다(이름 변경 이력은 미확인).
+- 소스 탐색은 Main의 `src/main/services/lyrics-sources.js`와 `src/main/ipc/transcription-ipc.js`가 담당하며, Renderer의 분석 모드 계획은 `LyricsJobManager.resolveSyncPlan`이 계산합니다.
 
 ## 4. 저장 데이터 (`AppData\Roaming\auto-lyrics-player`)
 | 항목 | 위치·형식 | 비고 |
 | :--- | :--- | :--- |
-| 가사 캐시 | `<cacheKey>.json` (`cache-manager.js`) | `syncOffset`, 출처 메타데이터, 평문 가사 필드 포함. 읽기 시 구버전 필드를 기본값으로 보정 |
+| 가사 캐시 | `lyrics-cache/<cacheKey>.json` (`cache-manager.js`) | `syncOffset`, 출처 메타데이터, 평문 가사 필드 포함. 읽기 시 구버전 필드를 기본값으로 보정 |
+| 앨범 아트·메타데이터 캐시 | `album-art-cache/`, `metadata-cache/` (`media-helper.js`) | `cacheKey` 경로 검증 적용, 추출 실패 결과는 캐시하지 않음 |
 | 설정 | `settings.json` (`settings-manager.js`) | 기본 키 예: `theme`(`lyra`/`emerald`), `sttEngine`, `model`, `whisperDevice`, `vocalIsolation`, `geminiApiKey`, `geminiModel`, `autoAnalyzeMode`, `lrclibPreLookup`, `shortcuts`, 플로팅 스타일 |
 | 플로팅 창 위치 | `floating-bounds.json` | |
-| 모델·CUDA 팩·보컬 모델 | 하위 디렉터리 (`*-manager.js`) | 다운로드는 `download-helper.js` 공용 |
+| 모델·CUDA 팩·보컬 모델 | 하위 디렉터리 (`*-manager.js`) | 다운로드는 `download-helper.js` 공용(HTTPS 강제 · CUDA 팩 `SHA256SUMS.txt` 검증) |
+| Renderer `localStorage` | `playlist`, `playlist_index`, `player_volume` | Base64 `albumArt` 등 대용량/임시 필드는 저장에서 제외 |
 
 - 키 삭제·이름 변경은 금지, 추가 시 기본값 폴백을 제공합니다(`AGENTS.md` 2-1).
 - `geminiApiKey`는 설정에 저장되는 민감 값이므로 로그·오류 메시지에 노출하지 않습니다.
 
 ## 5. 빌드·패키징
-- `npm run build` = `scripts/setup-binaries.js`(Python → PyInstaller `--onefile` → `bin/win32/transcribe.exe` 등) + `electron-builder --win`.
+- 런타임·빌드 기준: Node.js `>= 22.12.0` (`electron` 45 / `@google/genai` 3).
+- `npm run build` = `scripts/setup-binaries.js`(Python → PyInstaller `--onefile`, `--collect-all onnxruntime` 포함 → `bin/win32/transcribe.exe` 등) + `electron-builder --win`.
 - 산출물(`dist/`, `bin/`, `out/`, `benchmark/`)은 `.gitignore` 대상입니다.
-- CI: `.github/workflows/pr-check.yml`(PR 검증), `release.yml`(머지 시 빌드·태그·릴리즈).
+- CI: `.github/workflows/pr-check.yml`(PR 검증), `release.yml`(머지 시 빌드·태그·릴리즈 및 `SHA256SUMS.txt` 자동 첨부).
 </Content>

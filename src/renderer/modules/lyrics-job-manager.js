@@ -194,7 +194,10 @@
       this.jobSeq = 0;
       this.activeJobId = null;
       this.activeTrackKey = null;
-      this.activeStage = null;
+      this.devBatchActive = false;
+      this.devBatchCancelled = false;
+      this.devBatchJobId = null;
+      this.devBatchProgressCallback = null;
 
       this._initEvents();
     }
@@ -231,6 +234,13 @@
     }
 
     _handleTranscriptionProgress(msg) {
+      if (this.devBatchActive && this.devBatchJobId && isProgressMessageForJob(msg, this.devBatchJobId)) {
+        const batchAction = formatProgressMessage(msg);
+        if (batchAction?.kind === "progress") {
+          this.devBatchProgressCallback?.(batchAction);
+        }
+        return;
+      }
       if (!isProgressMessageForJob(msg, this.activeJobId)) {
         return;
       }
@@ -258,11 +268,42 @@
       return this.activeJobId === jobId && Boolean(this.state.track && this.state.track.cacheKey === trackKey);
     }
 
+    markTrackEdited(trackKey) {
+      if (!trackKey) return;
+      if (!this.state.trackEditRevisions || typeof this.state.trackEditRevisions !== "object") {
+        this.state.trackEditRevisions = {};
+      }
+      this.state.trackEditRevisions[trackKey] = (this.state.trackEditRevisions[trackKey] || 0) + 1;
+    }
+
+    getTrackEditRevision(trackKey) {
+      if (!trackKey || !this.state.trackEditRevisions || typeof this.state.trackEditRevisions !== "object") {
+        return 0;
+      }
+      return this.state.trackEditRevisions[trackKey] || 0;
+    }
+
+    _restorePendingQualityIfSameTrack(trackKey) {
+      const snap = this._pendingQualityRestore;
+      if (!snap || snap.trackKey !== trackKey) return;
+      this._pendingQualityRestore = null;
+      if (
+        this.state.track?.cacheKey === trackKey &&
+        Array.isArray(this.state.lyrics) &&
+        this.state.lyrics.length > 0
+      ) {
+        this.state.lastAlignmentQuality = snap.lastAlignmentQuality;
+        this.state.syncReviewed = snap.syncReviewed;
+        this.state.alignmentNoticeDismissedTrackKey = snap.alignmentNoticeDismissedTrackKey;
+        this.callbacks.updateTrackStatusBadge?.();
+        this.callbacks.updateAlignmentNotice?.();
+      }
+    }
+
     _finishJobIfCurrent(jobId) {
       if (this.activeJobId !== jobId) return;
       this.activeJobId = null;
       this.activeTrackKey = null;
-      this.activeStage = null;
       this.state.isTranscribing = false;
       this.state.isAutoAnalyzing = false;
       this.hideProgress();
@@ -270,9 +311,9 @@
       this.callbacks.updateAlignmentNotice?.();
     }
 
-    async _saveBackgroundResult(targetTrack, lyrics, embeddedPlainLyrics, source, plainLyricsSource = null) {
+    async _saveBackgroundResult(targetTrack, lyrics, embeddedPlainLyrics, source, plainLyricsSource = null, { quiet = false } = {}) {
       if (!targetTrack?.cacheKey || !Array.isArray(lyrics) || lyrics.length === 0) {
-        return;
+        return false;
       }
       const payload = {
         track: targetTrack,
@@ -284,14 +325,23 @@
         metadata: { source }
       };
       try {
+        let saveRes;
         if (this.callbacks.persistLyricsImmediately) {
-          await this.callbacks.persistLyricsImmediately(payload);
+          saveRes = await this.callbacks.persistLyricsImmediately(payload);
         } else if (this.api?.saveCachedLyrics) {
-          await this.api.saveCachedLyrics(payload);
+          saveRes = await this.api.saveCachedLyrics(payload);
         }
-        console.log(`[JobManager] Background job completed for switched track (${targetTrack.title}); saved safely to original track cache.`);
+        if (saveRes && saveRes.ok === false) {
+          console.warn("[JobManager] Failed to persist background job result:", saveRes.error || "save_failed");
+          return false;
+        }
+        if (!quiet) {
+          console.log(`[JobManager] Background job completed for switched track (${targetTrack.title}); saved safely to original track cache.`);
+        }
+        return true;
       } catch (err) {
         console.warn("[JobManager] Failed to persist background job result:", err);
+        return false;
       }
     }
 
@@ -368,21 +418,22 @@
 
     async cancelActiveJob({ silent = false } = {}) {
       const hadActive = Boolean(this.activeJobId || this.state.isTranscribing || this.state.isAutoAnalyzing);
+      const prevTrackKey = this.activeTrackKey;
 
       // 곡 전환·사용자 취소 시 즉시 현재 작업 토큰과 UI 상태를 무효화해 경합 차단
       this.activeJobId = null;
       this.activeTrackKey = null;
-      this.activeStage = null;
       this.state.isTranscribing = false;
       this.state.isAutoAnalyzing = false;
 
+      this._restorePendingQualityIfSameTrack(prevTrackKey);
       this._setTranscribingUI(false);
       this.hideProgress();
       if (!silent) {
         this._setTrackStatus("작업이 취소되었습니다.");
       }
 
-      if (hadActive && this.api?.cancelTranscription) {
+      if (hadActive && !this.devBatchJobId && this.api?.cancelTranscription) {
         try {
           await this.api.cancelTranscription();
         } catch (err) {
@@ -397,6 +448,10 @@
       skipForcedAlign = false,
       autoAlignAfterFallback = false
     } = {}) {
+      if (this.devBatchActive) {
+        this.state.isAutoAnalyzing = false;
+        return;
+      }
       if (!this.state.track) {
         this.state.isAutoAnalyzing = false;
         return;
@@ -450,7 +505,12 @@
       const jobId = ++this.jobSeq;
       this.activeJobId = jobId;
       this.activeTrackKey = originalTrackKey;
-      this.activeStage = "transcribing";
+      this._pendingQualityRestore = {
+        trackKey: originalTrackKey,
+        lastAlignmentQuality: this.state.lastAlignmentQuality || null,
+        syncReviewed: Boolean(this.state.syncReviewed),
+        alignmentNoticeDismissedTrackKey: this.state.alignmentNoticeDismissedTrackKey || null
+      };
       this.state.isTranscribing = true;
       this.state.isAutoAnalyzing = Boolean(isAuto);
       this.state.alignSuggestedTrackKey = null;
@@ -467,6 +527,9 @@
         skipForcedAlign: Boolean(skipForcedAlign),
         lrclibPreLookup: plan.allowLrclibPreLookup
       };
+      if (plan.mode !== "gemini") {
+        delete options.geminiApiKey;
+      }
 
       if (plan.mode === "gemini") {
         this.showProgress("클라우드 AI에 음원 업로드 중…", 0.1);
@@ -496,161 +559,177 @@
         hasPlainLyrics: hasExplicitPlainLines
       });
 
-      const result = await this.api?.startTranscription?.(targetTrack, options);
-      const resolvedSource = result?.source || (
-        plan.mode === "gemini"
-          ? "gemini"
-          : (plan.mode === "forced_align" ? "forced_align" : "whisper")
-      );
-      const persistedPlain = resolvePersistedPlainLyrics(
-        targetEmbeddedLyrics,
-        targetPlainLyricsSource,
-        result?.officialLyricsLines,
-        result?.plainLyricsSource || "lrclib_cached"
-      );
+      try {
+        const result = await this.api?.startTranscription?.(targetTrack, options);
+        const resolvedSource = result?.source || (
+          plan.mode === "gemini"
+            ? "gemini"
+            : (plan.mode === "forced_align" ? "forced_align" : "whisper")
+        );
+        const persistedPlain = resolvePersistedPlainLyrics(
+          targetEmbeddedLyrics,
+          targetPlainLyricsSource,
+          result?.officialLyricsLines,
+          result?.plainLyricsSource || "lrclib_cached"
+        );
 
-      // 작업 중 다른 곡으로 전환되었거나 취소된 경우: 현재 화면 상태를 건드리지 않고 원곡 캐시만 안전 저장
-      if (!this._isCurrentJob(jobId, originalTrackKey)) {
-        if (!result?.cancelled && result?.ok && result.lyrics?.length > 0) {
-          await this._saveBackgroundResult(
-            targetTrack,
-            result.lyrics,
-            persistedPlain.lines,
-            resolvedSource,
-            persistedPlain.source
-          );
-        }
-        return;
-      }
-
-      if (result?.cancelled) {
-        this._finishJobIfCurrent(jobId);
-        return;
-      }
-
-      if (result?.ok && result.lyrics?.length > 0) {
-        if (persistedPlain.lines) {
-          this.state.embeddedLyricsLines = persistedPlain.lines;
-          this.state.plainLyricsSource = persistedPlain.source;
-        }
-        this.state.lyrics = result.lyrics;
-        this.state.lyricsSource = resolvedSource;
-
-        const alignmentQuality = resolvedSource === "forced_align"
-          ? (result.alignmentQuality || this.lyricsCore?.evaluateForcedAlignmentQuality?.(result.lyrics) || null)
-          : null;
-        this.state.lastAlignmentQuality = alignmentQuality;
-        this.state.lrclibMissedTrackKey = (resolvedSource === "whisper" && result?.lrclibMissed && !skipForcedAlign)
-          ? originalTrackKey
-          : null;
-
-        this.lyricsViewer?.setOffset?.(0, { silent: true });
-        this.lyricsViewer?.render?.();
-        this.lyricsViewer?.updateActive?.(this.player?.getCurrentTime?.(), this.player?.isPlaying?.());
-
-        await (this.callbacks.persistLyricsImmediately
-          ? this.callbacks.persistLyricsImmediately({
-              track: targetTrack,
-              lyrics: result.lyrics,
-              syncOffset: 0,
-              embeddedPlainLyrics: persistedPlain.lines,
-              plainLyricsSource: persistedPlain.source,
-              syncReviewed: false,
-              metadata: { source: resolvedSource }
-            })
-          : Promise.resolve());
-
-        if (this.callbacks.updateDeleteCacheButtonState) {
-          this.callbacks.updateDeleteCacheButtonState();
-        }
-        this.callbacks.updateAlignmentNotice?.();
-
-        if (resolvedSource === "forced_align") {
-          this.state.alignSuggestedTrackKey = null;
-          if (alignmentQuality?.isLowConfidence) {
-            this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · 정확도 확인 필요)`);
-          } else {
-            const sourceLabel = this.lyricsCore?.resolvePlainLyricsSourceLabel
-              ? this.lyricsCore.resolvePlainLyricsSourceLabel(persistedPlain.source)
-              : "저장된 가사 텍스트";
-            this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · ${sourceLabel} 기준)`);
+        // 작업 중 다른 곡으로 전환되었거나 취소된 경우: 현재 화면 상태를 건드리지 않고 원곡 캐시만 안전 저장
+        if (!this._isCurrentJob(jobId, originalTrackKey)) {
+          if (!result?.cancelled && result?.ok && result.lyrics?.length > 0) {
+            await this._saveBackgroundResult(
+              targetTrack,
+              result.lyrics,
+              persistedPlain.lines,
+              resolvedSource,
+              persistedPlain.source
+            );
           }
+          return;
+        }
+
+        if (result?.cancelled) {
+          this._restorePendingQualityIfSameTrack(originalTrackKey);
           this._finishJobIfCurrent(jobId);
           return;
         }
 
-        if (skipForcedAlign) {
-          const hasGeminiKey = (targetSettings.geminiApiKey || "").trim().length > 0;
-          if (autoAlignAfterFallback && hasGeminiKey) {
-            await this._runAlignment({
-              jobId,
-              targetTrack,
-              whisperLyrics: result.lyrics,
-              embeddedLyricsLines: persistedPlain.lines,
-              plainLyricsSource: persistedPlain.source,
-              settings: targetSettings,
-              fromAutoAnalyze: false
-            });
+        if (result?.ok && result.lyrics?.length > 0) {
+          this._pendingQualityRestore = null;
+          if (persistedPlain.lines) {
+            this.state.embeddedLyricsLines = persistedPlain.lines;
+            this.state.plainLyricsSource = persistedPlain.source;
+          }
+          this.state.lyrics = result.lyrics;
+          this.state.lyricsSource = resolvedSource;
+
+          const alignmentQuality = resolvedSource === "forced_align"
+            ? (result.alignmentQuality || this.lyricsCore?.evaluateForcedAlignmentQuality?.(result.lyrics) || null)
+            : null;
+          this.state.lastAlignmentQuality = alignmentQuality;
+          this.state.lrclibMissedTrackKey = (resolvedSource === "whisper" && result?.lrclibMissed && !skipForcedAlign)
+            ? originalTrackKey
+            : null;
+
+          this.lyricsViewer?.setOffset?.(0, { silent: true });
+          this.lyricsViewer?.render?.();
+          this.lyricsViewer?.updateActive?.(this.player?.getCurrentTime?.(), this.player?.isPlaying?.());
+
+          await (this.callbacks.persistLyricsImmediately
+            ? this.callbacks.persistLyricsImmediately({
+                track: targetTrack,
+                lyrics: result.lyrics,
+                syncOffset: 0,
+                embeddedPlainLyrics: persistedPlain.lines,
+                plainLyricsSource: persistedPlain.source,
+                syncReviewed: false,
+                metadata: { source: resolvedSource }
+              })
+            : Promise.resolve());
+
+          if (!this._isCurrentJob(jobId, originalTrackKey)) {
             return;
           }
-          if (hasGeminiKey) {
+
+          if (this.callbacks.updateDeleteCacheButtonState) {
+            this.callbacks.updateDeleteCacheButtonState();
+          }
+          this.callbacks.updateAlignmentNotice?.();
+
+          if (resolvedSource === "forced_align") {
+            this.state.alignSuggestedTrackKey = null;
+            if (alignmentQuality?.isLowConfidence) {
+              this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · 정확도 확인 필요)`);
+            } else {
+              const sourceLabel = this.lyricsCore?.resolvePlainLyricsSourceLabel
+                ? this.lyricsCore.resolvePlainLyricsSourceLabel(persistedPlain.source)
+                : "저장된 가사 텍스트";
+              this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · ${sourceLabel} 기준)`);
+            }
+            this._finishJobIfCurrent(jobId);
+            return;
+          }
+
+          if (skipForcedAlign) {
+            const hasGeminiKey = (targetSettings.geminiApiKey || "").trim().length > 0;
+            if (autoAlignAfterFallback && hasGeminiKey) {
+              await this._runAlignment({
+                jobId,
+                targetTrack,
+                whisperLyrics: result.lyrics,
+                embeddedLyricsLines: persistedPlain.lines,
+                plainLyricsSource: persistedPlain.source,
+                settings: targetSettings,
+                fromAutoAnalyze: false
+              });
+              return;
+            }
+            if (hasGeminiKey) {
+              this.state.alignSuggestedTrackKey = originalTrackKey;
+              this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · AI 가사 보정 가능`);
+            } else {
+              this.state.alignSuggestedTrackKey = null;
+              this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · 가사 편집 가능`);
+            }
+            this._finishJobIfCurrent(jobId);
+            return;
+          }
+
+          if (isAuto && targetSettings.autoAnalyzeMode === "align") {
+            if ((targetSettings.geminiApiKey || "").trim().length > 0) {
+              await this._runAlignment({
+                jobId,
+                targetTrack,
+                whisperLyrics: result.lyrics,
+                embeddedLyricsLines: persistedPlain.lines,
+                plainLyricsSource: persistedPlain.source,
+                settings: targetSettings,
+                fromAutoAnalyze: true
+              });
+              return;
+            }
+            this.state.alignSuggestedTrackKey = null;
+            this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · API 키 미설정`);
+            this._finishJobIfCurrent(jobId);
+            return;
+          }
+
+          if ((targetSettings.geminiApiKey || "").trim().length > 0) {
             this.state.alignSuggestedTrackKey = originalTrackKey;
             this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · AI 가사 보정 가능`);
           } else {
             this.state.alignSuggestedTrackKey = null;
-            this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · 가사 편집 가능`);
+            this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄).`);
           }
           this._finishJobIfCurrent(jobId);
           return;
         }
 
-        if (isAuto && targetSettings.autoAnalyzeMode === "align") {
-          if ((targetSettings.geminiApiKey || "").trim().length > 0) {
-            await this._runAlignment({
-              jobId,
-              targetTrack,
-              whisperLyrics: result.lyrics,
-              embeddedLyricsLines: persistedPlain.lines,
-              plainLyricsSource: persistedPlain.source,
-              settings: targetSettings,
-              fromAutoAnalyze: true
-            });
-            return;
-          }
-          this.state.alignSuggestedTrackKey = null;
-          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · API 키 미설정`);
+        if (result?.errorCode === "file_not_found") {
+          this.state.missingTrackKey = originalTrackKey || targetTrack.path;
+          this._setTrackStatus("원본 음원 파일을 찾을 수 없습니다.");
+          this.callbacks.updateTrackStatusBadge?.();
+          this.callbacks.updateAlignmentNotice?.();
           this._finishJobIfCurrent(jobId);
           return;
         }
 
-        if ((targetSettings.geminiApiKey || "").trim().length > 0) {
-          this.state.alignSuggestedTrackKey = originalTrackKey;
-          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄) · AI 가사 보정 가능`);
+        if (result?.ok && result.lyrics?.length === 0) {
+          this._restorePendingQualityIfSameTrack(originalTrackKey);
+          this._setTrackStatus("AI 전사 결과가 없습니다. 설정이나 음원 파일을 확인하세요.");
         } else {
-          this.state.alignSuggestedTrackKey = null;
-          this._setTrackStatus(`AI 전사 완료 (${result.lyrics.length}줄).`);
+          this._restorePendingQualityIfSameTrack(originalTrackKey);
+          console.error("[JobManager] Transcription failed:", result?.error);
+          this._setTrackStatus(`AI 전사 실패: ${result?.error || "알 수 없는 오류"}`);
         }
+      } catch (err) {
+        console.error("[JobManager] Transcription exception:", err);
+        if (this._isCurrentJob(jobId, originalTrackKey)) {
+          this._restorePendingQualityIfSameTrack(originalTrackKey);
+          this._setTrackStatus(`AI 전사 실패: ${err?.message || "알 수 없는 오류"}`);
+        }
+      } finally {
         this._finishJobIfCurrent(jobId);
-        return;
       }
-
-      if (result?.errorCode === "file_not_found") {
-        this.state.missingTrackKey = originalTrackKey || targetTrack.path;
-        this._setTrackStatus("원본 음원 파일을 찾을 수 없습니다.");
-        this.callbacks.updateTrackStatusBadge?.();
-        this.callbacks.updateAlignmentNotice?.();
-        this._finishJobIfCurrent(jobId);
-        return;
-      }
-
-      if (result?.ok && result.lyrics?.length === 0) {
-        this._setTrackStatus("AI 전사 결과가 없습니다. 설정이나 음원 파일을 확인하세요.");
-      } else {
-        console.error("[JobManager] Transcription failed:", result?.error);
-        this._setTrackStatus(`AI 전사 실패: ${result?.error || "알 수 없는 오류"}`);
-      }
-
-      this._finishJobIfCurrent(jobId);
     }
 
     async handleCancelClick() {
@@ -661,6 +740,9 @@
     }
 
     async handleAlignClick() {
+      if (this.devBatchActive) {
+        return;
+      }
       if (!this.state.track || this.state.lyrics.length === 0) {
         this._setTrackStatus("AI 가사 보정할 가사가 없습니다. 먼저 가사를 생성하세요.");
         return;
@@ -715,7 +797,6 @@
         return;
       }
 
-      this.activeStage = "aligning";
       this.state.isTranscribing = true;
       this.state.alignSuggestedTrackKey = null;
       this._setTranscribingUI(true);
@@ -784,6 +865,9 @@
                 syncReviewed: false,
                 metadata: { source: "whisper" }
               });
+              if (!this._isCurrentJob(jobId, originalTrackKey)) {
+                return;
+              }
             }
           } else {
             const sourceLabel = this.lyricsCore?.resolvePlainLyricsSourceLabel
@@ -801,6 +885,9 @@
                   metadata: { source: "gemini_align" }
                 })
               : Promise.resolve());
+            if (!this._isCurrentJob(jobId, originalTrackKey)) {
+              return;
+            }
           }
 
           this.lyricsViewer?.render?.();
@@ -822,6 +909,262 @@
       } finally {
         this._finishJobIfCurrent(jobId);
       }
+    }
+
+    async cancelDevBatchForcedAlign() {
+      if (!this.devBatchActive) return;
+      this.devBatchCancelled = true;
+      this.devBatchJobId = null;
+      this.devBatchProgressCallback = null;
+      if (this.api?.cancelTranscription) {
+        try {
+          await this.api.cancelTranscription();
+        } catch (err) {
+          console.warn("[JobManager] cancelDevBatchForcedAlign failed:", err);
+        }
+      }
+    }
+
+    async runDevBatchForcedAlign(tracks, callbacks = {}) {
+      if (this.devBatchActive) return null;
+      const queue = Array.isArray(tracks) ? tracks.filter((t) => t && t.path) : [];
+      const summary = {
+        total: queue.length,
+        synced: 0,
+        lowConfidence: 0,
+        skipped: 0,
+        failed: 0,
+        cancelled: false,
+        rows: []
+      };
+      if (queue.length === 0) {
+        callbacks.onFinish?.(summary);
+        return summary;
+      }
+
+      // 더블클릭 레이스 차단을 위해 await 이전에 동기적으로 활성 플래그 설정
+      this.devBatchActive = true;
+      this.devBatchCancelled = false;
+      this.devBatchJobId = null;
+      this.devBatchProgressCallback = null;
+      this.state.isDevBatchAligning = true;
+
+      const lyricsSourceEnum = this.lyricsCore?.LYRICS_SOURCE || {};
+      const forcedAlignSource = lyricsSourceEnum.FORCED_ALIGN || "forced_align";
+      const lrclibCachedSource = lyricsSourceEnum.LRCLIB_CACHED || "lrclib_cached";
+
+      try {
+        await this.cancelActiveJob({ silent: true });
+        if (this.devBatchCancelled) {
+          summary.cancelled = true;
+          return summary;
+        }
+
+        for (let i = 0; i < queue.length; i += 1) {
+          if (this.devBatchCancelled) {
+            summary.cancelled = true;
+            break;
+          }
+          const targetTrack = { ...queue[i] };
+          const title =
+            this.lyricsCore?.resolveTrackMeta?.(targetTrack)?.title ||
+            targetTrack.title ||
+            targetTrack.fileName ||
+            targetTrack.path;
+          const isEditingActiveTrack = () =>
+            Boolean(
+              this.state.editMode &&
+              targetTrack.cacheKey &&
+              this.state.track?.cacheKey === targetTrack.cacheKey
+            );
+
+          callbacks.onTrackStart?.({ index: i, total: queue.length, track: targetTrack, title });
+
+          if (isEditingActiveTrack()) {
+            summary.skipped += 1;
+            summary.rows.push({
+              track: title,
+              status: "skipped",
+              reason: "editing_active_track",
+              lines: 0,
+              avgConf: "-"
+            });
+            callbacks.onTrackComplete?.({ index: i, total: queue.length, track: targetTrack, summary });
+            continue;
+          }
+
+          let cached = null;
+          if (this.api?.loadCachedLyrics) {
+            try {
+              cached = await this.api.loadCachedLyrics(targetTrack);
+            } catch (err) {
+              console.warn(`[JobManager] Dev batch loadCachedLyrics failed (${title}):`, err);
+              cached = null;
+            }
+          }
+          if (this.devBatchCancelled) {
+            summary.cancelled = true;
+            break;
+          }
+
+          const extracted = this.lyricsCore?.extractPlainLyricsForForcedAlign
+            ? this.lyricsCore.extractPlainLyricsForForcedAlign(cached)
+            : { lines: [], source: null };
+
+          const startEditRevision = this.getTrackEditRevision(targetTrack.cacheKey);
+          const jobId = ++this.jobSeq;
+          this.devBatchJobId = jobId;
+          this.devBatchProgressCallback = (action) => {
+            callbacks.onTrackProgress?.({
+              index: i,
+              total: queue.length,
+              track: targetTrack,
+              title,
+              action
+            });
+          };
+
+          let res;
+          try {
+            res = await this.api.startTranscription(targetTrack, {
+              model: this.state.settings?.model || "small",
+              whisperDevice: this.state.settings?.whisperDevice || "auto",
+              language: this.state.settings?.language || null,
+              beamSize: 2,
+              forcedAlignOnly: true,
+              alignLyricsLines: extracted.lines,
+              plainLyricsSource: extracted.source,
+              lrclibPreLookup: this.state.settings?.lrclibPreLookup !== false,
+              jobId
+            });
+          } catch (err) {
+            res = { ok: false, error: err?.message || "unknown_error" };
+          } finally {
+            this.devBatchJobId = null;
+            this.devBatchProgressCallback = null;
+          }
+
+          if (this.devBatchCancelled || res?.cancelled) {
+            summary.cancelled = true;
+            break;
+          }
+
+          if (res?.skipped) {
+            summary.skipped += 1;
+            summary.rows.push({
+              track: title,
+              status: "skipped",
+              reason: res.reason || "no_plain_lyrics",
+              lines: 0,
+              avgConf: "-"
+            });
+            callbacks.onTrackComplete?.({ index: i, total: queue.length, track: targetTrack, summary });
+            continue;
+          }
+
+          if (!res?.ok || !Array.isArray(res.lyrics) || res.lyrics.length === 0) {
+            summary.failed += 1;
+            summary.rows.push({
+              track: title,
+              status: "failed",
+              reason: res?.errorCode || res?.error || "error",
+              lines: 0,
+              avgConf: "-"
+            });
+            callbacks.onTrackComplete?.({ index: i, total: queue.length, track: targetTrack, summary });
+            continue;
+          }
+
+          const editedDuringJob = this.getTrackEditRevision(targetTrack.cacheKey) !== startEditRevision;
+          if (isEditingActiveTrack() || editedDuringJob) {
+            summary.skipped += 1;
+            summary.rows.push({
+              track: title,
+              status: "skipped",
+              reason: isEditingActiveTrack() ? "editing_active_track" : "manual_edit_protected",
+              lines: 0,
+              avgConf: "-"
+            });
+            callbacks.onTrackComplete?.({ index: i, total: queue.length, track: targetTrack, summary });
+            continue;
+          }
+
+          const persistedPlain = resolvePersistedPlainLyrics(
+            extracted.lines,
+            extracted.source,
+            res.officialLyricsLines,
+            lrclibCachedSource
+          );
+          const quality =
+            res.alignmentQuality ||
+            (this.lyricsCore?.evaluateForcedAlignmentQuality
+              ? this.lyricsCore.evaluateForcedAlignmentQuality(res.lyrics)
+              : null);
+
+          const saved = await this._saveBackgroundResult(
+            targetTrack,
+            res.lyrics,
+            persistedPlain.lines,
+            forcedAlignSource,
+            persistedPlain.source,
+            { quiet: true }
+          );
+          if (!saved) {
+            summary.failed += 1;
+            summary.rows.push({
+              track: title,
+              status: "failed",
+              reason: "cache_save_failed",
+              lines: 0,
+              avgConf: "-"
+            });
+            callbacks.onTrackComplete?.({ index: i, total: queue.length, track: targetTrack, summary });
+            continue;
+          }
+
+          if (Boolean(targetTrack.cacheKey && this.state.track?.cacheKey === targetTrack.cacheKey) && !this.state.editMode) {
+            this.state.lyrics = res.lyrics;
+            this.state.syncOffset = 0;
+            this.state.lyricsSource = forcedAlignSource;
+            this.state.embeddedLyricsLines = persistedPlain.lines;
+            this.state.plainLyricsSource = persistedPlain.source;
+            this.state.syncReviewed = false;
+            this.state.lastAlignmentQuality = quality;
+            this.state.alignmentNoticeDismissedTrackKey = null;
+            this.lyricsViewer?.setOffset?.(0, { silent: true });
+            this.lyricsViewer?.render?.();
+            this.lyricsViewer?.updateActive?.(this.player?.getCurrentTime?.(), this.player?.isPlaying?.());
+            this.callbacks.updateTrackStatusBadge?.();
+            this.callbacks.updateAnalyzeButtonState?.();
+            this.callbacks.updateAlignButtonState?.();
+            this.callbacks.updateAlignmentNotice?.();
+            this.callbacks.updateDeleteCacheButtonState?.();
+          }
+
+          if (quality?.isLowConfidence) {
+            summary.lowConfidence += 1;
+          } else {
+            summary.synced += 1;
+          }
+          summary.rows.push({
+            track: title,
+            status: quality?.isLowConfidence ? "warning" : "synced",
+            reason: quality?.reason || "ok",
+            lines: res.lyrics.length,
+            avgConf: quality?.avgConfidence ?? "-"
+          });
+          callbacks.onTrackComplete?.({ index: i, total: queue.length, track: targetTrack, summary });
+        }
+      } finally {
+        this.devBatchJobId = null;
+        this.devBatchProgressCallback = null;
+        this.devBatchActive = false;
+        this.devBatchCancelled = false;
+        this.state.isDevBatchAligning = false;
+        callbacks.onFinish?.(summary);
+      }
+
+      return summary;
     }
   }
 

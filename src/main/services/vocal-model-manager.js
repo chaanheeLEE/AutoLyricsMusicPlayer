@@ -66,7 +66,8 @@ async function downloadVocalModel(onProgress) {
   }
 
   isDownloading = true;
-  activeAbortController = new AbortController();
+  const myController = new AbortController();
+  activeAbortController = myController;
 
   const modelsDir = getVocalModelsDir();
   const modelPath = getVocalModelPath();
@@ -86,7 +87,7 @@ async function downloadVocalModel(onProgress) {
       onProgress,
       formatProgressMessage: ({ downloadedBytes, totalBytes }) =>
         `보컬 분리 모델 다운로드 중: ${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}`,
-      signal: activeAbortController.signal
+      signal: myController.signal
     });
     await fs.rename(tempPath, modelPath);
 
@@ -101,22 +102,22 @@ async function downloadVocalModel(onProgress) {
     return { ok: true, status };
   } catch (err) {
     try { await fs.unlink(tempPath); } catch {}
-    if (isCancelledError(err)) {
+    if (isCancelledError(err, myController.signal)) {
       onProgress({ stage: "cancelled", message: "다운로드가 취소되었습니다." });
       return { ok: false, error: "cancelled" };
     }
     throw err;
   } finally {
-    isDownloading = false;
-    activeAbortController = null;
+    if (activeAbortController === myController) {
+      isDownloading = false;
+      activeAbortController = null;
+    }
   }
 }
 
 function cancelVocalModelDownload() {
   if (activeAbortController) {
     activeAbortController.abort();
-    isDownloading = false;
-    activeAbortController = null;
     return { ok: true };
   }
   return { ok: false, message: "진행 중인 다운로드가 없습니다." };

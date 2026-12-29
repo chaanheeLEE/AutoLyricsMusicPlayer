@@ -2,7 +2,7 @@
  * embed-manager.js
  *
  * 음원 메타데이터 가사 내장(Embed to Audio) 관련 UI, 모달 팝업,
- * 푸른색 하이라이트 상태 제어 및 태깅 실행을 캡슐화한 클래스입니다.
+ * 강조 하이라이트 상태 제어 및 태깅 실행을 캡슐화한 클래스입니다.
  */
 
 class EmbedManager {
@@ -19,6 +19,7 @@ class EmbedManager {
     this.customLyricsTextarea = document.querySelector("#customLyricsTextarea");
     this.confirmEmbedBtn = document.querySelector("#confirmEmbedBtn");
     this.closeEmbedModalBtn = document.querySelector("#closeEmbedModalBtn");
+    this._isEmbedding = false;
 
     this._initEvents();
   }
@@ -26,6 +27,13 @@ class EmbedManager {
   _initEvents() {
     if (this.closeEmbedModalBtn && this.embedModal) {
       this.closeEmbedModalBtn.addEventListener("click", () => this.closeModal());
+    }
+    if (this.embedModal) {
+      this.embedModal.addEventListener("click", (e) => {
+        if (e.target === this.embedModal) {
+          this.closeModal();
+        }
+      });
     }
 
     document.querySelectorAll("input[name='embedSource']").forEach((radio) => {
@@ -83,8 +91,9 @@ class EmbedManager {
   }
 
   async handleConfirm() {
-    if (!this.state.track) return;
+    if (this._isEmbedding || !this.state.track) return;
 
+    const targetTrack = this.state.track;
     const selectedSource = document.querySelector("input[name='embedSource']:checked")?.value;
     let targetLyrics = [];
     let targetOffset = this.state.syncOffset;
@@ -113,23 +122,30 @@ class EmbedManager {
     }
 
     this.closeModal();
+    this._isEmbedding = true;
 
-    this.embedAudioButton.disabled = true;
-    const originalText = this.embedAudioButton.textContent;
-    this.embedAudioButton.textContent = "Embedding...";
+    const originalText = this.embedAudioButton?.textContent || "";
+    if (this.embedAudioButton) {
+      this.embedAudioButton.disabled = true;
+      this.embedAudioButton.textContent = "Embedding...";
+    }
 
     try {
       const result = await window.lyricsPlayer.embedLyricsToFile({
-        track: this.state.track,
+        track: targetTrack,
         lyrics: targetLyrics,
         syncOffset: targetOffset
       });
+
+      if (this.state.track !== targetTrack) {
+        return;
+      }
 
       if (result?.ok) {
         // 내장 성공 시 state 및 버튼 상태 갱신
         this.state.embeddedLyricsLines = targetLyrics.map((l) => (typeof l === "string" ? l : l.text));
         this.state.plainLyricsSource = window.lyricsCore?.LYRICS_SOURCE?.EMBEDDED_PLAIN || "embedded_plain";
-        this.updateHighlight(true); // 푸른색 하이라이트 해제
+        this.updateHighlight(true); // 강조 하이라이트 해제
         if (typeof this.updateAlignButtonState === "function") {
           this.updateAlignButtonState();
         }
@@ -152,15 +168,18 @@ class EmbedManager {
         alert(`가사 내장 실패: ${result?.error || "알 수 없는 오류"}`);
       }
     } catch (err) {
-      if (this.trackStatus) {
+      if (this.state.track === targetTrack && this.trackStatus) {
         const msg = `Embed error: ${err.message}`;
         this.trackStatus.textContent = msg;
         this.trackStatus.title = msg;
       }
       alert(`오류 발생: ${err.message}`);
     } finally {
-      this.embedAudioButton.disabled = false;
-      this.embedAudioButton.textContent = originalText;
+      this._isEmbedding = false;
+      if (this.embedAudioButton) {
+        this.embedAudioButton.disabled = false;
+        this.embedAudioButton.textContent = originalText;
+      }
     }
   }
 }

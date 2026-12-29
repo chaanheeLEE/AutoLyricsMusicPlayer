@@ -51,8 +51,23 @@ test("shouldIgnoreShortcutTarget ignores editable inputs and allows non-text inp
   assert.equal(shouldIgnoreShortcutTarget({ tagName: "INPUT", type: "text" }), true);
   assert.equal(shouldIgnoreShortcutTarget({ tagName: "INPUT", type: "password" }), true);
   assert.equal(shouldIgnoreShortcutTarget({ tagName: "INPUT", type: "number" }), true);
+  assert.equal(shouldIgnoreShortcutTarget({ tagName: "INPUT", type: "search" }), true);
+  assert.equal(shouldIgnoreShortcutTarget({ tagName: "SELECT" }), true);
   assert.equal(shouldIgnoreShortcutTarget({ tagName: "TEXTAREA" }), true);
   assert.equal(shouldIgnoreShortcutTarget({ tagName: "DIV", isContentEditable: true }), true);
+
+  let toggled = 0;
+  const controls = new ShellControls({
+    state: { settings: {} },
+    player: { togglePlay: () => { toggled += 1; } },
+    doc: { activeElement: { tagName: "BUTTON" }, querySelector: () => null }
+  });
+  controls._handleKeyDown({ code: "Space", ctrlKey: true, preventDefault: () => {} });
+  controls._handleKeyDown({ code: "Space", metaKey: true, preventDefault: () => {} });
+  controls._handleKeyDown({ code: "Space", altKey: true, preventDefault: () => {} });
+  assert.equal(toggled, 0);
+  controls._handleKeyDown({ code: "Space", preventDefault: () => {} });
+  assert.equal(toggled, 1);
 });
 
 test("resolveShortcutAction maps default and custom shortcut key codes", () => {
@@ -191,4 +206,52 @@ test("ShellControls handlePlaybackCommand dispatches player controls and closes 
   ]);
   assert.equal(state.floatingVisible, false);
   assert.equal(stored.get("floating_visible"), "false");
+});
+
+test("ShellControls syncs exportDropdownBtn aria-expanded with menu visibility", () => {
+  const docListeners = new Map();
+  const makeInteractiveEl = () => {
+    const el = createFakeElement();
+    const listeners = new Map();
+    el.addEventListener = (type, fn) => listeners.set(type, fn);
+    el.click = (event = { stopPropagation: () => {}, target: null }) => listeners.get("click")?.(event);
+    return el;
+  };
+
+  const exportBtn = makeInteractiveEl();
+  exportBtn.setAttribute("aria-expanded", "false");
+  const exportMenu = makeInteractiveEl();
+  const elements = {
+    "#exportDropdownBtn": exportBtn,
+    "#exportDropdownMenu": exportMenu
+  };
+
+  const controls = new ShellControls({
+    state: { settings: {}, playlist: [] },
+    player: {},
+    doc: {
+      querySelector: (selector) => elements[selector] || null,
+      addEventListener: (type, fn) => docListeners.set(type, fn)
+    },
+    win: {},
+    api: {},
+    storage: { setItem: () => {} }
+  });
+  controls.init();
+
+  exportBtn.click();
+  assert.equal(exportMenu.classList.contains("show"), true);
+  assert.equal(exportBtn.getAttribute("aria-expanded"), "true");
+
+  // Menu item click closes and resets aria-expanded
+  exportMenu.click();
+  assert.equal(exportMenu.classList.contains("show"), false);
+  assert.equal(exportBtn.getAttribute("aria-expanded"), "false");
+
+  // Reopen then click outside closes and resets aria-expanded
+  exportBtn.click();
+  assert.equal(exportBtn.getAttribute("aria-expanded"), "true");
+  docListeners.get("click")?.({ target: { closest: () => null } });
+  assert.equal(exportMenu.classList.contains("show"), false);
+  assert.equal(exportBtn.getAttribute("aria-expanded"), "false");
 });

@@ -191,6 +191,15 @@
       return this.api?.saveCachedLyrics?.(snapshot);
     }
 
+    cancelPendingSaveForKey(cacheKey) {
+      if (!cacheKey) return;
+      const existing = this.saveTimers.get(cacheKey);
+      if (existing) {
+        this.timers.clearTimeout(existing.timerId);
+        this.saveTimers.delete(cacheKey);
+      }
+    }
+
     flushPendingLyricsSaves() {
       for (const [cacheKey, entry] of this.saveTimers.entries()) {
         this.timers.clearTimeout(entry.timerId);
@@ -326,11 +335,8 @@
         return false;
       }
 
-      let idx = this.state.playlist.indexOf(oldTrack);
-      if (idx === -1) {
-        idx = this.state.currentIndex;
-      }
-      if (idx < 0 || idx >= this.state.playlist.length) {
+      const idx = this.state.playlist.indexOf(oldTrack);
+      if (idx === -1 || idx >= this.state.playlist.length) {
         return false;
       }
 
@@ -346,13 +352,15 @@
         this.state.missingTrackKey = null;
         this.state.alignmentNoticeDismissedTrackKey = null;
         await this.selectPlaylistItem(idx, false, "manual");
-        this.callbacks.setTrackStatusText?.("음원 파일이 다시 연결되었습니다.");
+        if (this.state.track === relocatedTrack) {
+          this.callbacks.setTrackStatusText?.("음원 파일이 다시 연결되었습니다.");
+        }
       }
       return true;
     }
 
     async selectPlaylistItem(index, autoPlay = true, navMode = "manual") {
-      if (index < 0 || index >= this.state.playlist.length) return;
+      if (!Number.isInteger(index) || index < 0 || index >= this.state.playlist.length) return;
       const selectionSeq = ++this.trackSelectionSeq;
 
       this.lyricsViewer?.commitActiveEditInputs?.();
@@ -441,7 +449,9 @@
 
       // 캐시 가사 정보 즉시 로드 (이전 작업 취소 완료를 기다리지 않고 바로 렌더링)
       this.callbacks.setTrackStatusText?.("캐시 가사 불러오는 중…");
-      const cached = await this.api?.loadCachedLyrics?.(track);
+      const cached = this.api?.loadCachedLyrics
+        ? await Promise.resolve(this.api.loadCachedLyrics(track)).catch(() => null)
+        : null;
 
       if (selectionSeq !== this.trackSelectionSeq || this.state.track !== track) {
         return;

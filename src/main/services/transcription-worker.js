@@ -2,6 +2,7 @@
 
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const fs = require("node:fs/promises");
+const fsSync = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -20,15 +21,14 @@ function resolveFfmpeg() {
     return cachedFfmpegPath;
   }
 
-  const { existsSync } = require("node:fs");
   const packedFfmpeg = path.join(process.resourcesPath || "", "bin", "ffmpeg.exe");
-  if (existsSync(packedFfmpeg)) {
+  if (fsSync.existsSync(packedFfmpeg)) {
     cachedFfmpegPath = packedFfmpeg;
     return packedFfmpeg;
   }
 
   const devFfmpeg = path.join(__dirname, "..", "..", "..", "bin", "win32", "ffmpeg.exe");
-  if (existsSync(devFfmpeg)) {
+  if (fsSync.existsSync(devFfmpeg)) {
     cachedFfmpegPath = devFfmpeg;
     return devFfmpeg;
   }
@@ -46,17 +46,16 @@ function resolveFfmpeg() {
       );
       // Glob-style: find any Gyan.FFmpeg_* dir
       try {
-        const { readdirSync } = require("node:fs");
-        const entries = readdirSync(wingetBase);
+        const entries = fsSync.readdirSync(wingetBase);
         for (const entry of entries) {
           if (entry.startsWith("Gyan.FFmpeg")) {
             const candidate = path.join(wingetBase, entry);
             // Search one level deep for bin/ffmpeg.exe
-            const sub = readdirSync(candidate);
+            const sub = fsSync.readdirSync(candidate);
             for (const s of sub) {
               const bin = path.join(candidate, s, "bin", "ffmpeg.exe");
               try {
-                require("node:fs").accessSync(bin);
+                fsSync.accessSync(bin);
                 cachedFfmpegPath = bin;
                 return bin;
               } catch { /* skip */ }
@@ -82,9 +81,13 @@ function hasFasterWhisper(pythonCmd) {
   }
 }
 
+let cachedPythonPath = null;
+
 /** Resolve python binary — dedicated lyrics_player conda env first, then PATH, then common conda/venv locations. */
 function resolvePython() {
-  const { existsSync } = require("node:fs");
+  if (cachedPythonPath) {
+    return cachedPythonPath;
+  }
   const condaRoots = [
     path.join(os.homedir(), "miniconda3"),
     path.join(os.homedir(), "anaconda3"),
@@ -97,12 +100,14 @@ function resolvePython() {
   ];
   const dedicatedEnvs = condaRoots.map((root) => path.join(root, "envs", "lyrics_player", "python.exe"));
   for (const envPy of dedicatedEnvs) {
-    if (existsSync(envPy) && hasFasterWhisper(envPy)) {
+    if (fsSync.existsSync(envPy) && hasFasterWhisper(envPy)) {
+      cachedPythonPath = envPy;
       return envPy;
     }
   }
   for (const cmd of ["python", "python3"]) {
     if (hasFasterWhisper(cmd)) {
+      cachedPythonPath = cmd;
       return cmd;
     }
   }
@@ -113,7 +118,8 @@ function resolvePython() {
     path.join(os.homedir(), "AppData", "Local", "Programs", "Python", "Python310", "python.exe"),
   ];
   for (const c of candidates) {
-    if (existsSync(c) && hasFasterWhisper(c)) {
+    if (fsSync.existsSync(c) && hasFasterWhisper(c)) {
+      cachedPythonPath = c;
       return c;
     }
   }
@@ -126,13 +132,14 @@ function resolvePython() {
 
 function runFfmpeg(ffmpegBin, args, onSpawn = null) {
   return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpegBin, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const proc = spawn(ffmpegBin, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     if (typeof onSpawn === "function") {
       onSpawn(proc);
     }
 
+    proc.stderr.setEncoding("utf8");
     let stderr = "";
-    proc.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+    proc.stderr.on("data", (chunk) => { stderr += chunk; });
 
     proc.on("close", (code) => {
       if (code === 0) {
@@ -196,7 +203,6 @@ function terminateChildProcess(proc) {
  * @returns {{ cancel: () => void, promise: Promise<Array> }}
  */
 function startTranscription(track, options, onProgress) {
-  const { existsSync } = require("node:fs");
   const model = options?.model || "base";
   const whisperDevice = options?.whisperDevice || "auto";
   const language = options?.language || null;
@@ -212,7 +218,7 @@ function startTranscription(track, options, onProgress) {
     ? options.alignLyricsLines.map((line) => String(line || "").trim()).filter(Boolean)
     : [];
   const useVocalIsolation = Boolean(
-    options?.vocalIsolation && vocalModelPath && existsSync(vocalModelPath)
+    options?.vocalIsolation && vocalModelPath && fsSync.existsSync(vocalModelPath)
   );
   const tmpId = crypto.randomBytes(6).toString("hex");
   const tmpWav = path.join(os.tmpdir(), `alp_${tmpId}.wav`);
@@ -229,10 +235,26 @@ function startTranscription(track, options, onProgress) {
     }
   };
 
+  async function unlinkWithRetry(filePath) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await fs.unlink(filePath);
+        return;
+      } catch (err) {
+        if (err?.code === "ENOENT") return;
+        if ((err?.code === "EBUSY" || err?.code === "EPERM") && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 150));
+          continue;
+        }
+        return;
+      }
+    }
+  }
+
   async function cleanup() {
-    try { await fs.unlink(tmpWav); } catch { /* ignore */ }
+    await unlinkWithRetry(tmpWav);
     if (tmpAlignFile) {
-      try { await fs.unlink(tmpAlignFile); } catch { /* ignore */ }
+      await unlinkWithRetry(tmpAlignFile);
     }
   }
 
@@ -284,7 +306,7 @@ function startTranscription(track, options, onProgress) {
         const devTranscribe = path.join(__dirname, "..", "..", "..", "bin", "win32", "transcribe.exe");
 
         let cmd, args;
-        if (packedTranscribe && existsSync(packedTranscribe)) {
+        if (packedTranscribe && fsSync.existsSync(packedTranscribe)) {
           cmd = packedTranscribe;
           args = [tmpWav, "--model", model];
         } else {
@@ -292,7 +314,7 @@ function startTranscription(track, options, onProgress) {
             cmd = resolvePython();
             args = [TRANSCRIBE_SCRIPT, tmpWav, "--model", model];
           } catch (pyErr) {
-            if (existsSync(devTranscribe)) {
+            if (fsSync.existsSync(devTranscribe)) {
               console.warn("[Transcription Worker] Python faster-whisper unavailable in dev mode, falling back to bin/win32/transcribe.exe");
               cmd = devTranscribe;
               args = [tmpWav, "--model", model];
@@ -311,16 +333,18 @@ function startTranscription(track, options, onProgress) {
         if (debugTracePath) args.push("--debug_trace", debugTracePath);
         if (collectMetrics) args.push("--collect_metrics");
 
-        const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+        const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
         activeProc = proc;
         if (cancelled) {
           terminateChildProcess(proc);
         }
 
+        proc.stdout.setEncoding("utf8");
+        proc.stderr.setEncoding("utf8");
         let stderrBuf = "";
         let stdoutBuf = "";
         let lastPythonError = null;
-        proc.stderr.on("data", (chunk) => { stderrBuf += chunk.toString(); });
+        proc.stderr.on("data", (chunk) => { stderrBuf += chunk; });
 
         const processStdoutLine = (raw) => {
           const trimmed = raw.trim();
@@ -418,4 +442,4 @@ function startTranscription(track, options, onProgress) {
   };
 }
 
-module.exports = { startTranscription, resolveFfmpeg, resolvePython, hasFasterWhisper };
+module.exports = { startTranscription, resolveFfmpeg, resolvePython, terminateChildProcess };

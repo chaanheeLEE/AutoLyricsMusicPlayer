@@ -1,5 +1,6 @@
 const { alignLyricsWithGemini } = require("../services/gemini-service");
 const { scrapeLyrics } = require("../services/lyrics-scraper");
+const { normalizePlainLyricsLines } = require("../../shared/lyrics-core");
 
 function distributeLinesByLength(items, rangeStart, rangeEnd, onAssign) {
   const totalGap = Math.max(0, rangeEnd - rangeStart);
@@ -736,7 +737,7 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
   const apiKey = settings?.geminiApiKey;
   const maxDuration = (track?.duration && !isNaN(track.duration) && track.duration > 0) ? Number(track.duration) : null;
 
-  if (!apiKey) {
+  if (typeof apiKey !== "string" || !apiKey.trim()) {
     return { ok: false, error: "missing_api_key" };
   }
   if (!whisperLyrics || whisperLyrics.length === 0) {
@@ -756,7 +757,7 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
     if (embeddedLyricsLines && embeddedLyricsLines.length > 0) {
       failureStage = "scrape";
       lyricsSource = (!plainLyricsSource || plainLyricsSource === "embedded_plain") ? "embedded" : plainLyricsSource;
-      officialLines = embeddedLyricsLines.map(l => String(l || "").trim()).filter(l => l.length > 0);
+      officialLines = normalizePlainLyricsLines(embeddedLyricsLines);
       console.log(`[Aligner] Using ${lyricsSource} lyrics as official source (${officialLines.length} lines) — skipping scraping`);
       emitProgress({ type: "progress", stage: "align_gemini", percent: 0.45 });
     } else {
@@ -764,7 +765,7 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
       lyricsSource = "lrclib";
       emitProgress({ type: "progress", stage: "align_scraping", percent: 0.25 });
       const officialText = await scrapeFn(track, whisperLyrics, customQuery, { signal });
-      officialLines = String(officialText || "").split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+      officialLines = normalizePlainLyricsLines(officialText);
     }
 
     if (signal?.aborted) {
@@ -779,7 +780,7 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
     failureStage = "gemini";
     emitProgress({ type: "progress", stage: "align_gemini", percent: 0.55 });
     const geminiModel = settings?.geminiModel || "gemini-3.5-flash-lite";
-    const alignment = await alignFn(apiKey, officialLines, whisperLyrics, geminiModel, maxDuration, {
+    const rawAlignment = await alignFn(apiKey, officialLines, whisperLyrics, geminiModel, maxDuration, {
       signal,
       onFallback: ({ fromModel, toModel }) => {
         console.warn(`[Aligner] Model ${fromModel} overloaded/unavailable, falling back to ${toModel}`);
@@ -793,7 +794,26 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
 
     failureStage = "matching";
     const whisperMap = new Map();
-    whisperLyrics.forEach(item => whisperMap.set(item.id, item));
+    whisperLyrics.forEach((item) => whisperMap.set(item.id, item));
+
+    const alignmentByIndex = new Map();
+    for (const item of (Array.isArray(rawAlignment) ? rawAlignment : [])) {
+      const idx = item?.official_index;
+      if (!Number.isInteger(idx) || idx < 0 || idx >= officialLines.length) {
+        continue;
+      }
+      const existing = alignmentByIndex.get(idx);
+      const isValidWhisper = typeof item?.whisper_id === "string" && whisperMap.has(item.whisper_id);
+      if (!existing) {
+        alignmentByIndex.set(idx, item);
+      } else {
+        const existingValid = typeof existing?.whisper_id === "string" && whisperMap.has(existing.whisper_id);
+        if (!existingValid && isValidWhisper) {
+          alignmentByIndex.set(idx, item);
+        }
+      }
+    }
+    const alignment = Array.from(alignmentByIndex.values());
 
     rehomeEarlyRepeatedBlocks(alignment, whisperMap, officialLines);
     const { invalidatedCount } = invalidateTimeReversals(alignment, whisperMap, officialLines.length);
@@ -861,8 +881,18 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
       return { ok: false, cancelled: true, error: "cancelled" };
     }
 
+    const redactSecret = (text) => {
+      const str = String(text || "");
+      const key = typeof apiKey === "string" ? apiKey.trim() : "";
+      if (!key) return str;
+      return str.split(key).join("***");
+    };
+    const safeMessage = redactSecret(err?.message || "unknown_error");
     const errorCode = classifyAlignError(failureStage, err);
-    console.warn(`[Aligner] AI Alignment failed at stage=${failureStage} (${errorCode}), falling back to whisper lyrics: ${err.message}`);
+    console.warn(`[Aligner] AI Alignment failed at stage=${failureStage} (${errorCode}), falling back to whisper lyrics: ${safeMessage}`);
+    if (err?.stack) {
+      console.warn(redactSecret(err.stack));
+    }
 
     const fallbackLyrics = whisperLyrics.map((lyric, idx) => ({
       id: `line_${String(idx + 1).padStart(3, "0")}`,
@@ -878,8 +908,8 @@ async function alignAndInterpolateLyrics(payload, runtimeOptions = {}) {
       officialLyricsLines: Array.isArray(officialLines) && officialLines.length > 0 ? officialLines : null,
       failureStage,
       errorCode,
-      errorMessage: err.message,
-      errorDetail: err.message + "\n" + (err.stack || "")
+      errorMessage: safeMessage,
+      errorDetail: safeMessage
     };
   }
 }

@@ -39,7 +39,7 @@
 - **Flexible Automation & Prefetch**: Supports manual, auto-generate, and auto-generate + AI alignment modes, plus background prefetching for the next track in the queue/shuffle deck.
 
 ### 3. Transparent Floating Lyrics & Customization
-- **Always-on-Top Floating Lyrics Window**: Displays synced lyrics over other apps/games with click-through window lock and customizable font family, size, opacity, colors, and alignment.
+- **Always-on-Top Floating Lyrics Window**: Displays synced lyrics over other apps/games with click-through window lock, **6-position control bar placement**, **real-time preview** while adjusting settings, and customizable font family, size, opacity, colors, and alignment.
 - **Dual Dark Themes & Independent Fonts**: Switch between `Lyra Lavender` (default) and `Emerald Dark`, with independent font presets or custom system fonts for the main lyrics view and floating window.
 
 ### 4. Lyrics Editor & Everyday Reliability
@@ -55,11 +55,11 @@ The built-in local forced alignment engine (based on `Whisper Small`) reduces **
 
 | Method | Mean Error (Median) | Within ±0.5s | Within ±1.0s | 6-Track Total Time | External API |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Local Forced Alignment (`Small` · Recommended)** | **`0.27s` (`0.15s`)** | **`82.3%`** | **`96.8%`** | **`60.6s` (~10s/track)** | **None (Offline)** |
+| **Local Forced Alignment (`Small` · Recommended)** | **`0.27s` (`0.15s`)** | **`82.8%`** | **`96.8%`** | **`60.8s` (~10s/track)** | **None (Offline)** |
 | Local Forced Alignment (`Base` · Lightweight) | `0.54s` (`0.20s`) | `77.1%` | `93.7%` | `62.4s` | None (Offline) |
 | Previous Pipeline (`Small` STT + Gemini Alignment) | `1.24s` (`0.30s`) | `64.3%` | `75.4%` | `128.8s` | Gemini API required |
 
-> Measured on an internal 6-track benchmark (141 lines across Korean, English, and Japanese — including ballads, rock, long instrumental interludes, and repeated choruses) on a local NVIDIA CUDA GPU. Processing times on CPU-only machines will be longer. See [docs/sync-benchmark.md](docs/sync-benchmark.md) for per-track results and architecture decisions.
+> Measured on an internal 6-track benchmark (141 lines across Korean, English, and Japanese — including ballads, rock, long instrumental interludes, and repeated choruses) on a local NVIDIA CUDA GPU. Processing times on CPU-only machines will be longer. In `v1.2.3`, 1–2 line Lookahead Soft-Skip also recovered a 7-track real-world failure set (`Start MAE 6.018s → 0.615s`, `±1.0s 44.1% → 89.8%`, `AppWarn 7/7 → 1/7`). See [docs/sync-benchmark.md](docs/sync-benchmark.md) for per-track results and architecture decisions.
 
 ---
 
@@ -95,7 +95,7 @@ npm test
 npm run eval:sync
 npm run todo:check
 
-# 5. Production Windows build (requires Python 3.11 + requirements.txt)
+# 5. Production Windows build (requires Node.js 22.12+, Python 3.11 + requirements.txt)
 npm run build
 ```
 
@@ -113,6 +113,7 @@ npm run build
 - Release History: [CHANGELOG.md](CHANGELOG.md)
 - Roadmap & Backlog: [docs/todo.md](docs/todo.md)
 - Architecture Overview: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Architecture Decisions (ADR): [docs/DECISIONS.md](docs/DECISIONS.md)
 - Privacy Policy & Open-Source Notices: [docs/PRIVACY.md](docs/PRIVACY.md)
 
 ---

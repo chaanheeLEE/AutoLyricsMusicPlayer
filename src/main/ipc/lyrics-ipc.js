@@ -2,6 +2,8 @@ const fsDefault = require("node:fs/promises");
 const path = require("node:path");
 const { IPC_CHANNELS } = require("./channels");
 
+const ALLOWED_AUDIO_EXTENSIONS = new Set([".mp3", ".flac", ".m4a", ".wav", ".ogg", ".aac", ".opus", ".webm"]);
+
 function resolveExportDefaultPath(payload, extension) {
   const ext = extension === "vtt" ? "vtt" : "lrc";
   const trackPath = typeof payload?.trackPath === "string" ? payload.trackPath.trim() : "";
@@ -56,11 +58,11 @@ function registerLyricsIpc({
 
   ipcMain.handle(IPC_CHANNELS.LYRICS_EXPORT, async (_event, payload) => {
     const mainWindow = windowManager.getMainWindow();
-    const lyrics = payload?.lyrics || [];
+    const lyrics = payload?.lyrics;
     const format = payload?.format;
     const syncOffset = Number(payload?.syncOffset) || 0;
 
-    if (lyrics.length === 0) {
+    if (!Array.isArray(lyrics) || lyrics.length === 0) {
       return { ok: false, error: "no_lyrics" };
     }
 
@@ -76,8 +78,12 @@ function registerLyricsIpc({
     }
 
     const contents = extension === "vtt" ? serializeVtt(lyrics, syncOffset) : serializeLrc(lyrics, syncOffset);
-    await fs.writeFile(result.filePath, contents, "utf8");
-    return { ok: true, filePath: result.filePath };
+    try {
+      await fs.writeFile(result.filePath, contents, "utf8");
+      return { ok: true, filePath: result.filePath };
+    } catch (err) {
+      return { ok: false, error: err?.message || "export_write_failed" };
+    }
   });
 
   ipcMain.handle(IPC_CHANNELS.LYRICS_EMBED_TO_FILE, async (_event, payload) => {
@@ -85,8 +91,11 @@ function registerLyricsIpc({
     const lyrics = payload?.lyrics || [];
     const syncOffset = Number(payload?.syncOffset) || 0;
 
-    if (!trackPath) {
+    if (typeof trackPath !== "string" || !trackPath.trim()) {
       return { ok: false, error: "no_track_path" };
+    }
+    if (!ALLOWED_AUDIO_EXTENSIONS.has(path.extname(trackPath).toLowerCase())) {
+      return { ok: false, error: "unsupported_audio_format" };
     }
     if (!Array.isArray(lyrics) || lyrics.length === 0) {
       return { ok: false, error: "no_lyrics" };

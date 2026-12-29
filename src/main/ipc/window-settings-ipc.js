@@ -1,5 +1,13 @@
 const { IPC_CHANNELS } = require("./channels");
 
+const ALLOWED_PLAYBACK_COMMANDS = new Set([
+  "toggle-play",
+  "toggle",
+  "prev-track",
+  "next-track",
+  "close-floating"
+]);
+
 /**
  * 플로팅 가사창, 재생 커맨드 전달, 환경설정/캐시/앱 경로 및 커스텀 창 제어 IPC 핸들러를 등록합니다.
  */
@@ -12,14 +20,17 @@ function registerWindowSettingsIpc({
   mediaHelper
 }) {
   ipcMain.handle(IPC_CHANNELS.FLOATING_TOGGLE, async (_event, shouldShow) => {
-    const win = await windowManager.createFloatingWindow();
-
-    if (shouldShow) {
-      win.showInactive();
-    } else {
-      win.hide();
+    if (!shouldShow) {
+      const existing = windowManager.getFloatingWindow();
+      if (!existing || existing.isDestroyed()) {
+        return false;
+      }
+      existing.hide();
+      return existing.isVisible();
     }
 
+    const win = await windowManager.createFloatingWindow();
+    win.showInactive();
     return win.isVisible();
   });
 
@@ -41,9 +52,13 @@ function registerWindowSettingsIpc({
   });
 
   ipcMain.on(IPC_CHANNELS.FLOATING_SET_IGNORE_MOUSE, (_event, ignore, options) => {
+    if (typeof ignore !== "boolean") return;
+    const safeOptions = options && typeof options === "object"
+      ? { forward: Boolean(options.forward) }
+      : undefined;
     const floatingWindow = windowManager.getFloatingWindow();
     if (floatingWindow && !floatingWindow.isDestroyed()) {
-      floatingWindow.setIgnoreMouseEvents(ignore, options);
+      floatingWindow.setIgnoreMouseEvents(ignore, safeOptions);
     }
   });
 
@@ -53,6 +68,7 @@ function registerWindowSettingsIpc({
   });
 
   ipcMain.on(IPC_CHANNELS.PLAYBACK_COMMAND, (_event, command) => {
+    if (typeof command !== "string" || !ALLOWED_PLAYBACK_COMMANDS.has(command)) return;
     const mainWindow = windowManager.getMainWindow();
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.PLAYBACK_COMMAND, command);

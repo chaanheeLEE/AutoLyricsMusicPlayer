@@ -172,3 +172,85 @@ test("downloadFileWithRedirects aborts in-flight download and cleans up partial 
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("downloadFileWithRedirects enforces HTTPS on initial URL and redirects", async () => {
+  const requestGet = createMockRequestGet((url, _req, callback) => {
+    const res = new PassThrough();
+    res.statusCode = 302;
+    res.headers = { location: "http://evil.test/file.zip" };
+    callback(res);
+    res.end();
+  });
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "alp-dl-https-"));
+  const dest = path.join(tmpDir, "file.zip");
+  try {
+    await assert.rejects(
+      () => downloadFileWithRedirects("http://example.test/file.zip", dest, { requestGet }),
+      /HTTPS/
+    );
+    await assert.rejects(
+      () => downloadFileWithRedirects("https://example.test/start", dest, { requestGet }),
+      /HTTPS/
+    );
+    assert.equal(requestGet.requests.length, 1);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("downloadFileWithRedirects verifies SHA-256 and rejects truncated downloads", async () => {
+  const crypto = require("node:crypto");
+  const payload = Buffer.from("verified-cuda-payload");
+  const validHash = crypto.createHash("sha256").update(payload).digest("hex");
+  const wrongHash = "0".repeat(64);
+
+  const requestGetOk = createMockRequestGet((_url, _req, callback) => {
+    const res = new PassThrough();
+    res.statusCode = 200;
+    res.headers = { "content-length": String(payload.length) };
+    callback(res);
+    res.end(payload);
+  });
+
+  const requestGetTruncated = createMockRequestGet((_url, _req, callback) => {
+    const res = new PassThrough();
+    res.statusCode = 200;
+    res.headers = { "content-length": "100" };
+    callback(res);
+    res.end(Buffer.from("short"));
+  });
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "alp-dl-hash-"));
+  const destOk = path.join(tmpDir, "ok.zip");
+  const destBad = path.join(tmpDir, "bad.zip");
+  const destTrunc = path.join(tmpDir, "trunc.zip");
+  try {
+    await downloadFileWithRedirects("https://example.test/ok.zip", destOk, {
+      requestGet: requestGetOk,
+      expectedSha256: validHash
+    });
+    assert.deepEqual(await fs.readFile(destOk), payload);
+
+    await assert.rejects(
+      () =>
+        downloadFileWithRedirects("https://example.test/bad.zip", destBad, {
+          requestGet: requestGetOk,
+          expectedSha256: wrongHash
+        }),
+      /SHA-256/
+    );
+    await assert.rejects(() => fs.stat(destBad), { code: "ENOENT" });
+
+    await assert.rejects(
+      () =>
+        downloadFileWithRedirects("https://example.test/trunc.zip", destTrunc, {
+          requestGet: requestGetTruncated
+        }),
+      /종료/
+    );
+    await assert.rejects(() => fs.stat(destTrunc), { code: "ENOENT" });
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});

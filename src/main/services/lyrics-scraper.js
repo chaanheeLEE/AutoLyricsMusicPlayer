@@ -1,4 +1,5 @@
 const https = require("node:https");
+const { version: APP_VERSION } = require("../../../package.json");
 const { createCancelledError } = require("../helpers/download-helper");
 
 /**
@@ -13,7 +14,7 @@ function fetchLrclibJson(url, { signal, timeoutMs = 12000, allowNotFound = false
 
     const options = {
       headers: {
-        "User-Agent": "AutoLyricsPlayer/1.1.0 (Contact: mail@example.com)"
+        "User-Agent": `AutoLyricsPlayer/${APP_VERSION || "1.0.0"} (+https://github.com/chaanheeLEE/AutoLyricsMusicPlayer)`
       }
     };
 
@@ -61,8 +62,17 @@ function fetchLrclibJson(url, { signal, timeoutMs = 12000, allowNotFound = false
         return;
       }
 
+      const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+      let totalBytes = 0;
       let data = "";
+      res.setEncoding("utf8");
       res.on("data", (chunk) => {
+        totalBytes += Buffer.byteLength(chunk, "utf8");
+        if (totalBytes > MAX_RESPONSE_BYTES) {
+          req.destroy();
+          finish(new Error("LRCLIB response exceeded size limit"));
+          return;
+        }
         data += chunk;
       });
 
