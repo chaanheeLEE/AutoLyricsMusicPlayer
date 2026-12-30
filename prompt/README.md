@@ -16,7 +16,7 @@
 | `sync-benchmark.md` | **동기화 정확도 실험** | `eval-sync.js` 6트랙 벤치마크로 모델·정렬 개선 A/B 검증할 때 | 실행 템플릿 |
 | `slop-audit.md` | **AI 슬롭 감사·걷어내기** | 죽은 분기·중복 폴백·1회성 래퍼·낡은 주석/CSS를 소배치 정리할 때 | 실행 템플릿 |
 | `ux-copy-audit.md` | **UI 문구·상태 점검** | 기능 추가·화면 개편 후 표준 용어 5종과 버튼·배지·온보딩 일치 여부 점검할 때 | 실행 템플릿 |
-| `code-review.md` | **ALP 시니어 코드 리뷰** | 구현 후 비동기 레이스·IPC·DOM 전역·PyInstaller 누락 리뷰할 때 | 실행 템플릿 |
+| `code-review.md` | **ALP 시니어 코드 리뷰** | 구현 후 동시성·리비전·무변경·경계값·소비자 동기화·CSS/ARIA·PyInstaller 리뷰할 때 | 실행 템플릿 |
 | `security-audit.md` | **보안·프라이버시 점검** | IPC·preload·XSS·외부 전송·API 키 노출을 `git diff` 또는 지정 범위에서 점검할 때 | 실행 템플릿 |
 | `release-preflight.md` | **릴리즈·배포 전 점검** | 버전 업·`npm run build`·`CHANGELOG`/`README`/스크린샷/`todo-sync` 최종 점검할 때 | 실행 템플릿 |
 

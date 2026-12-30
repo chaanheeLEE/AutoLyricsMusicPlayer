@@ -74,7 +74,7 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
 
 ## 4. 필수 검증, 로컬 빌드 및 Git/PR 워크플로우
 - **일반 수정 PR 전 필수 검증 (`pr-check.yml` 대응)**:
-  1. `npm run check` (전체 JS 구문 검사 + `scripts/check-renderer-globals.js` 0 오류)
+  1. `npm run check` (전체 JS/CSS 구문 검사 + `scripts/check-renderer-globals.js` 0 오류)
   2. `npm test` (`node --test` 전체 통과)
   3. `node scripts/release-notes.js check`
   4. `npm run todo:check` (`docs/todo.md`·`docs/updated.md`·`CHANGELOG.md` 변경 시)
@@ -111,7 +111,7 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
 | **AI 슬롭 감사·소배치 정리** | [prompt/slop-audit.md](prompt/slop-audit.md) *(스킬: [.agents/skills/slop-audit/SKILL.md](.agents/skills/slop-audit/SKILL.md))* | 1단계 감사 표 보고 → 승인 → 2단계 소배치 정리 |
 | **UI 문구·상태 전이 점검** | [prompt/ux-copy-audit.md](prompt/ux-copy-audit.md) | 표준 용어 5종, 상태 매트릭스, 좁은 폭/배너 점검 |
 | **동기화·모델 정량 실험** | [prompt/sync-benchmark.md](prompt/sync-benchmark.md) | `eval-sync.js` 기준선 비교 A/B 검증 |
-| **고신호 코드 리뷰** | [prompt/code-review.md](prompt/code-review.md) *(스킬: [.agents/skills/code-review/SKILL.md](.agents/skills/code-review/SKILL.md))* | `P0/P1/P2` 5대 체크포인트, 재현 시나리오·수정안 |
+| **고신호 코드 리뷰** | [prompt/code-review.md](prompt/code-review.md) *(스킬: [.agents/skills/code-review/SKILL.md](.agents/skills/code-review/SKILL.md))* | 3단계 프로토콜·7대 체크포인트(`P0/P1/P2`), 교차 추적·실행 프로브 |
 | **보안·프라이버시 점검** | [prompt/security-audit.md](prompt/security-audit.md) | Electron 경계·IPC·XSS·외부 전송·API 키 점검 |
 | **릴리즈·PR 전 최종 점검** | [prompt/release-preflight.md](prompt/release-preflight.md) *(스킬: [.agents/skills/release-preflight/SKILL.md](.agents/skills/release-preflight/SKILL.md))* | 체크리스트·드리프트·빌드·작업 트리 위생 점검 |
 | **최소 변경 패치 프리셋** | [prompt/role.md](prompt/role.md) | YAGNI·기존 유틸 재사용·최소 diff 규칙 |
