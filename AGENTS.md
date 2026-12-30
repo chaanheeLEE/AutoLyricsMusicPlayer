@@ -17,6 +17,7 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
 - **사전 승인 경계**: 명시적 승인 없이 Git 쓰기(`commit`, `push`, `PR`, `tag`), 미합의 의존성·프레임워크 도입/전환(TS/React/Vite/번들러 등), 유료 Gemini API 호출, 사용자 데이터·캐시·모델·음원 태그의 파괴적 변경, `npm run build` 등 대용량 작업을 실행하지 마십시오.
 - **2단계 게이트**: 신규 기능 기획(`feature-spec`), 대규모 리팩터링(`refactor`), 감사(`slop-audit`, `security-audit`, `ux-copy-audit`)는 **1단계(코드 수정 금지, 명세·감사 표 보고) → 승인 → 2단계(승인된 소배치 실행)** 순서를 따릅니다.
 - **의존성 추가 & ADR 준수**: 새 라이브러리·도구 도입 전 기존 스택·네이티브 API로 해결할 수 없는 이유를 먼저 설명하며, [docs/DECISIONS.md](docs/DECISIONS.md)의 `Accepted` 결정을 임의로 되돌리지 마십시오.
+- **최소 변경 구현 원칙(YAGNI · 최소 diff)**: 요청 범위만 구현하고 미래 추상화를 선제 작성하지 않으며, `src/shared/lyrics-core.js`·네이티브 `<dialog>`/`<details>`·기존 의존성을 재사용합니다. 단, 보안(`escapeHtml`/`contextIsolation`), 비동기·리비전 가드, 데이터 손실 방지, 오류 처리는 절대 생략하지 마십시오.
 - **검증 정직성 & 언어 경계**: 구문 검사(`npm run check`) 통과만으로 런타임/GUI 동작 검증 완료로 간주하지 않으며, 실행하지 않은 검증은 `미실행`과 사유를 명시합니다. 보고는 한국어(코드 식별자·경로는 원문 유지), 커밋 제목은 영어 명령형 Conventional Commits를 따릅니다.
 
 ---
@@ -66,9 +67,8 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
   - 보조 보정: **`AI 가사 보정`** / 재실행: **`AI 가사 다시 보정`** *(메인·편집·더보기·배지에서 `Gemini` 직접 표기 및 `강제 정렬`/`정밀 정렬`/`정합`/`평문`/`받아쓰기` 혼용 지양)*
   - 타임스탬프 없는 가사: **`가사 텍스트`** / 버튼: **`가사 입력`**, **`가사 텍스트 수정`**
 - **진입점 단일화 & 컨트롤 일관성**: `가사 편집`(`#navEditLyricsBtn`), `+ 음악 추가` 등 글로벌 헤더에 있는 주요 액션은 하위 뷰 툴바에 중복 배치하지 않으며, 라이브러리·대기열처럼 동일 목록을 공유하는 뷰는 정렬 기본값(`추가된 순`), 옵션 라벨, 버튼 명칭(`비우기`) 및 선택 상태를 일치시킵니다. 동기화 완료 상태의 앨범 하단은 상태 배지 + `···` 상단 행(`.track-status-row`)만 유지합니다.
-- **레이아웃 안정성 & 보더 고정**: 버튼·상태 칩·카운트 배지에는 `white-space: nowrap; flex-shrink: 0`을 적용해 보더 형태 변형을 방지합니다. 1줄 툴바는 `flex-wrap: nowrap`과 가변 검색창(`clamp`, `min-width: 0`)으로 우측 대기열(`Up next`)이 열린 좁은 폭에서도 두 줄로 불어나지 않게 유지하며, 다열 테이블은 `table-layout: fixed`로 상태·작업 열을 고정하고 가변 텍스트 열에만 말줄임(`ellipsis`)을 적용합니다.
-- **배너 2층 구조 & 단일 강조**: 문구와 버튼이 2개 이상 함께 놓이는 배너는 1층(아이콘·가로 전체 문구·우측 끝 닫기 `×`) / 2층(액션 버튼 좌측 정렬) 구조로 배치하고, 우선 액션 1개만 저채도 액센트 톤으로 강조합니다.
-- **저채도 톤·간결 칩 & 상태 지속성**: 컨트롤 아이콘은 `currentColor` 단색 SVG와 네이티브 `<dialog>`/`<details>`를 사용합니다. 반복 목록의 상태 칩은 `(N줄)` 없이 컴팩트 4단계 표기(`Y` 완료 / `?` 일부 확인 필요 / `!` 전반 확인 필요 / `N` 미완료 + 상세 툴팁)를 사용하고, 무채색 명도 차이 + 저채도 2색(`--accent`, `--status-warning`)을 `variables.css` 토큰·`color-mix()`로 표현합니다. `싱크 확인 필요` 같은 경고 상태는 곡 재방문·재시작 시에도 유지하고, 사용자가 `가사 편집`에서 미해결 오류 줄을 모두 해결(`syncResolved`)해 저장하거나 재분석할 때만 `Y`로 해제합니다.
+- **4단계 상태 칩 & 상태 지속성**: 반복 목록의 상태 칩은 `(N줄)` 없이 컴팩트 4단계(`Y` 완료 / `?` 일부 확인 필요 / `!` 전반 확인 필요 / `N` 미완료 + 상세 툴팁)로 표시합니다. `싱크 확인 필요` 같은 경고 상태는 곡 재방문·재시작 시에도 유지하고, 사용자가 `가사 편집`에서 미해결 오류 줄을 모두 해결(`syncResolved`)해 저장하거나 재분석할 때만 `Y`로 해제합니다.
+- 세부 CSS·레이아웃·배너 2층 구조·저채도 토큰·접근성 규칙은 [src/renderer/AGENTS.md](src/renderer/AGENTS.md)를 참고하십시오.
 
 ---
 
@@ -92,26 +92,33 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
 
 ---
 
-## 5. 문서 및 작업별 참고 지도 (선택 로드)
+## 5. 문서 및 스킬 참고 지도 (선택 로드)
 모든 문서를 한 번에 읽지 말고 현재 작업과 일치하는 문서만 선택 로드하십시오.
 
+### 프로젝트 문서
 | 작업 유형 / 트리거 | 읽어야 할 파일 | 핵심 내용 |
 | :--- | :--- | :--- |
-| **작업 현황·로드맵·백로그** | [docs/todo.md](docs/todo.md) | 버전 로드맵(`v1.3.0`~`v1.6.0`) 및 백로그 |
+| **작업 현황·로드맵·백로그** | [docs/todo.md](docs/todo.md) | 버전 로드맵(`v1.3.1`~`v1.6.0`) 및 백로그 |
 | **프로세스·IPC·파이프라인 구조** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 프로세스 구성, IPC 채널 맵, 가사 파이프라인, 저장 데이터 개요 |
 | **아키텍처 결정(ADR)** | [docs/DECISIONS.md](docs/DECISIONS.md) | 변경 불가 기술·구조 결정 및 ADR 템플릿 |
-| **동기화 정확도 벤치마크·정렬 ADR** | [docs/sync-benchmark.md](docs/sync-benchmark.md) | 6트랙 골든 셋·실패 곡셋 정량 지표 및 정렬 ADR-01~05 |
+| **동기화 정확도 벤치마크·정렬 ADR** | [docs/sync-benchmark.md](docs/sync-benchmark.md) | 6트랙 골든 셋·실패 곡셋 정량 지표 및 정렬 ADR-01~04 |
 | **프라이버시 정책** | [docs/PRIVACY.md](docs/PRIVACY.md) | 오프라인 기본·외부 전송 고지 기준 |
 | **릴리즈 이력·노트 초안** | [CHANGELOG.md](CHANGELOG.md), [docs/updated.md](docs/updated.md) | 배포 이력 및 다음 릴리즈 노트 초안 |
 | **Main / Renderer / 테스트 구현** | [src/main/AGENTS.md](src/main/AGENTS.md), [src/renderer/AGENTS.md](src/renderer/AGENTS.md), [test/AGENTS.md](test/AGENTS.md) | 영역별 IPC·보안·DOM·CSS·테스트 세부 규칙 |
-| **프롬프트 라이브러리 개요** | [prompt/README.md](prompt/README.md) | 전체 작업 흐름 및 호출 예시 |
-| **기능 기획·엣지 케이스 명세** | [prompt/feature-spec.md](prompt/feature-spec.md) | 코드 수정 전 5항목 명세·커밋 단위 분해 |
-| **버그 원인 진단·회귀 테스트** | [prompt/bug-triage.md](prompt/bug-triage.md) *(스킬: [.agents/skills/bug-triage/SKILL.md](.agents/skills/bug-triage/SKILL.md))* | 4계층 추적 → 형제 모듈 점검 → Red→Green 테스트 |
-| **단계적 리팩터링** | [prompt/refactor.md](prompt/refactor.md) | 행위 보존 계약, 특성화 테스트, 소단위 구조 분리 |
-| **AI 슬롭 감사·소배치 정리** | [prompt/slop-audit.md](prompt/slop-audit.md) *(스킬: [.agents/skills/slop-audit/SKILL.md](.agents/skills/slop-audit/SKILL.md))* | 1단계 감사 표 보고 → 승인 → 2단계 소배치 정리 |
-| **UI 문구·상태 전이 점검** | [prompt/ux-copy-audit.md](prompt/ux-copy-audit.md) | 표준 용어 5종, 상태 매트릭스, 좁은 폭/배너 점검 |
-| **동기화·모델 정량 실험** | [prompt/sync-benchmark.md](prompt/sync-benchmark.md) | `eval-sync.js` 기준선 비교 A/B 검증 |
-| **고신호 코드 리뷰** | [prompt/code-review.md](prompt/code-review.md) *(스킬: [.agents/skills/code-review/SKILL.md](.agents/skills/code-review/SKILL.md))* | 3단계 프로토콜·7대 체크포인트(`P0/P1/P2`), 교차 추적·실행 프로브 |
-| **보안·프라이버시 점검** | [prompt/security-audit.md](prompt/security-audit.md) | Electron 경계·IPC·XSS·외부 전송·API 키 점검 |
-| **릴리즈·PR 전 최종 점검** | [prompt/release-preflight.md](prompt/release-preflight.md) *(스킬: [.agents/skills/release-preflight/SKILL.md](.agents/skills/release-preflight/SKILL.md))* | 체크리스트·드리프트·빌드·작업 트리 위생 점검 |
-| **최소 변경 패치 프리셋** | [prompt/role.md](prompt/role.md) | YAGNI·기존 유틸 재사용·최소 diff 규칙 |
+
+### 워크플로우 스킬 (`.agents/skills/<name>/SKILL.md` — 단일 원본)
+추천 흐름: `설계(/feature-spec) → 구현(AGENTS.md 최소 diff · /ipc-contract · /bug-triage · /sync-benchmark · /sidecar-build) → 구조(/refactor · /slop-audit · /ux-copy-audit) → 검증·배포(/code-review · /security-audit · /release-preflight)`
+
+| 티어 | 스킬 (파일) | 권장 사고 수준 | 핵심 역할 |
+| :---: | :--- | :--- | :--- |
+| **S** | [`code-review`](.agents/skills/code-review/SKILL.md) | `High` | 3단계 프로토콜·7대 체크포인트(`P0/P1/P2`), 교차 추적·실행 프로브 |
+| **S** | [`bug-triage`](.agents/skills/bug-triage/SKILL.md) | `High` | 4계층 추적 → 실행 프로브 → 형제 모듈 점검 → Red→Green 테스트 |
+| **S** | [`feature-spec`](.agents/skills/feature-spec/SKILL.md) | `High~XHigh` / `Orchestrator` | 코드 수정 전 5항목 1페이지 명세·커밋 단위 분해 |
+| **S** | [`refactor`](.agents/skills/refactor/SKILL.md) | `High~XHigh` / `Orchestrator` | 행위 보존 계약, 특성화 테스트, 소단위 구조 분리 |
+| **A** | [`ipc-contract`](.agents/skills/ipc-contract/SKILL.md) | `Medium~High` | IPC 6곳 일괄 동기화·보안·하위 호환성 검증 |
+| **A** | [`release-preflight`](.agents/skills/release-preflight/SKILL.md) | `Medium~High` | 체크리스트·한/영 README·드리프트·빌드·작업 트리 위생 점검 |
+| **A** | [`ux-copy-audit`](.agents/skills/ux-copy-audit/SKILL.md) | `Low~Medium` | 표준 용어 5종, 상태 매트릭스, 좁은 폭/배너/ARIA 점검 |
+| **A** | [`slop-audit`](.agents/skills/slop-audit/SKILL.md) | `Medium~High` | 1단계 감사 표 보고 → 승인 → 2단계 소배치 정리 |
+| **B** | [`sidecar-build`](.agents/skills/sidecar-build/SKILL.md) | `High` | Python 사이드카·PyInstaller·`asarUnpack`·CUDA→CPU 폴백 점검 |
+| **B** | [`sync-benchmark`](.agents/skills/sync-benchmark/SKILL.md) | `High~XHigh` | `eval-sync.js` 기준선 비교 정량 A/B 실험 |
+| **B** | [`security-audit`](.agents/skills/security-audit/SKILL.md) | `High` | Electron 경계·IPC·XSS·외부 전송·API 키·무결성 점검 |
