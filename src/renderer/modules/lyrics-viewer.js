@@ -3,6 +3,9 @@
     (root && root.lyricsCore) ||
     (typeof require === "function" ? require("../../shared/lyrics-core") : null);
 
+  const ICON_ISSUE_WARN = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
+  const ICON_ISSUE_CHECK = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
+
   class LyricsViewer {
     constructor(state, callbacks = {}, deps = {}) {
       this.state = state;
@@ -33,6 +36,7 @@
       this.editMergeLinesBtn = this._q("#editMergeLinesBtn");
       this.editDeleteLinesBtn = this._q("#editDeleteLinesBtn");
       this.editIssueBar = this._q("#editIssueBar");
+      this.editIssueIcon = this._q("#editIssueIcon");
       this.editIssueText = this._q("#editIssueText");
       this.editNextIssueBtn = this._q("#editNextIssueBtn");
       this.editResolveIssueBtn = this._q("#editResolveIssueBtn");
@@ -731,18 +735,32 @@
         if (summary.unresolvedCount > 0) {
           this.editIssueBar.style.display = "";
           this.editIssueBar.classList.remove("resolved");
+          if (this.editIssueIcon) this.editIssueIcon.innerHTML = ICON_ISSUE_WARN;
           this.editIssueText.textContent = summary.resolvedCount > 0
-            ? `싱크 확인 필요 · 미해결 ${summary.unresolvedCount}줄 (${summary.resolvedCount}줄 해결됨)`
-            : `싱크 확인 필요 · 미해결 ${summary.unresolvedCount}줄`;
-          if (this.editNextIssueBtn) this.editNextIssueBtn.style.display = "";
+            ? `${summary.unresolvedCount}줄 남음 · ${summary.resolvedCount}줄 완료`
+            : `${summary.unresolvedCount}줄 남음`;
+          if (this.editNextIssueBtn) {
+            this.editNextIssueBtn.style.display = "";
+            this.editNextIssueBtn.disabled = false;
+          }
+          if (this.editResolveIssueBtn) {
+            this.editResolveIssueBtn.style.display = "";
+          }
         } else if (summary.resolvedCount > 0) {
           this.editIssueBar.style.display = "";
           this.editIssueBar.classList.add("resolved");
-          this.editIssueText.textContent = `싱크 오류 ${summary.resolvedCount}줄 모두 해결됨 · 저장 시 완료(Y)로 반영됩니다`;
-          if (this.editNextIssueBtn) this.editNextIssueBtn.style.display = "none";
+          if (this.editIssueIcon) this.editIssueIcon.innerHTML = ICON_ISSUE_CHECK;
+          this.editIssueText.textContent = "모두 확인됨 · 저장 시 Y로 반영";
+          if (this.editNextIssueBtn) {
+            this.editNextIssueBtn.style.display = "none";
+          }
+          if (this.editResolveIssueBtn) {
+            this.editResolveIssueBtn.style.display = "none";
+          }
         } else {
           this.editIssueBar.style.display = "none";
           this.editIssueBar.classList.remove("resolved");
+          if (this.editIssueIcon) this.editIssueIcon.innerHTML = "";
           this.editIssueText.textContent = "";
         }
       }
@@ -755,7 +773,6 @@
             break;
           }
         }
-        this.editResolveIssueBtn.style.display = hasSelectedUnresolved ? "" : "none";
         this.editResolveIssueBtn.disabled = !hasSelectedUnresolved;
       }
     }
@@ -796,6 +813,9 @@
       this.renderEditView();
       this._bumpTrackEditRevision();
       this.callbacks.onLyricTextChange?.();
+      if (this._getAlignmentIssueSummary().unresolvedCount > 0) {
+        this.jumpToNextIssueLine();
+      }
       return true;
     }
 
@@ -974,8 +994,10 @@
         const issueClass = issue && !issue.resolved ? "has-issue" : "";
         const issueBadgeHtml = issue
           ? (issue.resolved
-            ? `<span class="edit-line-issue-badge resolved">해결됨</span>`
-            : `<span class="edit-line-issue-badge">${issue.kind === "unaligned" ? "미정렬" : "저신뢰"}</span>`)
+            ? `<span class="edit-line-issue-badge resolved" title="확인 완료" aria-label="확인 완료">${ICON_ISSUE_CHECK}</span>`
+            : issue.kind === "unaligned"
+              ? `<span class="edit-line-issue-badge unaligned" title="음성 매칭 실패 · 싱크 확인 필요" aria-label="미정렬">!</span>`
+              : `<span class="edit-line-issue-badge low" title="싱크 정확도 낮음 · 확인 필요" aria-label="저신뢰">?</span>`)
           : "";
         const safeId = this.lyricsCore.escapeHtml(String(line.id ?? ""));
         return `

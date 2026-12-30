@@ -199,8 +199,18 @@
               </div>
             </div>
             <div id="editIssueBar" class="edit-issue-bar" role="status" aria-live="polite" style="display: none;">
-              <span id="editIssueText" class="edit-issue-text"></span>
-              <button id="editNextIssueBtn" class="edit-mini-btn" type="button" title="다음 미해결 오류 줄로 이동">다음 오류 줄</button>
+              <div class="edit-issue-main">
+                <span id="editIssueIcon" class="edit-issue-icon" aria-hidden="true"></span>
+                <span id="editIssueText" class="edit-issue-text"></span>
+              </div>
+              <div class="edit-issue-actions">
+                <button id="editResolveIssueBtn" class="edit-mini-btn edit-icon-btn edit-resolve-btn" type="button" disabled title="선택한 줄 이상 없음 처리 후 다음 오류 줄로 이동" aria-label="선택한 줄 이상 없음">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                </button>
+                <button id="editNextIssueBtn" class="edit-mini-btn edit-icon-btn" type="button" title="다음 오류 줄로 이동" aria-label="다음 오류 줄">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
+                </button>
+              </div>
             </div>
             <div id="editLyricsList" class="edit-lyrics-list">
               <!-- 동적으로 편집 가능한 라인들이 렌더링됨 -->
@@ -243,10 +253,6 @@
                 <button id="editMergeLinesBtn" class="edit-btn small secondary" type="button" disabled title="선택한 줄들을 하나로 병합 (단일 선택 시 다음 줄과 병합)">병합</button>
                 <button id="editDeleteLinesBtn" class="edit-btn small danger" type="button" disabled title="선택한 줄 삭제 (Delete)">삭제</button>
               </div>
-
-              <button id="editResolveIssueBtn" class="edit-btn small accent edit-resolve-issue-btn" type="button" style="display: none;" title="타임스탬프를 바꾸지 않고 선택한 오류 줄을 이상 없음(해결됨)으로 표시합니다">
-                선택 오류 확인 완료
-              </button>
             </div>
 
             <!-- 섹션 2: 곡 전체 싱크 조정 -->

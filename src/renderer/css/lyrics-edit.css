@@ -257,12 +257,12 @@
   justify-content: space-between;
   gap: 10px;
   margin-top: 8px;
-  padding: 7px 12px;
+  padding: 6px 10px 6px 12px;
   border-radius: var(--radius-sm);
   font-size: 0.76rem;
   color: var(--text-primary);
-  background: color-mix(in srgb, var(--status-warning) 13%, var(--surface-panel));
-  border: 1px solid color-mix(in srgb, var(--status-warning) 38%, var(--border-subtle));
+  background: color-mix(in srgb, var(--status-warning) 11%, var(--surface-panel));
+  border: 1px solid color-mix(in srgb, var(--status-warning) 34%, var(--border-subtle));
 }
 
 .edit-issue-bar.resolved {
@@ -270,11 +270,60 @@
   border-color: color-mix(in srgb, var(--accent) 36%, var(--border-subtle));
 }
 
+.edit-issue-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.edit-issue-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--status-warning);
+}
+
+.edit-issue-bar.resolved .edit-issue-icon {
+  color: var(--accent);
+}
+
 .edit-issue-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.edit-issue-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.edit-icon-btn {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edit-resolve-btn:not(:disabled) {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border-subtle));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.edit-resolve-btn:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .edit-line-item.has-issue {
@@ -287,25 +336,32 @@
 }
 
 .edit-line-issue-badge {
-  font-size: 0.68rem;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 10px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1;
+  border-radius: 50%;
   white-space: nowrap;
   flex-shrink: 0;
   background: color-mix(in srgb, var(--status-warning) 18%, transparent);
   color: var(--status-warning);
-  border: 1px solid color-mix(in srgb, var(--status-warning) 40%, transparent);
+  border: 1px solid color-mix(in srgb, var(--status-warning) 42%, transparent);
+}
+
+.edit-line-issue-badge.low {
+  background: color-mix(in srgb, var(--status-warning) 11%, transparent);
+  color: color-mix(in srgb, var(--status-warning) 82%, var(--text-secondary));
+  border-color: color-mix(in srgb, var(--status-warning) 28%, transparent);
 }
 
 .edit-line-issue-badge.resolved {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-}
-
-.edit-resolve-issue-btn {
-  width: 100%;
+  background: transparent;
+  color: color-mix(in srgb, var(--accent) 78%, var(--text-secondary));
+  border-color: transparent;
 }
 
 .edit-line-time {

@@ -64,6 +64,7 @@ function createViewerHarness(initialLyrics = null) {
     "#editMergeLinesBtn": createFakeEl(),
     "#editDeleteLinesBtn": createFakeEl(),
     "#editIssueBar": createFakeEl(),
+    "#editIssueIcon": createFakeEl(),
     "#editIssueText": createFakeEl(),
     "#editNextIssueBtn": createFakeEl(),
     "#editResolveIssueBtn": createFakeEl()
@@ -244,46 +245,49 @@ test("LyricsViewer highlights forced-align issues, jumps between them, resolves 
   h.state.syncReviewed = false;
   h.viewer.renderEditView();
 
-  // Issue bar visible with 2 unresolved issues
+  // Issue bar visible with 2 unresolved issues (icon buttons stay visible, resolve disabled until issue selected)
   assert.equal(h.elements["#editIssueBar"].style.display, "");
   assert.equal(h.elements["#editIssueBar"].classList.contains("resolved"), false);
-  assert.match(h.elements["#editIssueText"].textContent, /미해결 2줄/);
-  assert.doesNotMatch(h.elements["#editIssueText"].textContent, /강제 정렬/);
-  assert.equal(h.elements["#editResolveIssueBtn"].style.display, "none");
+  assert.equal(h.elements["#editIssueText"].textContent, "2줄 남음");
+  assert.match(h.elements["#editIssueIcon"].innerHTML, /<svg/);
+  assert.equal(h.elements["#editResolveIssueBtn"].style.display, "");
+  assert.equal(h.elements["#editResolveIssueBtn"].disabled, true);
+  assert.equal(h.elements["#editNextIssueBtn"].style.display, "");
   assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
   assert.match(h.elements["#editLyricsList"].innerHTML, /has-issue/);
-  assert.match(h.elements["#editLyricsList"].innerHTML, /미정렬/);
-  assert.match(h.elements["#editLyricsList"].innerHTML, /저신뢰/);
+  assert.match(h.elements["#editLyricsList"].innerHTML, /unaligned/);
+  assert.match(h.elements["#editLyricsList"].innerHTML, /edit-line-issue-badge low/);
+  assert.doesNotMatch(h.elements["#editLyricsList"].innerHTML, />미정렬</);
+  assert.doesNotMatch(h.elements["#editLyricsList"].innerHTML, />저신뢰</);
 
   // Jump to first unresolved issue (err1)
   assert.equal(h.viewer.jumpToNextIssueLine(), true);
   assert.equal(h.viewer.selectedEditLineId, "err1");
-  assert.equal(h.elements["#editResolveIssueBtn"].style.display, "");
+  assert.equal(h.elements["#editResolveIssueBtn"].disabled, false);
 
-  // Shifting err1 resolves err1 only -> 1 unresolved remains
-  h.viewer.adjustSelectedLine(0.1);
+  // Confirming err1 resolves err1 and auto-jumps to remaining unresolved issue (err2)
+  assert.equal(h.viewer.markSelectedIssuesResolved(), true);
   assert.equal(h.state.lyrics[1].syncResolved, true);
-  assert.match(h.elements["#editIssueText"].textContent, /미해결 1줄 \(1줄 해결됨\)/);
-  assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
-
-  // Jump wraps/moves to remaining unresolved issue (err2)
-  assert.equal(h.viewer.jumpToNextIssueLine(), true);
   assert.equal(h.viewer.selectedEditLineId, "err2");
+  assert.equal(h.elements["#editIssueText"].textContent, "1줄 남음 · 1줄 완료");
+  assert.equal(h.elements["#editResolveIssueBtn"].disabled, false);
+  assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
+  assert.match(h.elements["#editLyricsList"].innerHTML, /edit-line-issue-badge resolved/);
 
-  // Confirming err2 resolves all issues -> resolved banner & quality cleared
+  // Confirming err2 resolves all issues -> resolved banner, icon buttons hidden & quality cleared
   assert.equal(h.viewer.markSelectedIssuesResolved(), true);
   assert.equal(h.state.lyrics[2].syncResolved, true);
   assert.equal(h.elements["#editIssueBar"].classList.contains("resolved"), true);
-  assert.match(h.elements["#editIssueText"].textContent, /모두 해결됨/);
-  assert.doesNotMatch(h.elements["#editIssueText"].textContent, /강제 정렬/);
+  assert.equal(h.elements["#editIssueText"].textContent, "모두 확인됨 · 저장 시 Y로 반영");
   assert.equal(h.elements["#editNextIssueBtn"].style.display, "none");
+  assert.equal(h.elements["#editResolveIssueBtn"].style.display, "none");
   assert.equal(h.state.lastAlignmentQuality, null);
 
   // Undo reverts err2 back to unresolved
   assert.equal(h.viewer.undo(), true);
   assert.equal(h.state.lyrics[2].syncResolved, undefined);
   assert.equal(h.elements["#editIssueBar"].classList.contains("resolved"), false);
-  assert.match(h.elements["#editIssueText"].textContent, /미해결 1줄/);
+  assert.equal(h.elements["#editIssueText"].textContent, "1줄 남음 · 1줄 완료");
   assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
 });
 
@@ -299,12 +303,12 @@ test("LyricsViewer hides issue bar when deleting all lines and commits pending i
   // Issue bar is shown initially
   assert.equal(h.elements["#editIssueBar"].style.display, "");
 
-  // Delete all lines -> issue bar and resolve button must hide
+  // Delete all lines -> issue bar hides and resolve button is disabled
   h.viewer.selectAllEditLines();
   assert.equal(h.viewer.deleteSelectedLines(), true);
   assert.equal(h.state.lyrics.length, 0);
   assert.equal(h.elements["#editIssueBar"].style.display, "none");
-  assert.equal(h.elements["#editResolveIssueBtn"].style.display, "none");
+  assert.equal(h.elements["#editResolveIssueBtn"].disabled, true);
 
   // Restore via undo, edit time input without blurring, then toggleEditMode(false)
   assert.equal(h.viewer.undo(), true);
