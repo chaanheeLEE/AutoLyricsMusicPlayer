@@ -217,6 +217,7 @@ function updateAlignmentNotice() {
     (trackKey && state.alignmentNoticeDismissedTrackKey === trackKey)
   ) {
     activeNoticeMode = null;
+    if (alignmentNoticeText) alignmentNoticeText.title = "";
     alignmentNoticeBanner.style.display = "none";
     return;
   }
@@ -242,6 +243,9 @@ function updateAlignmentNotice() {
     state.lrclibMissedTrackKey === trackKey &&
     (!Array.isArray(state.embeddedLyricsLines) || state.embeddedLyricsLines.length === 0);
 
+  if (alignmentNoticeText) {
+    alignmentNoticeText.title = "";
+  }
   [noticeVocalRetryBtn, noticeEditPlainBtn, noticeFallbackSttBtn].forEach((btn) => {
     btn?.classList?.remove("notice-action-primary");
   });

@@ -791,6 +791,7 @@ test("renderer smoke: minor (?) forced-align track shows lightweight edit banner
   assert.equal(elementsById.get("trackStatusBadge").className, "track-status-badge minor");
   assert.equal(elementsById.get("alignmentNoticeBanner").className, "alignment-notice-banner notice-minor");
   assert.match(elementsById.get("alignmentNoticeText").textContent, /1줄 싱크 확인 필요 \(8번 줄\)/);
+  assert.match(elementsById.get("alignmentNoticeText").title, /8번 줄/);
   assert.equal(elementsById.get("noticeVocalRetryBtn").style.display, "none");
   assert.equal(elementsById.get("noticeFallbackSttBtn").style.display, "none");
   assert.equal(elementsById.get("noticeEditPlainBtn").textContent, "오류 줄 편집");
@@ -799,4 +800,7 @@ test("renderer smoke: minor (?) forced-align track shows lightweight edit banner
   elementsById.get("noticeEditPlainBtn").click();
   assert.equal(vm.runInContext("state.editMode", context), true);
   assert.equal(vm.runInContext("lyricsViewer.selectedEditLineId", context), "m_8");
+
+  elementsById.get("dismissAlignmentNoticeBtn").click();
+  assert.equal(elementsById.get("alignmentNoticeText").title, "");
 });
