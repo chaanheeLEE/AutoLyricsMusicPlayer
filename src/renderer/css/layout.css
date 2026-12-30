@@ -513,6 +513,20 @@ h2 {
   background: var(--status-warning);
 }
 
+.track-status-badge.minor {
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+}
+
+.track-status-badge.minor::before {
+  content: "?";
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: var(--surface-app);
+  background: var(--text-secondary);
+}
+
 .track-status-badge.warning {
   color: var(--status-warning);
   background: transparent;
@@ -591,6 +605,38 @@ h2 {
   background: color-mix(in srgb, var(--status-warning) 10%, var(--surface-panel));
 }
 
+.alignment-notice-banner.notice-minor {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 10px 8px 12px;
+  border-color: color-mix(in srgb, var(--text-secondary) 32%, var(--border-subtle));
+  background: color-mix(in srgb, var(--text-primary) 4%, var(--surface-panel));
+}
+
+.alignment-notice-banner.notice-minor .alignment-notice-top {
+  display: contents;
+}
+
+.alignment-notice-banner.notice-minor .alignment-notice-main {
+  order: 1;
+  align-items: center;
+  flex: 1 1 180px;
+}
+
+.alignment-notice-banner.notice-minor .alignment-notice-actions {
+  order: 2;
+  padding-left: 0;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.alignment-notice-banner.notice-minor .notice-dismiss-btn {
+  order: 3;
+  margin-top: 0;
+}
+
 .alignment-notice-banner.notice-info {
   border-color: color-mix(in srgb, var(--accent) 40%, var(--border-subtle));
   background: color-mix(in srgb, var(--accent) 8%, var(--surface-panel));
@@ -621,6 +667,11 @@ h2 {
   color: var(--status-warning);
 }
 
+.alignment-notice-banner.notice-minor .alignment-notice-icon {
+  color: var(--text-secondary);
+  margin-top: 0;
+}
+
 .alignment-notice-banner.notice-info .alignment-notice-icon {
   color: var(--accent);
 }
@@ -643,6 +694,13 @@ h2 {
   gap: 6px;
   padding-left: 24px;
   flex-wrap: wrap;
+}
+
+.alignment-notice-actions .edit-btn.small {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 0.76rem;
 }
 
 .alignment-notice-actions .notice-action-primary {

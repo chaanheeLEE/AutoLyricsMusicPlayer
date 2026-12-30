@@ -580,6 +580,12 @@
   color: color-mix(in srgb, var(--status-warning) 78%, var(--text-secondary));
 }
 
+.status-chip.status-minor {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  border-color: color-mix(in srgb, var(--text-secondary) 45%, var(--border-subtle));
+}
+
 .status-chip.status-none {
   color: var(--text-disabled);
 }

@@ -18,12 +18,24 @@ const {
   extractPlainLyricsForForcedAlign,
   buildPlainLyricsPlaceholderLines,
   evaluateForcedAlignmentQuality,
+  summarizeForcedAlignmentIssues,
+  resolveLyricLineIssues,
   formatLowConfidenceNotice,
   describeLyricsBadgeState,
   describeAnalysisButtonsState,
   describeMoreMenuState,
   describeMainCtaState,
-  describeLibraryLyricsStatus
+  describeLibraryLyricsStatus,
+  DEFAULT_SHORTCUTS,
+  formatShortcutLabel,
+  applyShortcutAssignment,
+  generateUniqueEditLineId,
+  shiftSelectedLyricLines,
+  insertLyricLine,
+  splitLyricLine,
+  mergeLyricLines,
+  deleteLyricLines,
+  computeNextSelectionRange
 } = require("../src/shared/lyrics-core");
 
 const lyrics = [
@@ -641,4 +653,370 @@ test("escapeHtml safely handles zero, null/undefined, and HTML special character
   assert.equal(escapeHtml(null), "");
   assert.equal(escapeHtml(undefined), "");
   assert.equal(escapeHtml('"><img src=x onerror=1>'), "&quot;&gt;&lt;img src=x onerror=1&gt;");
+});
+
+test("DEFAULT_SHORTCUTS has unique keys for playback and WASD+QER edit actions and applyShortcutAssignment resolves conflicts", () => {
+  const entries = Object.entries(DEFAULT_SHORTCUTS);
+  assert.equal(entries.length, 16);
+  const codes = entries.map(([, code]) => code);
+  assert.equal(new Set(codes).size, 16);
+  assert.equal(DEFAULT_SHORTCUTS.editPrevLine, "KeyW");
+  assert.equal(DEFAULT_SHORTCUTS.editNextLine, "KeyS");
+  assert.equal(DEFAULT_SHORTCUTS.editSyncDec1, "KeyA");
+  assert.equal(DEFAULT_SHORTCUTS.editSyncInc1, "KeyD");
+  assert.equal(DEFAULT_SHORTCUTS.editSyncDec5, "KeyQ");
+  assert.equal(DEFAULT_SHORTCUTS.editSyncInc5, "KeyE");
+  assert.equal(DEFAULT_SHORTCUTS.editSyncCurrent, "KeyR");
+
+  const base = { ...DEFAULT_SHORTCUTS };
+  const reassigned = applyShortcutAssignment(base, "editSyncDec1", "KeyM");
+  assert.equal(reassigned.assignedKey, "KeyM");
+  assert.equal(reassigned.clearedAction, "toggleMute");
+  assert.equal(reassigned.shortcuts.editSyncDec1, "KeyM");
+  assert.equal(reassigned.shortcuts.toggleMute, "");
+  assert.equal(base.toggleMute, "KeyM");
+
+  const clearedNone = applyShortcutAssignment(reassigned.shortcuts, "editSyncDec1", "None");
+  assert.equal(clearedNone.shortcuts.editSyncDec1, "");
+  assert.equal(clearedNone.clearedAction, null);
+
+  const clearedEmpty = applyShortcutAssignment(base, "editSyncCurrent", "  ");
+  assert.equal(clearedEmpty.shortcuts.editSyncCurrent, "");
+  assert.equal(clearedEmpty.assignedKey, "");
+
+  assert.equal(formatShortcutLabel("KeyM"), "M");
+  assert.equal(formatShortcutLabel("Digit1"), "1");
+  assert.equal(formatShortcutLabel("Numpad1"), "Num 1");
+  assert.equal(formatShortcutLabel("ArrowLeft"), "←");
+  assert.equal(formatShortcutLabel("BracketLeft"), "[");
+  assert.equal(formatShortcutLabel(""), "None");
+  assert.equal(formatShortcutLabel("None"), "None");
+  assert.equal(formatShortcutLabel("F5"), "F5");
+});
+
+test("shiftSelectedLyricLines shifts only selected lines, clamps at zero, and keeps input immutable", () => {
+  const source = [
+    { id: "l1", start: 0.2, end: 1.0, text: "A" },
+    { id: "l2", start: 2.0, end: 3.5, text: "B" },
+    { id: "l3", start: 5.0, end: 6.0, text: "C" }
+  ];
+  const res = shiftSelectedLyricLines(source, new Set(["l1", "l3"]), -0.5);
+  assert.equal(res.movedCount, 2);
+  assert.equal(res.lyrics[0].start, 0);
+  assert.equal(res.lyrics[0].end, 0.5);
+  assert.equal(res.lyrics[1].start, 2.0);
+  assert.equal(res.lyrics[2].start, 4.5);
+  assert.equal(res.lyrics[2].end, 5.5);
+  assert.equal(source[0].start, 0.2);
+
+  const noSelection = shiftSelectedLyricLines(source, [], 0.5);
+  assert.equal(noSelection.movedCount, 0);
+});
+
+test("insertLyricLine handles midpoint, tail, empty lyrics, and unique ID generation", () => {
+  const source = [
+    { id: "edit_001", start: 2.0, end: 4.0, text: "First" },
+    { id: "edit_002", start: 6.0, end: 8.0, text: "Second" }
+  ];
+  assert.equal(generateUniqueEditLineId(source), "edit_003");
+
+  const mid = insertLyricLine(source, "edit_001", { text: "Mid" });
+  assert.equal(mid.insertedIndex, 1);
+  assert.equal(mid.insertedLine.id, "edit_003");
+  assert.equal(mid.insertedLine.start, 4.0);
+  assert.equal(mid.lyrics.length, 3);
+
+  const tail = insertLyricLine(source, null);
+  assert.equal(tail.insertedIndex, 2);
+  assert.equal(tail.insertedLine.start, 7.0);
+
+  const empty = insertLyricLine([], null, { currentTime: 10.5, syncOffset: 0.5 });
+  assert.equal(empty.insertedIndex, 0);
+  assert.equal(empty.insertedLine.start, 10.0);
+});
+
+test("splitLyricLine supports explicit offset, whitespace fallback, hard midpoint, proportional timing, and guards", () => {
+  const source = [
+    { id: "s1", start: 10.0, end: 14.0, text: "hello world again" },
+    { id: "s2", start: 14.0, end: 16.0, text: "다음줄" }
+  ];
+
+  const explicit = splitLyricLine(source, "s1", 5);
+  assert.equal(explicit.ok, true);
+  assert.equal(explicit.firstLine.text, "hello");
+  assert.equal(explicit.secondLine.text, "world again");
+  assert.ok(explicit.secondLine.start > 10.0 && explicit.secondLine.start < 14.0);
+  assert.equal(explicit.firstLine.end, explicit.secondLine.start);
+
+  const autoWs = splitLyricLine(source, "s1", null);
+  assert.equal(autoWs.ok, true);
+  assert.equal(autoWs.firstLine.text, "hello");
+  assert.equal(autoWs.secondLine.text, "world again");
+
+  const noSpace = splitLyricLine([{ id: "ns1", start: 5.0, end: 7.0, text: "가나다라" }], "ns1", null);
+  assert.equal(noSpace.ok, true);
+  assert.equal(noSpace.firstLine.text, "가나");
+  assert.equal(noSpace.secondLine.text, "다라");
+  assert.equal(noSpace.secondLine.start, 6.5);
+
+  assert.equal(splitLyricLine(source, "missing").ok, false);
+  assert.equal(splitLyricLine([{ id: "one", start: 0, end: 1, text: "A" }], "one").ok, false);
+});
+
+test("mergeLyricLines merges multiple lines, auto-merges single line with next, and guards last line", () => {
+  const source = [
+    { id: "m1", start: 1.0, end: 2.0, text: "One" },
+    { id: "m2", start: 2.0, end: 4.0, text: "Two" },
+    { id: "m3", start: 4.0, end: 6.0, text: "Three" }
+  ];
+
+  const multi = mergeLyricLines(source, ["m1", "m3"]);
+  assert.equal(multi.ok, true);
+  assert.equal(multi.mergedCount, 2);
+  assert.equal(multi.mergedLine.start, 1.0);
+  assert.equal(multi.mergedLine.end, 6.0);
+  assert.equal(multi.mergedLine.text, "One Three");
+  assert.equal(multi.lyrics.length, 2);
+
+  const singleNext = mergeLyricLines(source, ["m1"]);
+  assert.equal(singleNext.ok, true);
+  assert.equal(singleNext.mergedCount, 2);
+  assert.equal(singleNext.mergedLine.text, "One Two");
+  assert.equal(singleNext.lyrics.length, 2);
+
+  const lastOnly = mergeLyricLines(source, ["m3"]);
+  assert.equal(lastOnly.ok, false);
+  assert.equal(lastOnly.reason, "need_next_or_multiple");
+});
+
+test("deleteLyricLines deletes single or multiple lines, selects neighbor, and returns null when empty", () => {
+  const source = [
+    { id: "d1", start: 1, end: 2, text: "1" },
+    { id: "d2", start: 2, end: 3, text: "2" },
+    { id: "d3", start: 3, end: 4, text: "3" }
+  ];
+
+  const single = deleteLyricLines(source, ["d2"]);
+  assert.equal(single.deletedCount, 1);
+  assert.equal(single.nextSelectedId, "d3");
+  assert.deepEqual(single.lyrics.map((l) => l.id), ["d1", "d3"]);
+
+  const tail = deleteLyricLines(source, ["d2", "d3"]);
+  assert.equal(tail.deletedCount, 2);
+  assert.equal(tail.nextSelectedId, "d1");
+
+  const all = deleteLyricLines(source, ["d1", "d2", "d3"]);
+  assert.equal(all.deletedCount, 3);
+  assert.equal(all.lyrics.length, 0);
+  assert.equal(all.nextSelectedId, null);
+});
+
+test("computeNextSelectionRange handles single click, Ctrl toggle, and Shift forward/backward range", () => {
+  const source = [
+    { id: "a" },
+    { id: "b" },
+    { id: "c" },
+    { id: "d" }
+  ];
+
+  const single = computeNextSelectionRange(source, ["b", "c"], "b", "d");
+  assert.deepEqual(single, { selectedIds: ["d"], anchorId: "d", primaryId: "d" });
+
+  const ctrlAdd = computeNextSelectionRange(source, ["a"], "a", "c", { ctrlKey: true });
+  assert.deepEqual(ctrlAdd, { selectedIds: ["a", "c"], anchorId: "c", primaryId: "c" });
+
+  const ctrlRemove = computeNextSelectionRange(source, ["a", "c"], "c", "a", { ctrlKey: true });
+  assert.deepEqual(ctrlRemove, { selectedIds: ["c"], anchorId: "c", primaryId: "c" });
+
+  const shiftFwd = computeNextSelectionRange(source, ["b"], "b", "d", { shiftKey: true });
+  assert.deepEqual(shiftFwd, { selectedIds: ["b", "c", "d"], anchorId: "b", primaryId: "d" });
+
+  const shiftBwd = computeNextSelectionRange(source, ["c"], "c", "a", { shiftKey: true });
+  assert.deepEqual(shiftBwd, { selectedIds: ["a", "b", "c"], anchorId: "c", primaryId: "a" });
+});
+
+test("summarizeForcedAlignmentIssues tracks partial vs full resolution and describeLibraryLyricsStatus gates Y until resolved", () => {
+  const lines = [
+    { id: "a", start: 1, end: 2, text: "OK", confidence: 0.9 },
+    { id: "b", start: 3, end: 4, text: "Zero 1", confidence: 0 },
+    { id: "c", start: 5, end: 6, text: "Weak 1", confidence: 0.1 }
+  ];
+
+  // Unresolved -> hasIssues true, 2 unresolved issues (major)
+  const initial = summarizeForcedAlignmentIssues(lines, LYRICS_SOURCE.FORCED_ALIGN, false);
+  assert.equal(initial.hasIssues, true);
+  assert.equal(initial.severity, "major");
+  assert.equal(initial.unresolvedCount, 2);
+  assert.equal(initial.resolvedCount, 0);
+  assert.equal(initial.allResolved, false);
+  assert.deepEqual(initial.unresolvedIds, ["b", "c"]);
+  assert.equal(initial.issueById.b.kind, "unaligned");
+  assert.equal(initial.issueById.c.kind, "low_confidence");
+
+  assert.deepEqual(
+    describeLibraryLyricsStatus({
+      lyricsCount: 3,
+      lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+      isLowConfidence: initial.hasIssues,
+      syncReviewed: false,
+      unresolvedIssueCount: initial.unresolvedCount,
+      issueSeverity: initial.severity
+    }),
+    { kind: "warning", label: "!", tooltip: "싱크 확인 필요 (미해결 2줄)" }
+  );
+
+  // Adjusting one line resolves only that line
+  const shifted = shiftSelectedLyricLines(lines, ["b"], 0.1);
+  assert.equal(shifted.lyrics[1].syncResolved, true);
+  assert.equal(shifted.lyrics[2].syncResolved, undefined);
+
+  const partial = summarizeForcedAlignmentIssues(shifted.lyrics, LYRICS_SOURCE.FORCED_ALIGN, false);
+  assert.equal(partial.hasIssues, true);
+  assert.equal(partial.unresolvedCount, 1);
+  assert.equal(partial.resolvedCount, 1);
+  assert.equal(partial.allResolved, false);
+  assert.deepEqual(
+    describeLibraryLyricsStatus({
+      lyricsCount: 3,
+      lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+      isLowConfidence: partial.hasIssues,
+      syncReviewed: false,
+      unresolvedIssueCount: partial.unresolvedCount
+    }),
+    { kind: "warning", label: "!", tooltip: "싱크 확인 필요 (미해결 1줄)" }
+  );
+
+  // Resolving remaining issue promotes to allResolved & Y
+  const resolved = resolveLyricLineIssues(shifted.lyrics, ["c"]);
+  assert.equal(resolved.resolvedCount, 1);
+  const done = summarizeForcedAlignmentIssues(resolved.lyrics, LYRICS_SOURCE.FORCED_ALIGN, false);
+  assert.equal(done.hasIssues, false);
+  assert.equal(done.unresolvedCount, 0);
+  assert.equal(done.resolvedCount, 2);
+  assert.equal(done.allResolved, true);
+  assert.deepEqual(
+    describeLibraryLyricsStatus({
+      lyricsCount: 3,
+      lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+      isLowConfidence: done.hasIssues,
+      syncReviewed: false,
+      unresolvedIssueCount: done.unresolvedCount
+    }),
+    { kind: "synced", label: "Y", tooltip: "싱크 완료" }
+  );
+});
+
+test("summarizeForcedAlignmentIssues avoids permanent ! deadlock when low_average_confidence lines are in 0.25..0.29", () => {
+  const lines = [
+    { id: "l1", start: 1, end: 2, text: "A", confidence: 0.28 },
+    { id: "l2", start: 3, end: 4, text: "B", confidence: 0.28 },
+    { id: "l3", start: 5, end: 6, text: "C", confidence: 0.28 }
+  ];
+
+  const initial = summarizeForcedAlignmentIssues(lines, LYRICS_SOURCE.FORCED_ALIGN, false);
+  assert.equal(initial.hasIssues, true);
+  assert.equal(initial.unresolvedCount, 3);
+  assert.equal(initial.allResolved, false);
+  assert.deepEqual(initial.unresolvedIds, ["l1", "l2", "l3"]);
+  assert.equal(initial.issueById.l1.kind, "low_confidence");
+
+  // Shifting l1 resolves it; resolving l2 and l3 clears the warning completely
+  const shifted = shiftSelectedLyricLines(lines, ["l1"], 0.1);
+  assert.equal(shifted.lyrics[0].syncResolved, true);
+  const partial = summarizeForcedAlignmentIssues(shifted.lyrics, LYRICS_SOURCE.FORCED_ALIGN, false);
+  assert.equal(partial.hasIssues, true);
+  assert.equal(partial.unresolvedCount, 2);
+
+  const resolved = resolveLyricLineIssues(shifted.lyrics, ["l2", "l3"]);
+  assert.equal(resolved.resolvedCount, 2);
+  const done = summarizeForcedAlignmentIssues(resolved.lyrics, LYRICS_SOURCE.FORCED_ALIGN, false);
+  assert.equal(done.hasIssues, false);
+  assert.equal(done.severity, "none");
+  assert.equal(done.unresolvedCount, 0);
+  assert.equal(done.allResolved, true);
+});
+
+test("summarizeForcedAlignmentIssues classifies sparse zero-confidence lines as minor (?) and major otherwise", () => {
+  const minorLines = Array.from({ length: 10 }, (_, idx) => ({
+    id: `m${idx + 1}`,
+    start: idx * 10 + 1,
+    end: idx * 10 + 5,
+    text: `Line ${idx + 1}`,
+    confidence: idx === 9 ? 0 : 0.9
+  }));
+  const minor = summarizeForcedAlignmentIssues(minorLines, LYRICS_SOURCE.FORCED_ALIGN, false);
+  assert.equal(minor.hasIssues, true);
+  assert.equal(minor.severity, "minor");
+  assert.equal(minor.unresolvedCount, 1);
+  assert.equal(minor.quality?.severity, "minor");
+  assert.deepEqual(
+    describeLibraryLyricsStatus({
+      lyricsCount: 10,
+      lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+      isLowConfidence: minor.hasIssues,
+      syncReviewed: false,
+      unresolvedIssueCount: minor.unresolvedCount,
+      issueSeverity: minor.severity
+    }),
+    { kind: "minor", label: "?", tooltip: "일부 줄 확인 필요 (미해결 1줄)" }
+  );
+  assert.deepEqual(
+    describeLyricsBadgeState({
+      hasTrack: true,
+      lyricsCount: 10,
+      lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+      isLowConfidence: true,
+      issueSeverity: "minor",
+      unresolvedIssueCount: 1
+    }),
+    { text: "일부 확인 필요 (1줄)", variant: "minor" }
+  );
+  assert.match(formatLowConfidenceNotice(minor.quality), /1줄 싱크 확인 필요 \(10번 줄\)/);
+});
+
+test("lyrics-core edit ops guard unchanged zero-clamp, equal-start ordering, and UTF-16 surrogate pairs", () => {
+  // 1. Shifting start=0, end=0 by -0.1 leaves timestamps unchanged -> must NOT mark syncResolved
+  const clampedZero = shiftSelectedLyricLines(
+    [{ id: "z1", start: 0, end: 0, text: "Zero", confidence: 0 }],
+    ["z1"],
+    -0.1
+  );
+  assert.equal(clampedZero.lyrics[0].start, 0);
+  assert.equal(clampedZero.lyrics[0].end, 0);
+  assert.equal(clampedZero.lyrics[0].syncResolved, undefined);
+
+  // 2. Inserting between two lines with equal start keeps inserted start <= next.start
+  const equalInsert = insertLyricLine(
+    [
+      { id: "a", start: 5.0, end: 5.0, text: "A" },
+      { id: "b", start: 5.0, end: 5.0, text: "B" }
+    ],
+    "a",
+    { text: "C" }
+  );
+  assert.equal(equalInsert.insertedLine.start, 5.0);
+
+  // 3. Auto-splitting emoji text keeps surrogate pairs intact and keeps ABCD midpoint
+  const emojiSplit = splitLyricLine([{ id: "e1", start: 1, end: 2, text: "A😀B" }], "e1");
+  assert.equal(emojiSplit.ok, true);
+  assert.equal(emojiSplit.firstLine.text, "A");
+  assert.equal(emojiSplit.secondLine.text, "😀B");
+
+  const asciiSplit = splitLyricLine([{ id: "a1", start: 1, end: 2, text: "ABCD" }], "a1");
+  assert.equal(asciiSplit.ok, true);
+  assert.equal(asciiSplit.firstLine.text, "AB");
+  assert.equal(asciiSplit.secondLine.text, "CD");
+
+  assert.equal(splitLyricLine([{ id: "s1", start: 1, end: 2, text: "😀" }], "s1").ok, false);
+
+  // 4. Splitting a line whose nextLine has equal start does not jump +1.5s past nextLine
+  const equalSplit = splitLyricLine(
+    [
+      { id: "x1", start: 5.0, end: 5.0, text: "hello world" },
+      { id: "x2", start: 5.0, end: 5.0, text: "next" }
+    ],
+    "x1"
+  );
+  assert.equal(equalSplit.ok, true);
+  assert.equal(equalSplit.secondLine.start, 5.0);
 });

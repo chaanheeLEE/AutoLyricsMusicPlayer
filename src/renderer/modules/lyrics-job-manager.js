@@ -601,9 +601,10 @@
           }
           this.state.lyrics = result.lyrics;
           this.state.lyricsSource = resolvedSource;
+          this.lyricsViewer?.clearEditHistory?.();
 
           const alignmentQuality = resolvedSource === "forced_align"
-            ? (result.alignmentQuality || this.lyricsCore?.evaluateForcedAlignmentQuality?.(result.lyrics) || null)
+            ? this.lyricsCore.summarizeForcedAlignmentIssues(result.lyrics, "forced_align", false).quality
             : null;
           this.state.lastAlignmentQuality = alignmentQuality;
           this.state.lrclibMissedTrackKey = (resolvedSource === "whisper" && result?.lrclibMissed && !skipForcedAlign)
@@ -638,7 +639,11 @@
           if (resolvedSource === "forced_align") {
             this.state.alignSuggestedTrackKey = null;
             if (alignmentQuality?.isLowConfidence) {
-              this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · 정확도 확인 필요)`);
+              if (alignmentQuality.severity === "minor") {
+                this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · ${alignmentQuality.unresolvedIssueCount || 1}줄 확인 권장)`);
+              } else {
+                this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · 정확도 확인 필요)`);
+              }
             } else {
               const sourceLabel = this.lyricsCore?.resolvePlainLyricsSourceLabel
                 ? this.lyricsCore.resolvePlainLyricsSourceLabel(persistedPlain.source)
@@ -846,6 +851,7 @@
           }
           this.state.lyrics = result.lyrics;
           this.state.lyricsSource = result.warning === "fallback_to_whisper" ? "whisper" : "gemini_align";
+          this.lyricsViewer?.clearEditHistory?.();
           this.lyricsViewer?.setOffset?.(0, { silent: true });
 
           if (result.warning === "fallback_to_whisper") {
@@ -1095,11 +1101,11 @@
             res.officialLyricsLines,
             lrclibCachedSource
           );
-          const quality =
-            res.alignmentQuality ||
-            (this.lyricsCore?.evaluateForcedAlignmentQuality
-              ? this.lyricsCore.evaluateForcedAlignmentQuality(res.lyrics)
-              : null);
+          const quality = this.lyricsCore.summarizeForcedAlignmentIssues(
+            res.lyrics,
+            forcedAlignSource,
+            false
+          ).quality;
 
           const saved = await this._saveBackgroundResult(
             targetTrack,
@@ -1124,6 +1130,7 @@
 
           if (Boolean(targetTrack.cacheKey && this.state.track?.cacheKey === targetTrack.cacheKey) && !this.state.editMode) {
             this.state.lyrics = res.lyrics;
+            this.lyricsViewer?.clearEditHistory?.();
             this.state.syncOffset = 0;
             this.state.lyricsSource = forcedAlignSource;
             this.state.embeddedLyricsLines = persistedPlain.lines;

@@ -29,7 +29,7 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
   - `ipc/`: `channels.js` 및 도메인별 핸들러 (`track-ipc.js`, `lyrics-ipc.js`, `transcription-ipc.js`, `models-ipc.js`, `window-settings-ipc.js`)
   - `helpers/`: `cache-manager.js`, `settings-manager.js`, `media-helper.js`, `download-helper.js`, `lyrics-aligner.js`
   - `services/`: Python(`transcribe.py`, `forced_aligner.py`, `vocal_separator.py`), `transcription-worker.js`, `model-manager.js`, `cuda-manager.js`, `vocal-model-manager.js`, `gemini-service.js`, `gemini-prompts.js`, `lyrics-sources.js`, `lyrics-tagger.js`, `lyrics-scraper.js`
-- **`src/shared/lyrics-core.js`**: 순수 비즈니스 로직·출처 상수(`LYRICS_SOURCE`)·상태/버튼 기술자(`describeLyricsBadgeState`, `describeAnalysisButtonsState`, `describeMainCtaState`)·LRC/VTT 직렬화(`clampTime`, `adjustTimestamp`) 일원화 모듈. Renderer와 Node 테스트가 공유하므로 중복 구현하지 마십시오.
+- **`src/shared/lyrics-core.js`**: 순수 비즈니스 로직·출처 상수(`LYRICS_SOURCE`)·상태/버튼 기술자·강제 정렬 오류 요약(`summarizeForcedAlignmentIssues`)·가사 편집 순수 연산·기본 단축키(`DEFAULT_SHORTCUTS`)·LRC/VTT 직렬화 일원화 모듈. Renderer와 Node 테스트가 공유하므로 중복 구현하지 마십시오.
 - **`src/renderer/`**:
   - `index.html`, `app.js`, `floating.html`, `floating.js`
   - `modules/`: `player-controller.js`, `shell-controls.js`, `track-controller.js`, `playlist-manager.js`, `lyrics-viewer.js`, `lyrics-job-manager.js`, `plain-lyrics-modal.js`, `embed-manager.js`, `model-settings-panel.js`, `settings-view.js`, `onboarding-manager.js`
@@ -68,7 +68,7 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
 - **진입점 단일화 & 컨트롤 일관성**: `가사 편집`(`#navEditLyricsBtn`), `+ 음악 추가` 등 글로벌 헤더에 있는 주요 액션은 하위 뷰 툴바에 중복 배치하지 않으며, 라이브러리·대기열처럼 동일 목록을 공유하는 뷰는 정렬 기본값(`추가된 순`), 옵션 라벨, 버튼 명칭(`비우기`) 및 선택 상태를 일치시킵니다. 동기화 완료 상태의 앨범 하단은 상태 배지 + `···` 상단 행(`.track-status-row`)만 유지합니다.
 - **레이아웃 안정성 & 보더 고정**: 버튼·상태 칩·카운트 배지에는 `white-space: nowrap; flex-shrink: 0`을 적용해 보더 형태 변형을 방지합니다. 1줄 툴바는 `flex-wrap: nowrap`과 가변 검색창(`clamp`, `min-width: 0`)으로 우측 대기열(`Up next`)이 열린 좁은 폭에서도 두 줄로 불어나지 않게 유지하며, 다열 테이블은 `table-layout: fixed`로 상태·작업 열을 고정하고 가변 텍스트 열에만 말줄임(`ellipsis`)을 적용합니다.
 - **배너 2층 구조 & 단일 강조**: 문구와 버튼이 2개 이상 함께 놓이는 배너는 1층(아이콘·가로 전체 문구·우측 끝 닫기 `×`) / 2층(액션 버튼 좌측 정렬) 구조로 배치하고, 우선 액션 1개만 저채도 액센트 톤으로 강조합니다.
-- **저채도 톤·간결 칩 & 상태 지속성**: 컨트롤 아이콘은 `currentColor` 단색 SVG와 네이티브 `<dialog>`/`<details>`를 사용합니다. 반복 목록의 상태 칩은 `(N줄)` 없이 컴팩트 3단계 표기(`Y` 완료 / `!` 확인 필요 / `N` 미완료 + 상세 툴팁)를 사용하고, 무채색 명도 차이 + 저채도 2색(`--accent`, `--status-warning`)을 `variables.css` 토큰·`color-mix()`로 표현합니다. `싱크 확인 필요` 같은 경고 상태는 곡 재방문·재시작 시에도 유지하고 사용자가 `가사 편집` 완료 또는 재분석 시에만 해제합니다.
+- **저채도 톤·간결 칩 & 상태 지속성**: 컨트롤 아이콘은 `currentColor` 단색 SVG와 네이티브 `<dialog>`/`<details>`를 사용합니다. 반복 목록의 상태 칩은 `(N줄)` 없이 컴팩트 4단계 표기(`Y` 완료 / `?` 일부 확인 필요 / `!` 전반 확인 필요 / `N` 미완료 + 상세 툴팁)를 사용하고, 무채색 명도 차이 + 저채도 2색(`--accent`, `--status-warning`)을 `variables.css` 토큰·`color-mix()`로 표현합니다. `싱크 확인 필요` 같은 경고 상태는 곡 재방문·재시작 시에도 유지하고, 사용자가 `가사 편집`에서 미해결 오류 줄을 모두 해결(`syncResolved`)해 저장하거나 재분석할 때만 `Y`로 해제합니다.
 
 ---
 
@@ -97,7 +97,7 @@ Electron 기반 데스크톱 싱크 가사 뮤직 플레이어 **ALP (Auto Lyric
 
 | 작업 유형 / 트리거 | 읽어야 할 파일 | 핵심 내용 |
 | :--- | :--- | :--- |
-| **작업 현황·로드맵·백로그** | [docs/todo.md](docs/todo.md) | 버전 로드맵(`v1.2.3`~`v1.5.0`) 및 백로그 |
+| **작업 현황·로드맵·백로그** | [docs/todo.md](docs/todo.md) | 버전 로드맵(`v1.3.0`~`v1.6.0`) 및 백로그 |
 | **프로세스·IPC·파이프라인 구조** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 프로세스 구성, IPC 채널 맵, 가사 파이프라인, 저장 데이터 개요 |
 | **아키텍처 결정(ADR)** | [docs/DECISIONS.md](docs/DECISIONS.md) | 변경 불가 기술·구조 결정 및 ADR 템플릿 |
 | **동기화 정확도 벤치마크·정렬 ADR** | [docs/sync-benchmark.md](docs/sync-benchmark.md) | 6트랙 골든 셋·실패 곡셋 정량 지표 및 정렬 ADR-01~05 |

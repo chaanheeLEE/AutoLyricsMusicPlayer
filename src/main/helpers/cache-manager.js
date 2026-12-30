@@ -7,7 +7,7 @@ const {
   LYRICS_SOURCE,
   isEmbeddedAudioSource,
   isPlainOnlyLyricsSource,
-  evaluateForcedAlignmentQuality,
+  summarizeForcedAlignmentIssues,
   describeLibraryLyricsStatus
 } = require("../../shared/lyrics-core");
 
@@ -245,19 +245,19 @@ async function getLyricsCacheStatuses(cacheKeys) {
       const lyricsSource = cached.metadata?.source || null;
       const plainLyricsCount = Array.isArray(cached.embeddedPlainLyrics) ? cached.embeddedPlainLyrics.length : 0;
       const syncReviewed = Boolean(cached.syncReviewed);
-      const isLowConfidence =
-        lyricsSource === LYRICS_SOURCE.FORCED_ALIGN &&
-        !syncReviewed &&
-        lyrics.length > 0
-          ? Boolean(evaluateForcedAlignmentQuality(lyrics).isLowConfidence)
-          : false;
+      const issueSummary =
+        lyricsSource === LYRICS_SOURCE.FORCED_ALIGN && !syncReviewed && lyrics.length > 0
+          ? summarizeForcedAlignmentIssues(lyrics, lyricsSource, syncReviewed)
+          : null;
 
       statuses[cacheKey] = describeLibraryLyricsStatus({
         lyricsCount: lyrics.length,
         lyricsSource,
         plainLyricsCount,
-        isLowConfidence,
-        syncReviewed
+        isLowConfidence: Boolean(issueSummary?.hasIssues),
+        syncReviewed,
+        unresolvedIssueCount: issueSummary?.unresolvedCount || 0,
+        issueSeverity: issueSummary?.severity || "none"
       });
     })
   );

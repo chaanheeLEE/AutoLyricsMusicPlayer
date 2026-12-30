@@ -130,6 +130,20 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
     elementsById.set(id, createVirtualElement(id));
   }
 
+  // Parse shortcut capture buttons (`class="shortcut-capture-btn"` + `data-action="..."`)
+  const shortcutCaptureBtns = [];
+  for (const m of html.matchAll(/<button\b[^>]*class=["'][^"']*shortcut-capture-btn[^"']*["'][^>]*>/gi)) {
+    const tag = m[0];
+    const idMatch = tag.match(/\bid=["']([^"']+)["']/i);
+    const actionMatch = tag.match(/\bdata-action=["']([^"']+)["']/i);
+    const el = idMatch ? elementsById.get(idMatch[1]) : null;
+    if (el) {
+      el.classList.add("shortcut-capture-btn");
+      if (actionMatch) el.dataset.action = actionMatch[1];
+      shortcutCaptureBtns.push(el);
+    }
+  }
+
   // Known special element defaults matching index.html
   const volumeBar = elementsById.get("volumeBar");
   volumeBar.value = "0.85";
@@ -177,9 +191,21 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
       if (selector.startsWith("#")) {
         return elementsById.get(selector.slice(1)) || null;
       }
+      if (selector === ".shortcut-capture-btn.capturing") {
+        return shortcutCaptureBtns.find((b) => b.classList.contains("capturing")) || null;
+      }
+      const actionSelMatch = selector.match(/^\.shortcut-capture-btn\[data-action="([^"]+)"\]$/);
+      if (actionSelMatch) {
+        return shortcutCaptureBtns.find((b) => b.dataset.action === actionSelMatch[1]) || null;
+      }
       return null;
     },
-    querySelectorAll: () => [],
+    querySelectorAll: (selector) => {
+      if (selector === ".shortcut-capture-btn") {
+        return shortcutCaptureBtns;
+      }
+      return [];
+    },
     createElement: (tag) => createVirtualElement("", { tagName: String(tag || "div").toUpperCase() }),
     addEventListener: (type, fn) => {
       if (!docListeners.has(type)) docListeners.set(type, []);
@@ -196,6 +222,8 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
 
   const ipcCalls = {
     loadCachedLyrics: [],
+    saveCachedLyrics: [],
+    deleteTrackCache: [],
     toggleFloating: [],
     checkTrackExists: [],
     previewFloatingVisuals: [],
@@ -232,8 +260,14 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
       ipcCalls.loadCachedLyrics.push(track?.cacheKey || track?.path);
       return cachedByKey[track?.cacheKey] ?? null;
     },
-    saveCachedLyrics: async () => ({ ok: true }),
-    deleteTrackCache: async () => ({ ok: true }),
+    saveCachedLyrics: async (payload) => {
+      ipcCalls.saveCachedLyrics.push(payload);
+      return { ok: true };
+    },
+    deleteTrackCache: async (track) => {
+      ipcCalls.deleteTrackCache.push(track?.cacheKey || track?.path);
+      return { ok: true };
+    },
     exportLyrics: async () => ({ ok: true }),
     embedLyricsToFile: async () => ({ ok: true }),
     toggleFloating: async (next) => {
@@ -334,7 +368,7 @@ function bootRendererApp({ localStorageSeed = {}, settingsOverride = {}, cachedB
     vm.runInContext(code, context, { filename: relSrc });
   }
 
-  return { context, elementsById, doc, localStorage, ipcCalls };
+  return { context, elementsById, doc, docListeners, localStorage, ipcCalls };
 }
 
 test("renderer smoke: real app.js boots, restores volume & cached lyrics, activates floating button, and handles menu actions", async () => {
@@ -588,4 +622,274 @@ test("renderer smoke: dev batch forced-align button is hidden in production and 
   const devBoot = bootRendererApp({ isDevMode: true });
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(devBoot.elementsById.get("devBatchAlignBtn").style.display, "");
+});
+
+test("renderer smoke: shortcut capture resolves duplicate conflicts, ignores modifiers, cancels on tab switch, unassigns on Backspace, cancels on Escape, and restores defaults", async () => {
+  const { elementsById, docListeners } = bootRendererApp();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  const dialog = elementsById.get("settingsDialog");
+  dialog.open = true;
+  elementsById.get("tabShortcutsBtn").click();
+
+  const dec1Btn = elementsById.get("btnShortcutEditSyncDec1");
+  const muteBtn = elementsById.get("btnShortcutToggleMute");
+  const syncCurBtn = elementsById.get("btnShortcutEditSyncCurrent");
+  const resetBtn = elementsById.get("resetShortcutsBtn");
+  const notice = elementsById.get("shortcutConflictNotice");
+
+  const fireKey = (code) => {
+    const ev = { code, preventDefault: () => {}, stopPropagation: () => {} };
+    for (const fn of docListeners.get("keydown") || []) {
+      fn(ev);
+    }
+  };
+
+  assert.equal(dec1Btn.textContent, "A");
+  assert.equal(dec1Btn.title, "A (KeyA)");
+  assert.equal(muteBtn.textContent, "M");
+  assert.equal(muteBtn.title, "M (KeyM)");
+  assert.equal(syncCurBtn.textContent, "R");
+
+  // 1. Modifier-only key is ignored while waiting
+  dec1Btn.click();
+  assert.equal(dec1Btn.textContent, "키 입력 대기 중...");
+  fireKey("ShiftLeft");
+  assert.equal(dec1Btn.classList.contains("capturing"), true);
+
+  // 1b. Switching away from Shortcuts tab cancels capture and prevents intercepting keys
+  elementsById.get("tabAppBtn").click();
+  assert.equal(dec1Btn.classList.contains("capturing"), false);
+  assert.equal(dec1Btn.textContent, "A");
+  fireKey("KeyK");
+  assert.equal(dec1Btn.textContent, "A");
+  elementsById.get("tabShortcutsBtn").click();
+  dec1Btn.click();
+
+  // 2. Duplicate key (KeyM used by toggleMute) reassigns and unassigns previous action with inline notice
+  fireKey("KeyM");
+  assert.equal(dec1Btn.textContent, "M");
+  assert.equal(dec1Btn.title, "M (KeyM)");
+  assert.equal(dec1Btn.classList.contains("capturing"), false);
+  assert.equal(muteBtn.textContent, "None");
+  assert.equal(muteBtn.classList.contains("is-unassigned"), true);
+  assert.equal(notice.style.display, "");
+  assert.match(notice.textContent, /M 키는/);
+  assert.match(notice.textContent, /음소거 토글/);
+
+  // 3. Backspace unassigns the shortcut
+  syncCurBtn.click();
+  fireKey("Backspace");
+  assert.equal(syncCurBtn.textContent, "None");
+  assert.equal(syncCurBtn.classList.contains("is-unassigned"), true);
+  assert.match(notice.textContent, /해제/);
+
+  // 4. Escape cancels capture without changing assigned key
+  dec1Btn.click();
+  fireKey("Escape");
+  assert.equal(dec1Btn.textContent, "M");
+  assert.equal(dec1Btn.classList.contains("capturing"), false);
+
+  // 4b. Reserved Delete key is rejected with inline notice
+  dec1Btn.click();
+  fireKey("Delete");
+  assert.equal(dec1Btn.textContent, "M");
+  assert.equal(dec1Btn.classList.contains("capturing"), false);
+  assert.match(notice.textContent, /Delete 키는/);
+
+  // 5. Reset button restores all defaults including WASD+QER
+  resetBtn.click();
+  assert.equal(dec1Btn.textContent, "A");
+  assert.equal(muteBtn.textContent, "M");
+  assert.equal(muteBtn.classList.contains("is-unassigned"), false);
+  assert.equal(syncCurBtn.textContent, "R");
+  assert.equal(elementsById.get("btnShortcutEditPrevLine").textContent, "W");
+  assert.equal(elementsById.get("btnShortcutEditNextLine").textContent, "S");
+  assert.equal(elementsById.get("btnShortcutEditSyncDec5").textContent, "Q");
+  assert.equal(elementsById.get("btnShortcutEditSyncInc5").textContent, "E");
+  assert.equal(elementsById.get("btnShortcutEditSyncInc1").textContent, "D");
+  assert.match(notice.textContent, /기본값으로 복원/);
+});
+
+test("renderer smoke: editing already syncReviewed track keeps Y and deleting all lines deletes cache", async () => {
+  const track = {
+    cacheKey: "trk-reviewed",
+    path: "C:\\music\\reviewed.mp3",
+    url: "file:///C:/music/reviewed.mp3",
+    title: "Reviewed Song",
+    artist: "Tester",
+    duration: 180,
+    metadataLoaded: true
+  };
+  const { context, elementsById, ipcCalls } = bootRendererApp({
+    localStorageSeed: {
+      playlist: JSON.stringify([track]),
+      playlist_index: "0"
+    },
+    cachedByKey: {
+      "trk-reviewed": {
+        lyrics: [
+          { id: "l1", start: 1, end: 3, text: "Line 1", confidence: 0.9 },
+          { id: "l2", start: 4, end: 6, text: "Legacy zero", confidence: 0 }
+        ],
+        syncOffset: 0,
+        syncReviewed: true,
+        metadata: { source: "forced_align" }
+      }
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  // Re-editing and saving an already reviewed track preserves syncReviewed=true (Y)
+  assert.equal(elementsById.get("trackStatusBadge").textContent, "싱크 완료 (2줄)");
+  elementsById.get("navEditLyricsBtn").click();
+  elementsById.get("saveEditBtn").click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  const lastSave = ipcCalls.saveCachedLyrics.at(-1);
+  assert.equal(lastSave?.syncReviewed, true);
+  assert.equal(elementsById.get("trackStatusBadge").textContent, "싱크 완료 (2줄)");
+
+  // Deleting all lines in edit mode and saving triggers cache deletion and resets lyrics state
+  elementsById.get("navEditLyricsBtn").click();
+  vm.runInContext("lyricsViewer.selectAllEditLines(); lyricsViewer.deleteSelectedLines();", context);
+  elementsById.get("saveEditBtn").click();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  assert.deepEqual(ipcCalls.deleteTrackCache, ["trk-reviewed"]);
+  assert.equal(elementsById.get("trackStatusBadge").textContent, "가사 없음");
+  assert.match(elementsById.get("trackStatus").textContent, /가사 캐시 삭제됨/);
+});
+
+test("renderer smoke: minor (?) forced-align track shows lightweight edit banner, renders status-minor chip, and selects line 1 issue first", async () => {
+  const track = {
+    cacheKey: "trk-minor",
+    path: "C:\\music\\minor.mp3",
+    url: "file:///C:/music/minor.mp3",
+    title: "Minor Song",
+    artist: "Tester",
+    duration: 180,
+    metadataLoaded: true
+  };
+  const lyrics = Array.from({ length: 12 }, (_, idx) => ({
+    id: `m_${idx + 1}`,
+    start: idx * 10 + 1,
+    end: idx * 10 + 5,
+    text: `Line ${idx + 1}`,
+    confidence: idx === 0 || idx === 7 ? 0 : 0.9
+  }));
+  const { context, elementsById } = bootRendererApp({
+    localStorageSeed: {
+      playlist: JSON.stringify([track]),
+      playlist_index: "0"
+    },
+    cachedByKey: {
+      "trk-minor": {
+        lyrics,
+        syncOffset: 0,
+        syncReviewed: false,
+        metadata: { source: "forced_align" }
+      }
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  assert.equal(elementsById.get("trackStatusBadge").textContent, "일부 확인 필요 (2줄)");
+  assert.equal(elementsById.get("trackStatusBadge").className, "track-status-badge minor");
+  assert.equal(elementsById.get("alignmentNoticeBanner").className, "alignment-notice-banner notice-minor");
+  assert.match(elementsById.get("alignmentNoticeText").textContent, /2줄 싱크 확인 필요 \(8번 줄\)/);
+  assert.match(elementsById.get("alignmentNoticeText").title, /8번 줄/);
+  assert.equal(elementsById.get("noticeVocalRetryBtn").style.display, "none");
+  assert.equal(elementsById.get("noticeFallbackSttBtn").style.display, "none");
+  assert.equal(elementsById.get("noticeEditPlainBtn").textContent, "오류 줄 편집");
+  assert.equal(elementsById.get("mainPrimaryCtaBtn").style.display, "none");
+
+  // Library table must render status-minor class (not downgraded to status-none)
+  vm.runInContext("playlist.renderLibraryTable();", context);
+  assert.match(elementsById.get("libraryTableBody").innerHTML, /status-chip status-minor/);
+
+  elementsById.get("noticeEditPlainBtn").click();
+  assert.equal(vm.runInContext("state.editMode", context), true);
+  assert.equal(vm.runInContext("lyricsViewer.selectedEditLineId", context), "m_1");
+
+  elementsById.get("dismissAlignmentNoticeBtn").click();
+  assert.equal(elementsById.get("alignmentNoticeText").title, "");
+});
+
+test("renderer smoke: unedited save on plain-only track keeps cache and stale delete does not wipe new edits", async () => {
+  const plainTrack = {
+    cacheKey: "trk-plain-only",
+    path: "C:\\music\\plain.mp3",
+    url: "file:///C:/music/plain.mp3",
+    title: "Plain Only",
+    artist: "Tester",
+    duration: 180,
+    metadataLoaded: true
+  };
+  const plainBoot = bootRendererApp({
+    localStorageSeed: {
+      playlist: JSON.stringify([plainTrack]),
+      playlist_index: "0"
+    },
+    cachedByKey: {
+      "trk-plain-only": {
+        lyrics: [
+          { id: "p1", start: 0, end: 0, text: "Plain 1" },
+          { id: "p2", start: 0, end: 0, text: "Plain 2" }
+        ],
+        embeddedPlainLyrics: ["Plain 1", "Plain 2"],
+        plainLyricsSource: "user_plain",
+        metadata: { source: "user_plain" }
+      }
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  plainBoot.elementsById.get("navEditLyricsBtn").click();
+  plainBoot.elementsById.get("saveEditBtn").click();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(plainBoot.ipcCalls.deleteTrackCache, []);
+
+  // Pending delete resolving after a follow-up edit on the same track must not wipe offset/source
+  const syncTrack = {
+    cacheKey: "trk-race-del",
+    path: "C:\\music\\race.mp3",
+    url: "file:///C:/music/race.mp3",
+    title: "Race Song",
+    artist: "Tester",
+    duration: 180,
+    metadataLoaded: true
+  };
+  const raceBoot = bootRendererApp({
+    localStorageSeed: {
+      playlist: JSON.stringify([syncTrack]),
+      playlist_index: "0"
+    },
+    cachedByKey: {
+      "trk-race-del": {
+        lyrics: [{ id: "r1", start: 1, end: 2, text: "Line 1" }],
+        syncOffset: 0,
+        metadata: { source: "whisper" }
+      }
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  vm.runInContext(`
+    var __resolveDel;
+    window.lyricsPlayer.deleteTrackCache = () => new Promise((r) => { __resolveDel = r; });
+    lyricsViewer.toggleEditMode(true);
+    lyricsViewer.selectAllEditLines();
+    lyricsViewer.deleteSelectedLines();
+    lyricsViewer.toggleEditMode(false);
+    lyricsViewer.toggleEditMode(true);
+    lyricsViewer.addEditLine();
+    lyricsViewer.setOffset(2);
+    state.lyricsSource = "forced_align";
+    __resolveDel({ ok: true });
+  `, raceBoot.context);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  assert.equal(vm.runInContext("state.syncOffset", raceBoot.context), 2);
+  assert.equal(vm.runInContext("state.lyricsSource", raceBoot.context), "forced_align");
 });

@@ -143,6 +143,54 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.edit-list-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.edit-mini-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.edit-mini-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+.edit-mini-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.edit-selection-pill {
+  font-size: 0.7rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
+  color: var(--accent);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .edit-col-labels {
@@ -163,6 +211,9 @@
 .edit-subtext {
   font-size: 0.72rem;
   color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .edit-lyrics-list {
@@ -194,6 +245,118 @@
 
 .edit-line-item.selected {
   background: var(--surface-selected);
+}
+
+.edit-line-item.selected-primary {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.edit-issue-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 6px 10px 6px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.76rem;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--status-warning) 11%, var(--surface-panel));
+  border: 1px solid color-mix(in srgb, var(--status-warning) 34%, var(--border-subtle));
+}
+
+.edit-issue-bar.resolved {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--border-subtle));
+}
+
+.edit-issue-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.edit-issue-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--status-warning);
+}
+
+.edit-issue-bar.resolved .edit-issue-icon {
+  color: var(--accent);
+}
+
+.edit-issue-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.edit-issue-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.edit-icon-btn {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edit-resolve-btn:not(:disabled) {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border-subtle));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.edit-resolve-btn:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.edit-line-item.has-issue {
+  background: color-mix(in srgb, var(--status-warning) 9%, transparent);
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--status-warning) 78%, transparent);
+}
+
+.edit-line-item.has-issue.selected {
+  background: color-mix(in srgb, var(--status-warning) 16%, var(--surface-selected));
+}
+
+.edit-line-issue-badge {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  background: transparent;
+  color: var(--status-warning);
+  border: none;
+}
+
+.edit-line-issue-badge.low {
+  color: color-mix(in srgb, var(--status-warning) 78%, var(--text-secondary));
+}
+
+.edit-line-issue-badge.resolved {
+  color: color-mix(in srgb, var(--accent) 78%, var(--text-secondary));
 }
 
 .edit-line-time {
@@ -384,6 +547,7 @@
   gap: 6px;
   transition: all 120ms ease;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .edit-btn:hover:not(:disabled) {

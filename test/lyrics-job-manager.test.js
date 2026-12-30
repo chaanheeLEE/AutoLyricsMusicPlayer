@@ -73,6 +73,7 @@ function createTestHarness(track = { cacheKey: "k1", title: "Song 1", duration: 
   const startCalls = [];
   const alignCalls = [];
   let cancelCount = 0;
+  let clearHistoryCount = 0;
 
   let nextStartHandler = async () => ({ ok: true, lyrics: [] });
   let nextAlignHandler = async () => ({ ok: true, lyrics: [] });
@@ -100,7 +101,14 @@ function createTestHarness(track = { cacheKey: "k1", title: "Song 1", duration: 
   const manager = new LyricsJobManager(
     state,
     { getDuration: () => track.duration || 180, getCurrentTime: () => 0, isPlaying: () => false },
-    { setOffset: () => {}, render: () => {}, updateActive: () => {} },
+    {
+      setOffset: () => {},
+      render: () => {},
+      updateActive: () => {},
+      clearEditHistory: () => {
+        clearHistoryCount += 1;
+      }
+    },
     { open: () => {} },
     {
       persistLyricsImmediately: async (payload) => {
@@ -125,6 +133,7 @@ function createTestHarness(track = { cacheKey: "k1", title: "Song 1", duration: 
     startCalls,
     alignCalls,
     getCancelCount: () => cancelCount,
+    getClearHistoryCount: () => clearHistoryCount,
     emitProgress: (msg) => progressListener?.(msg),
     setStartHandler: (fn) => { nextStartHandler = fn; },
     setAlignHandler: (fn) => { nextAlignHandler = fn; },
@@ -825,4 +834,66 @@ test("handleAnalyzeClick restores previous quality and reviewed state on cancel 
   assert.deepEqual(h.state.lastAlignmentQuality, existingQuality);
   assert.equal(h.state.syncReviewed, false);
   assert.equal(h.state.alignmentNoticeDismissedTrackKey, "q-restore");
+});
+
+test("forced_align completion flags single zero-confidence line immediately via summarizeForcedAlignmentIssues", async () => {
+  const h = createTestHarness({ cacheKey: "trk-single-zero", title: "Single Zero", duration: 180 });
+  const lyrics = Array.from({ length: 10 }, (_, idx) => ({
+    id: `align_${idx + 1}`,
+    start: idx * 10 + 1,
+    end: idx * 10 + 5,
+    text: `Line ${idx + 1}`,
+    confidence: idx === 9 ? 0 : 0.9
+  }));
+  h.setStartHandler(async () => ({
+    ok: true,
+    source: "forced_align",
+    alignmentQuality: { isLowConfidence: false, reason: null },
+    lyrics
+  }));
+
+  await h.manager.handleAnalyzeClick({ isAuto: false });
+  assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
+  assert.equal(h.state.lastAlignmentQuality?.severity, "minor");
+  assert.equal(h.state.lastAlignmentQuality?.unresolvedIssueCount, 1);
+  assert.match(h.elements["#trackStatus"].textContent, /1줄 확인 권장/);
+});
+
+test("clearEditHistory runs on successful analyze/align and stays untouched on failure or cancel", async () => {
+  const h = createTestHarness({ cacheKey: "trk-history", title: "History Song", duration: 180 });
+  h.state.lyrics = [{ id: "old_1", start: 1, end: 2, text: "Old" }];
+  h.state.embeddedLyricsLines = ["New 1"];
+  h.state.plainLyricsSource = "user_plain";
+
+  // Failure -> history preserved
+  h.setStartHandler(async () => ({ ok: false, error: "boom" }));
+  await h.manager.handleAnalyzeClick({ isAuto: false });
+  assert.equal(h.getClearHistoryCount(), 0);
+
+  // Cancel -> history preserved
+  const gate = createDeferred();
+  h.setStartHandler(async () => gate.promise);
+  const run = h.manager.handleAnalyzeClick({ isAuto: false });
+  await h.manager.cancelActiveJob({ silent: true });
+  gate.resolve({ ok: false, cancelled: true });
+  await run;
+  assert.equal(h.getClearHistoryCount(), 0);
+
+  // Analysis success -> history cleared
+  h.setStartHandler(async () => ({
+    ok: true,
+    source: "forced_align",
+    lyrics: [{ id: "n1", start: 1, end: 3, text: "New 1", confidence: 0.9 }]
+  }));
+  await h.manager.handleAnalyzeClick({ isAuto: false });
+  assert.equal(h.getClearHistoryCount(), 1);
+
+  // Gemini align success -> history cleared again
+  h.setAlignHandler(async () => ({
+    ok: true,
+    lyricsSource: "embedded",
+    lyrics: [{ id: "g1", start: 1.1, end: 3.1, text: "Aligned 1" }]
+  }));
+  await h.manager.handleAlignClick();
+  assert.equal(h.getClearHistoryCount(), 2);
 });

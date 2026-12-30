@@ -301,12 +301,19 @@ class PlaylistManager {
             ${(() => {
               let status;
               if (isPlaying && window.lyricsCore?.describeLibraryLyricsStatus) {
+                const issueSummary = window.lyricsCore.summarizeForcedAlignmentIssues(
+                  this.state.lyrics,
+                  this.state.lyricsSource,
+                  Boolean(this.state.syncReviewed)
+                );
                 status = window.lyricsCore.describeLibraryLyricsStatus({
                   lyricsCount: Array.isArray(this.state.lyrics) ? this.state.lyrics.length : 0,
                   lyricsSource: this.state.lyricsSource,
                   plainLyricsCount: Array.isArray(this.state.embeddedLyricsLines) ? this.state.embeddedLyricsLines.length : 0,
-                  isLowConfidence: Boolean(this.state.lastAlignmentQuality?.isLowConfidence),
-                  syncReviewed: Boolean(this.state.syncReviewed)
+                  isLowConfidence: Boolean(issueSummary.hasIssues),
+                  syncReviewed: Boolean(this.state.syncReviewed),
+                  unresolvedIssueCount: issueSummary.unresolvedCount || 0,
+                  issueSeverity: issueSummary.severity || "none"
                 });
                 if (track.cacheKey) {
                   this.lyricsStatusByKey.set(track.cacheKey, status);
@@ -319,7 +326,7 @@ class PlaylistManager {
                 };
               }
               const tooltip = status.tooltip || status.label;
-              const safeKind = ["synced", "warning", "none"].includes(status.kind) ? status.kind : "none";
+              const safeKind = ["synced", "minor", "warning", "none"].includes(status.kind) ? status.kind : "none";
               return `<span class="status-chip status-${safeKind}" title="${window.lyricsCore.escapeHtml(tooltip)}" aria-label="${window.lyricsCore.escapeHtml(tooltip)}">${window.lyricsCore.escapeHtml(status.label)}</span>`;
             })()}
           </td>

@@ -1,3 +1,31 @@
+const SHORTCUT_ACTION_LABELS = Object.freeze({
+  togglePlay: "재생 / 일시정지",
+  prevTrack: "이전 곡 재생",
+  nextTrack: "다음 곡 재생",
+  seekBackward: "5초 뒤로 이동",
+  seekForward: "5초 앞으로 이동",
+  volumeUp: "볼륨 올리기",
+  volumeDown: "볼륨 내리기",
+  toggleMute: "음소거 토글",
+  toggleFloating: "플로팅 가사창 토글",
+  editPrevLine: "이전 줄 선택",
+  editNextLine: "다음 줄 선택",
+  editSyncDec1: "선택 줄 싱크 -0.1초",
+  editSyncInc1: "선택 줄 싱크 +0.1초",
+  editSyncDec5: "선택 줄 싱크 -0.5초",
+  editSyncInc5: "선택 줄 싱크 +0.5초",
+  editSyncCurrent: "현재 재생 시점 Sync",
+});
+
+const MODIFIER_ONLY_CODES = new Set([
+  "ShiftLeft", "ShiftRight",
+  "ControlLeft", "ControlRight",
+  "AltLeft", "AltRight",
+  "MetaLeft", "MetaRight",
+]);
+
+const RESERVED_SHORTCUT_CODES = new Set(["Delete"]);
+
 class SettingsView {
   constructor(state, callbacks) {
     this.state = state;
@@ -54,6 +82,8 @@ class SettingsView {
     this._isSaving = false;
     this._isClearingCache = false;
     this.shortcutBtns = document.querySelectorAll(".shortcut-capture-btn");
+    this.shortcutConflictNotice = document.querySelector("#shortcutConflictNotice");
+    this.resetShortcutsBtn = document.querySelector("#resetShortcutsBtn");
 
     this.modelPanel = new window.ModelSettingsPanel({ state, callbacks });
 
@@ -160,49 +190,103 @@ class SettingsView {
     this.shortcutBtns.forEach(btn => {
       btn.addEventListener("click", () => {
         if (this.capturingAction) {
-          const prevBtn = document.querySelector(`.shortcut-capture-btn.capturing`);
-          if (prevBtn) {
-            prevBtn.classList.remove("capturing");
-            prevBtn.textContent = this.tempShortcuts[this.capturingAction] || "None";
-          }
+          this._renderShortcutButtons();
         }
         const action = btn.dataset.action;
         this.capturingAction = action;
         btn.classList.add("capturing");
+        btn.classList.remove("is-unassigned");
         btn.textContent = "키 입력 대기 중...";
       });
     });
 
+    if (this.resetShortcutsBtn) {
+      this.resetShortcutsBtn.addEventListener("click", () => {
+        this.capturingAction = null;
+        this.tempShortcuts = { ...(window.lyricsCore?.DEFAULT_SHORTCUTS || {}) };
+        this._renderShortcutButtons();
+        this._showShortcutNotice("단축키를 기본값으로 복원했습니다. '설정 저장'을 눌러 적용하세요.");
+      });
+    }
+
     // 전역 keydown 감지 (단축키 캡처 시 가로채기)
     document.addEventListener("keydown", (e) => {
-      if (!this.capturingAction || !this.settingsDialog?.open) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-
-      const btn = document.querySelector(`.shortcut-capture-btn[data-action="${this.capturingAction}"]`);
-
-      if (e.code === "Escape") {
-        if (btn) {
-          btn.classList.remove("capturing");
-          btn.textContent = this.tempShortcuts[this.capturingAction] || "None";
-        }
-        this.capturingAction = null;
-        return;
-      }
-
-      const keyName = e.code;
-      this.tempShortcuts[this.capturingAction] = keyName;
-
-      if (btn) {
-        btn.classList.remove("capturing");
-        btn.textContent = keyName;
-      }
-      this.capturingAction = null;
+      this._handleShortcutCaptureKeyDown(e);
     }, true);
   }
 
+  _showShortcutNotice(message) {
+    if (!this.shortcutConflictNotice) return;
+    this.shortcutConflictNotice.textContent = message;
+    this.shortcutConflictNotice.style.display = "";
+  }
+
+  _hideShortcutNotice() {
+    if (!this.shortcutConflictNotice) return;
+    this.shortcutConflictNotice.textContent = "";
+    this.shortcutConflictNotice.style.display = "none";
+  }
+
+  _renderShortcutButtons() {
+    this.shortcutBtns.forEach((btn) => {
+      const action = btn.dataset.action;
+      const val = this.tempShortcuts[action] || "";
+      const label = val ? window.lyricsCore.formatShortcutLabel(val) : "None";
+      btn.textContent = label;
+      btn.title = val ? `${label} (${val})` : "할당되지 않음";
+      btn.classList.remove("capturing");
+      btn.classList.toggle("is-unassigned", !val);
+    });
+  }
+
+  _handleShortcutCaptureKeyDown(e) {
+    if (!this.capturingAction || !this.settingsDialog?.open) return;
+    if (this.tabShortcutsContent && !this.tabShortcutsContent.classList.contains("active")) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (MODIFIER_ONLY_CODES.has(e.code)) {
+      return;
+    }
+
+    const action = this.capturingAction;
+    if (e.code === "Escape") {
+      this.capturingAction = null;
+      this._renderShortcutButtons();
+      return;
+    }
+
+    if (RESERVED_SHORTCUT_CODES.has(e.code)) {
+      this.capturingAction = null;
+      this._renderShortcutButtons();
+      this._showShortcutNotice("Delete 키는 가사 편집의 선택 줄 삭제 전용 예약키로 할당할 수 없습니다.");
+      return;
+    }
+
+    const nextKey = e.code === "Backspace" ? "" : e.code;
+    const res = window.lyricsCore.applyShortcutAssignment(this.tempShortcuts, action, nextKey);
+    this.tempShortcuts = res.shortcuts;
+    this.capturingAction = null;
+    this._renderShortcutButtons();
+
+    const targetLabel = SHORTCUT_ACTION_LABELS[action] || action;
+    if (nextKey === "") {
+      this._showShortcutNotice(`'${targetLabel}' 단축키 할당을 해제했습니다.`);
+    } else if (res.clearedAction) {
+      const clearedLabel = SHORTCUT_ACTION_LABELS[res.clearedAction] || res.clearedAction;
+      const keyLabel = window.lyricsCore.formatShortcutLabel(nextKey);
+      this._showShortcutNotice(`${keyLabel} 키는 이미 '${clearedLabel}'에 할당되어 있어 기존 할당을 해제하고 '${targetLabel}'로 교체했습니다.`);
+    } else {
+      this._hideShortcutNotice();
+    }
+  }
+
   switchTab(activeTab) {
+    if (this.capturingAction) {
+      this.capturingAction = null;
+      this._renderShortcutButtons();
+    }
     const tabs = [
       { key: "app", btn: this.tabAppBtn, content: this.tabAppContent },
       { key: "general", btn: this.tabGeneralBtn, content: this.tabGeneralContent },
@@ -417,12 +501,12 @@ class SettingsView {
     }
 
     // 단축키 UI 값 맵핑 및 캡처 대기 상태 초기화
-    this.tempShortcuts = { ...(settings.shortcuts || {}) };
-    this.shortcutBtns.forEach(btn => {
-      const action = btn.dataset.action;
-      btn.textContent = this.tempShortcuts[action] || "None";
-      btn.classList.remove("capturing");
-    });
+    this.tempShortcuts = {
+      ...(window.lyricsCore?.DEFAULT_SHORTCUTS || {}),
+      ...(settings.shortcuts && typeof settings.shortcuts === "object" ? settings.shortcuts : {})
+    };
+    this._hideShortcutNotice();
+    this._renderShortcutButtons();
   }
 
   bindConfigValues(settings, dataPath) {

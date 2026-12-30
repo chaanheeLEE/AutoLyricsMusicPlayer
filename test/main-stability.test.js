@@ -186,3 +186,104 @@ test("media-helper clears FFmpeg timeout on close before disk cache write comple
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("cache-manager.getLyricsCacheStatuses keeps ! until all forced-align issue lines are resolved", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "alp-cache-status-test-"));
+  const originalLoad = Module._load;
+  Module._load = function patchedLoad(request, parent, isMain) {
+    if (request === "electron") {
+      return { app: { getPath: () => tmpDir } };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try {
+    const resolved = require.resolve("../src/main/helpers/cache-manager");
+    delete require.cache[resolved];
+    const cacheManager = require("../src/main/helpers/cache-manager");
+
+    const partialKey = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const minorKey = "cccccccccccccccccccccccccccccccccccccccc";
+    const doneKey = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    await cacheManager.saveLyricsCache({
+      track: { cacheKey: partialKey, path: "/m/partial.mp3", title: "Partial" },
+      lyrics: [
+        { id: "l1", start: 1, end: 2, text: "OK", confidence: 0.9 },
+        { id: "l2", start: 3, end: 4, text: "Fixed", confidence: 0, syncResolved: true },
+        { id: "l3", start: 5, end: 6, text: "Still bad", confidence: 0.1 }
+      ],
+      syncReviewed: false,
+      metadata: { source: "forced_align" }
+    });
+
+    await cacheManager.saveLyricsCache({
+      track: { cacheKey: minorKey, path: "/m/minor.mp3", title: "Minor" },
+      lyrics: Array.from({ length: 10 }, (_, idx) => ({
+        id: `m${idx + 1}`,
+        start: idx * 5 + 1,
+        end: idx * 5 + 4,
+        text: `Line ${idx + 1}`,
+        confidence: idx === 9 ? 0 : 0.9
+      })),
+      syncReviewed: false,
+      metadata: { source: "forced_align" }
+    });
+
+    await cacheManager.saveLyricsCache({
+      track: { cacheKey: doneKey, path: "/m/done.mp3", title: "Done" },
+      lyrics: [
+        { id: "l1", start: 1, end: 2, text: "OK", confidence: 0.9 },
+        { id: "l2", start: 3, end: 4, text: "Fixed 1", confidence: 0, syncResolved: true },
+        { id: "l3", start: 5, end: 6, text: "Fixed 2", confidence: 0.1, syncResolved: true }
+      ],
+      syncReviewed: false,
+      metadata: { source: "forced_align" }
+    });
+
+    const statuses = await cacheManager.getLyricsCacheStatuses([partialKey, minorKey, doneKey]);
+    assert.deepEqual(statuses[partialKey], {
+      kind: "warning",
+      label: "!",
+      tooltip: "싱크 확인 필요 (미해결 1줄)"
+    });
+    assert.deepEqual(statuses[minorKey], {
+      kind: "minor",
+      label: "?",
+      tooltip: "일부 줄 확인 필요 (미해결 1줄)"
+    });
+    assert.deepEqual(statuses[doneKey], {
+      kind: "synced",
+      label: "Y",
+      tooltip: "싱크 완료"
+    });
+  } finally {
+    Module._load = originalLoad;
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("settings-manager.mergeShortcutsWithDefaults preserves legacy user keys and unassigns conflicting new defaults", () => {
+  const originalLoad = Module._load;
+  Module._load = function patchedLoad(request, parent, isMain) {
+    if (request === "electron") {
+      return { app: { getPath: () => os.tmpdir() } };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try {
+    const resolved = require.resolve("../src/main/helpers/settings-manager");
+    delete require.cache[resolved];
+    const { mergeShortcutsWithDefaults } = require("../src/main/helpers/settings-manager");
+
+    const merged = mergeShortcutsWithDefaults({
+      togglePlay: "KeyW",
+      seekBackward: ""
+    });
+    assert.equal(merged.togglePlay, "KeyW");
+    assert.equal(merged.seekBackward, "");
+    assert.equal(merged.editPrevLine, "");
+    assert.equal(merged.editNextLine, "KeyS");
+  } finally {
+    Module._load = originalLoad;
+  }
+});

@@ -1,15 +1,9 @@
 (function attachShellControls(root) {
-  const DEFAULT_SHORTCUTS = Object.freeze({
-    togglePlay: "Space",
-    seekBackward: "ArrowLeft",
-    seekForward: "ArrowRight",
-    volumeUp: "ArrowUp",
-    volumeDown: "ArrowDown",
-    prevTrack: "KeyP",
-    nextTrack: "KeyN",
-    toggleMute: "KeyM",
-    toggleFloating: "KeyF",
-  });
+  const defaultLyricsCore =
+    (root && root.lyricsCore) ||
+    (typeof require === "function" ? require("../../shared/lyrics-core") : null);
+
+  const DEFAULT_SHORTCUTS = defaultLyricsCore.DEFAULT_SHORTCUTS;
 
   const ICON_MAXIMIZE = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>`;
   const ICON_RESTORE = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="3.5" width="6.5" height="6.5" rx="0.8"/><path d="M3.8 3.5V2.4a.8.8 0 0 1 .8-.8h5a.8.8 0 0 1 .8.8v5a.8.8 0 0 1-.8.8H8.3"/></svg>`;
@@ -381,15 +375,59 @@
       this.winMaximizeBtn.setAttribute("aria-label", this.winMaximizeBtn.title);
     }
 
+    _resolveActiveShortcuts() {
+      return {
+        ...DEFAULT_SHORTCUTS,
+        ...(this.state.settings?.shortcuts && typeof this.state.settings.shortcuts === "object"
+          ? this.state.settings.shortcuts
+          : {})
+      };
+    }
+
     _handleKeyDown(e) {
-      if (e.ctrlKey || e.metaKey || e.altKey) {
-        return;
-      }
       if (shouldIgnoreShortcutTarget(this.doc?.activeElement)) {
         return;
       }
 
-      const action = resolveShortcutAction(e.code, this.state.settings?.shortcuts || DEFAULT_SHORTCUTS);
+      const openDialog = this.doc?.querySelector?.("dialog[open]");
+      if (openDialog?.open === true) {
+        return;
+      }
+
+      // 가사 편집 화면 전용 표준 단축키 (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y / Ctrl+A / Delete)
+      if (this.state.editMode) {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+          if (e.code === "KeyZ" && !e.shiftKey) {
+            e.preventDefault();
+            this.lyricsViewer?.undo?.();
+            return;
+          }
+          if ((e.code === "KeyZ" && e.shiftKey) || e.code === "KeyY") {
+            e.preventDefault();
+            this.lyricsViewer?.redo?.();
+            return;
+          }
+          if (e.code === "KeyA") {
+            e.preventDefault();
+            this.lyricsViewer?.selectAllEditLines?.();
+            return;
+          }
+        }
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === "Delete") {
+          const assignedDeleteAction = resolveShortcutAction("Delete", this._resolveActiveShortcuts());
+          if (!assignedDeleteAction) {
+            e.preventDefault();
+            this.lyricsViewer?.deleteSelectedLines?.();
+            return;
+          }
+        }
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+
+      const action = resolveShortcutAction(e.code, this._resolveActiveShortcuts());
       if (!action) return;
 
       switch (action) {
@@ -439,6 +477,41 @@
           if (!this.floatingButton?.disabled) {
             this.toggleFloating();
           }
+          break;
+        case "editPrevLine":
+          if (!this.state.editMode) return;
+          e.preventDefault();
+          this.lyricsViewer?.moveEditSelection?.(-1, { extend: Boolean(e.shiftKey) });
+          break;
+        case "editNextLine":
+          if (!this.state.editMode) return;
+          e.preventDefault();
+          this.lyricsViewer?.moveEditSelection?.(1, { extend: Boolean(e.shiftKey) });
+          break;
+        case "editSyncDec1":
+          if (!this.state.editMode) return;
+          e.preventDefault();
+          this.lyricsViewer?.adjustSelectedLine?.(-0.1);
+          break;
+        case "editSyncInc1":
+          if (!this.state.editMode) return;
+          e.preventDefault();
+          this.lyricsViewer?.adjustSelectedLine?.(0.1);
+          break;
+        case "editSyncDec5":
+          if (!this.state.editMode) return;
+          e.preventDefault();
+          this.lyricsViewer?.adjustSelectedLine?.(-0.5);
+          break;
+        case "editSyncInc5":
+          if (!this.state.editMode) return;
+          e.preventDefault();
+          this.lyricsViewer?.adjustSelectedLine?.(0.5);
+          break;
+        case "editSyncCurrent":
+          if (!this.state.editMode) return;
+          e.preventDefault();
+          this.lyricsViewer?.syncSelectedLineWithAudio?.();
           break;
       }
     }
