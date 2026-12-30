@@ -179,6 +179,10 @@ function updateTrackStatusBadge() {
   }
   if (!trackStatusBadge) return;
   const isLowConfidence = Boolean(state.lastAlignmentQuality?.isLowConfidence);
+  const issueSeverity = isLowConfidence
+    ? (state.lastAlignmentQuality?.severity || "major")
+    : "none";
+  const unresolvedIssueCount = Number(state.lastAlignmentQuality?.unresolvedIssueCount) || 0;
   const badge = window.lyricsCore.describeLyricsBadgeState({
     hasTrack: Boolean(state.track),
     isTranscribing: Boolean(state.isTranscribing),
@@ -187,7 +191,9 @@ function updateTrackStatusBadge() {
     lyricsSource: state.lyricsSource,
     plainLyricsCount: Array.isArray(state.embeddedLyricsLines) ? state.embeddedLyricsLines.length : 0,
     plainLyricsSource: state.plainLyricsSource,
-    isLowConfidence
+    isLowConfidence,
+    issueSeverity,
+    unresolvedIssueCount
   });
   trackStatusBadge.textContent = badge.text;
   const detailedNotice = isLowConfidence
@@ -216,10 +222,14 @@ function updateAlignmentNotice() {
   }
 
   const isMissingFile = Boolean(state.missingTrackKey && state.missingTrackKey === trackIdentity);
-  const isLowConfForced =
+  const forcedIssueSeverity =
     state.lyricsSource === window.lyricsCore.LYRICS_SOURCE.FORCED_ALIGN &&
     !state.syncReviewed &&
-    Boolean(state.lastAlignmentQuality?.isLowConfidence);
+    Boolean(state.lastAlignmentQuality?.isLowConfidence)
+      ? (state.lastAlignmentQuality?.severity || "major")
+      : "none";
+  const isLowConfForced = forcedIssueSeverity === "major";
+  const isMinorIssuesForced = forcedIssueSeverity === "minor";
   const hasGeminiKey = Boolean((state.settings?.geminiApiKey || "").trim());
   const isAlignSuggested =
     state.lyricsSource === window.lyricsCore.LYRICS_SOURCE.WHISPER &&
@@ -297,6 +307,45 @@ function updateAlignmentNotice() {
       noticeFallbackSttBtn.style.display = "";
       noticeFallbackSttBtn.disabled = false;
       noticeFallbackSttBtn.classList.toggle("notice-action-primary", hasGeminiKey);
+    }
+    alignmentNoticeBanner.style.display = "flex";
+    return;
+  }
+
+  if (isMinorIssuesForced) {
+    activeNoticeMode = "minor_issues";
+    alignmentNoticeBanner.className = "alignment-notice-banner notice-minor";
+    if (alignmentNoticeIcon) {
+      alignmentNoticeIcon.innerHTML =
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+    }
+    if (alignmentNoticeText) {
+      const compactText =
+        window.lyricsCore.formatLowConfidenceNotice(state.lastAlignmentQuality) ||
+        "일부 싱크 확인 필요";
+      alignmentNoticeText.textContent = compactText;
+      const range = state.lastAlignmentQuality?.unalignedRange;
+      if (range && Number.isFinite(range.startTime)) {
+        const startClock = window.lyricsCore.formatClock(range.startTime);
+        const timeRange = Number.isFinite(range.endTime) && range.endTime - range.startTime >= 3
+          ? `${startClock}~${window.lyricsCore.formatClock(range.endTime)}`
+          : `${startClock} 부근`;
+        alignmentNoticeText.title = `${compactText} · ${timeRange}`;
+      } else {
+        alignmentNoticeText.title = compactText;
+      }
+    }
+    if (noticeVocalRetryBtn) {
+      noticeVocalRetryBtn.style.display = "none";
+    }
+    if (noticeEditPlainBtn) {
+      noticeEditPlainBtn.textContent = "오류 줄 편집";
+      noticeEditPlainBtn.style.display = "";
+      noticeEditPlainBtn.disabled = false;
+      noticeEditPlainBtn.classList.add("notice-action-primary");
+    }
+    if (noticeFallbackSttBtn) {
+      noticeFallbackSttBtn.style.display = "none";
     }
     alignmentNoticeBanner.style.display = "flex";
     return;
@@ -655,6 +704,9 @@ if (noticeEditPlainBtn) {
   noticeEditPlainBtn.addEventListener("click", () => {
     if (activeNoticeMode === "missing_file") {
       trackController.relocateCurrentTrack();
+    } else if (activeNoticeMode === "minor_issues") {
+      lyricsViewer.toggleEditMode(true);
+      lyricsViewer.jumpToNextIssueLine();
     } else if (activeNoticeMode === "align_suggested") {
       lyricsJobManager.handleAlignClick();
     } else {
@@ -989,7 +1041,10 @@ function updateAnalyzeButtonState() {
   const cta = window.lyricsCore.describeMainCtaState({
     ...menuOptions,
     isFileMissing: isCurrentTrackMissing(),
-    isLowConfidence: Boolean(state.lastAlignmentQuality?.isLowConfidence)
+    isLowConfidence: Boolean(
+      state.lastAlignmentQuality?.isLowConfidence &&
+      (state.lastAlignmentQuality?.severity || "major") === "major"
+    )
   });
   currentMainCtaAction = cta.action;
 

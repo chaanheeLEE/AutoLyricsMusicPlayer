@@ -532,6 +532,17 @@
     if (!quality || !quality.isLowConfidence) {
       return "";
     }
+    if (quality.severity === "minor") {
+      const count = Number(quality.unresolvedIssueCount) || quality.unalignedRange?.count || 0;
+      if (quality.unalignedRange) {
+        const range = quality.unalignedRange;
+        const lineRange = range.startLine === range.endLine
+          ? `${range.startLine}번 줄`
+          : `${range.startLine}~${range.endLine}번 줄`;
+        return `${count}줄 싱크 확인 필요 (${lineRange})`;
+      }
+      return `${count > 0 ? `${count}줄 ` : ""}싱크 확인 필요`;
+    }
     if (quality.reason === "unaligned_tail") {
       if (quality.unalignedRange) {
         const rangeText = formatRangeDetail(quality.unalignedRange);
@@ -648,7 +659,9 @@
     lyricsSource = null,
     plainLyricsCount = 0,
     plainLyricsSource = null,
-    isLowConfidence = false
+    isLowConfidence = false,
+    issueSeverity = null,
+    unresolvedIssueCount = 0
   } = {}) {
     if (!hasTrack) {
       return { text: "대기 중", variant: "" };
@@ -661,6 +674,14 @@
     }
     if (lyricsCount > 0) {
       if (lyricsSource === LYRICS_SOURCE.FORCED_ALIGN) {
+        if (issueSeverity === "minor") {
+          return {
+            text: unresolvedIssueCount > 0
+              ? `일부 확인 필요 (${unresolvedIssueCount}줄)`
+              : `일부 확인 필요 (${lyricsCount}줄)`,
+            variant: "minor"
+          };
+        }
         return isLowConfidence
           ? { text: `싱크 확인 필요 (${lyricsCount}줄)`, variant: "warning" }
           : { text: `싱크 완료 (${lyricsCount}줄)`, variant: "ready" };
@@ -1014,6 +1035,7 @@
         resolvedIds: [],
         issueById: {},
         quality: null,
+        severity: "none",
         allResolved: true
       };
     }
@@ -1051,6 +1073,7 @@
 
     const totalIssueCount = unresolvedIds.length + resolvedIds.length;
     const hasIssues = unresolvedIds.length > 0;
+    const severity = hasIssues ? (rawQuality.isLowConfidence ? "major" : "minor") : "none";
 
     let quality = null;
     if (hasIssues) {
@@ -1058,6 +1081,7 @@
       quality = {
         ...rawQuality,
         isLowConfidence: true,
+        severity,
         reason: rawQuality.reason || (hasUnresolvedUnaligned ? "unaligned_tail" : "low_average_confidence"),
         unalignedRange: findLongestConfidenceRange(
           lyrics,
@@ -1075,6 +1099,7 @@
 
     return {
       hasIssues,
+      severity,
       totalIssueCount,
       unresolvedCount: unresolvedIds.length,
       resolvedCount: resolvedIds.length,
@@ -1115,10 +1140,17 @@
     plainLyricsCount = 0,
     isLowConfidence = false,
     syncReviewed = false,
-    unresolvedIssueCount = 0
+    unresolvedIssueCount = 0,
+    issueSeverity = null
   } = {}) {
     if (lyricsCount > 0 && !isPlainOnlyLyricsSource(lyricsSource)) {
       if (lyricsSource === LYRICS_SOURCE.FORCED_ALIGN && !syncReviewed && (isLowConfidence || unresolvedIssueCount > 0)) {
+        if (issueSeverity === "minor") {
+          const tooltip = unresolvedIssueCount > 0
+            ? `일부 줄 확인 필요 (미해결 ${unresolvedIssueCount}줄)`
+            : "일부 줄 확인 필요";
+          return { kind: "minor", label: "?", tooltip };
+        }
         const tooltip = unresolvedIssueCount > 0
           ? `싱크 확인 필요 (미해결 ${unresolvedIssueCount}줄)`
           : "싱크 확인 필요";

@@ -312,7 +312,8 @@ class PlaylistManager {
                   plainLyricsCount: Array.isArray(this.state.embeddedLyricsLines) ? this.state.embeddedLyricsLines.length : 0,
                   isLowConfidence: Boolean(issueSummary.hasIssues),
                   syncReviewed: Boolean(this.state.syncReviewed),
-                  unresolvedIssueCount: issueSummary.unresolvedCount || 0
+                  unresolvedIssueCount: issueSummary.unresolvedCount || 0,
+                  issueSeverity: issueSummary.severity || "none"
                 });
                 if (track.cacheKey) {
                   this.lyricsStatusByKey.set(track.cacheKey, status);

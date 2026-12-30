@@ -753,3 +753,50 @@ test("renderer smoke: editing already syncReviewed track keeps Y and deleting al
   assert.equal(elementsById.get("trackStatusBadge").textContent, "가사 없음");
   assert.match(elementsById.get("trackStatus").textContent, /가사 캐시 삭제됨/);
 });
+
+test("renderer smoke: minor (?) forced-align track shows lightweight edit banner and jumps to unresolved line", async () => {
+  const track = {
+    cacheKey: "trk-minor",
+    path: "C:\\music\\minor.mp3",
+    url: "file:///C:/music/minor.mp3",
+    title: "Minor Song",
+    artist: "Tester",
+    duration: 180,
+    metadataLoaded: true
+  };
+  const lyrics = Array.from({ length: 10 }, (_, idx) => ({
+    id: `m_${idx + 1}`,
+    start: idx * 10 + 1,
+    end: idx * 10 + 5,
+    text: `Line ${idx + 1}`,
+    confidence: idx === 7 ? 0 : 0.9
+  }));
+  const { context, elementsById } = bootRendererApp({
+    localStorageSeed: {
+      playlist: JSON.stringify([track]),
+      playlist_index: "0"
+    },
+    cachedByKey: {
+      "trk-minor": {
+        lyrics,
+        syncOffset: 0,
+        syncReviewed: false,
+        metadata: { source: "forced_align" }
+      }
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  assert.equal(elementsById.get("trackStatusBadge").textContent, "일부 확인 필요 (1줄)");
+  assert.equal(elementsById.get("trackStatusBadge").className, "track-status-badge minor");
+  assert.equal(elementsById.get("alignmentNoticeBanner").className, "alignment-notice-banner notice-minor");
+  assert.match(elementsById.get("alignmentNoticeText").textContent, /1줄 싱크 확인 필요 \(8번 줄\)/);
+  assert.equal(elementsById.get("noticeVocalRetryBtn").style.display, "none");
+  assert.equal(elementsById.get("noticeFallbackSttBtn").style.display, "none");
+  assert.equal(elementsById.get("noticeEditPlainBtn").textContent, "오류 줄 편집");
+  assert.equal(elementsById.get("mainPrimaryCtaBtn").style.display, "none");
+
+  elementsById.get("noticeEditPlainBtn").click();
+  assert.equal(vm.runInContext("state.editMode", context), true);
+  assert.equal(vm.runInContext("lyricsViewer.selectedEditLineId", context), "m_8");
+});

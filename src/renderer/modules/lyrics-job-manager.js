@@ -640,7 +640,11 @@
           if (resolvedSource === "forced_align") {
             this.state.alignSuggestedTrackKey = null;
             if (alignmentQuality?.isLowConfidence) {
-              this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · 정확도 확인 필요)`);
+              if (alignmentQuality.severity === "minor") {
+                this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · ${alignmentQuality.unresolvedIssueCount || 1}줄 확인 권장)`);
+              } else {
+                this._setTrackStatus(`가사 싱크 완료 (${result.lyrics.length}줄 · 정확도 확인 필요)`);
+              }
             } else {
               const sourceLabel = this.lyricsCore?.resolvePlainLyricsSourceLabel
                 ? this.lyricsCore.resolvePlainLyricsSourceLabel(persistedPlain.source)

@@ -202,6 +202,7 @@ test("cache-manager.getLyricsCacheStatuses keeps ! until all forced-align issue 
     const cacheManager = require("../src/main/helpers/cache-manager");
 
     const partialKey = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const minorKey = "cccccccccccccccccccccccccccccccccccccccc";
     const doneKey = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
     await cacheManager.saveLyricsCache({
@@ -211,6 +212,19 @@ test("cache-manager.getLyricsCacheStatuses keeps ! until all forced-align issue 
         { id: "l2", start: 3, end: 4, text: "Fixed", confidence: 0, syncResolved: true },
         { id: "l3", start: 5, end: 6, text: "Still bad", confidence: 0.1 }
       ],
+      syncReviewed: false,
+      metadata: { source: "forced_align" }
+    });
+
+    await cacheManager.saveLyricsCache({
+      track: { cacheKey: minorKey, path: "/m/minor.mp3", title: "Minor" },
+      lyrics: Array.from({ length: 10 }, (_, idx) => ({
+        id: `m${idx + 1}`,
+        start: idx * 5 + 1,
+        end: idx * 5 + 4,
+        text: `Line ${idx + 1}`,
+        confidence: idx === 9 ? 0 : 0.9
+      })),
       syncReviewed: false,
       metadata: { source: "forced_align" }
     });
@@ -226,11 +240,16 @@ test("cache-manager.getLyricsCacheStatuses keeps ! until all forced-align issue 
       metadata: { source: "forced_align" }
     });
 
-    const statuses = await cacheManager.getLyricsCacheStatuses([partialKey, doneKey]);
+    const statuses = await cacheManager.getLyricsCacheStatuses([partialKey, minorKey, doneKey]);
     assert.deepEqual(statuses[partialKey], {
       kind: "warning",
       label: "!",
       tooltip: "싱크 확인 필요 (미해결 1줄)"
+    });
+    assert.deepEqual(statuses[minorKey], {
+      kind: "minor",
+      label: "?",
+      tooltip: "일부 줄 확인 필요 (미해결 1줄)"
     });
     assert.deepEqual(statuses[doneKey], {
       kind: "synced",

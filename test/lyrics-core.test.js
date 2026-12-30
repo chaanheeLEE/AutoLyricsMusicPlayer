@@ -842,9 +842,10 @@ test("summarizeForcedAlignmentIssues tracks partial vs full resolution and descr
     { id: "c", start: 5, end: 6, text: "Weak 1", confidence: 0.1 }
   ];
 
-  // Unresolved -> hasIssues true, 2 unresolved issues
+  // Unresolved -> hasIssues true, 2 unresolved issues (major)
   const initial = summarizeForcedAlignmentIssues(lines, LYRICS_SOURCE.FORCED_ALIGN, false);
   assert.equal(initial.hasIssues, true);
+  assert.equal(initial.severity, "major");
   assert.equal(initial.unresolvedCount, 2);
   assert.equal(initial.resolvedCount, 0);
   assert.equal(initial.allResolved, false);
@@ -858,7 +859,8 @@ test("summarizeForcedAlignmentIssues tracks partial vs full resolution and descr
       lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
       isLowConfidence: initial.hasIssues,
       syncReviewed: false,
-      unresolvedIssueCount: initial.unresolvedCount
+      unresolvedIssueCount: initial.unresolvedCount,
+      issueSeverity: initial.severity
     }),
     { kind: "warning", label: "!", tooltip: "싱크 확인 필요 (미해결 2줄)" }
   );
@@ -929,6 +931,45 @@ test("summarizeForcedAlignmentIssues avoids permanent ! deadlock when low_averag
   assert.equal(resolved.resolvedCount, 2);
   const done = summarizeForcedAlignmentIssues(resolved.lyrics, LYRICS_SOURCE.FORCED_ALIGN, false);
   assert.equal(done.hasIssues, false);
+  assert.equal(done.severity, "none");
   assert.equal(done.unresolvedCount, 0);
   assert.equal(done.allResolved, true);
+});
+
+test("summarizeForcedAlignmentIssues classifies sparse zero-confidence lines as minor (?) and major otherwise", () => {
+  const minorLines = Array.from({ length: 10 }, (_, idx) => ({
+    id: `m${idx + 1}`,
+    start: idx * 10 + 1,
+    end: idx * 10 + 5,
+    text: `Line ${idx + 1}`,
+    confidence: idx === 9 ? 0 : 0.9
+  }));
+  const minor = summarizeForcedAlignmentIssues(minorLines, LYRICS_SOURCE.FORCED_ALIGN, false);
+  assert.equal(minor.hasIssues, true);
+  assert.equal(minor.severity, "minor");
+  assert.equal(minor.unresolvedCount, 1);
+  assert.equal(minor.quality?.severity, "minor");
+  assert.deepEqual(
+    describeLibraryLyricsStatus({
+      lyricsCount: 10,
+      lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+      isLowConfidence: minor.hasIssues,
+      syncReviewed: false,
+      unresolvedIssueCount: minor.unresolvedCount,
+      issueSeverity: minor.severity
+    }),
+    { kind: "minor", label: "?", tooltip: "일부 줄 확인 필요 (미해결 1줄)" }
+  );
+  assert.deepEqual(
+    describeLyricsBadgeState({
+      hasTrack: true,
+      lyricsCount: 10,
+      lyricsSource: LYRICS_SOURCE.FORCED_ALIGN,
+      isLowConfidence: true,
+      issueSeverity: "minor",
+      unresolvedIssueCount: 1
+    }),
+    { text: "일부 확인 필요 (1줄)", variant: "minor" }
+  );
+  assert.match(formatLowConfidenceNotice(minor.quality), /1줄 싱크 확인 필요 \(10번 줄\)/);
 });

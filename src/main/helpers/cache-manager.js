@@ -256,7 +256,8 @@ async function getLyricsCacheStatuses(cacheKeys) {
         plainLyricsCount,
         isLowConfidence: Boolean(issueSummary?.hasIssues),
         syncReviewed,
-        unresolvedIssueCount: issueSummary?.unresolvedCount || 0
+        unresolvedIssueCount: issueSummary?.unresolvedCount || 0,
+        issueSeverity: issueSummary?.severity || "none"
       });
     })
   );

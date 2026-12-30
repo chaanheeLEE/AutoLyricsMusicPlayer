@@ -845,6 +845,7 @@ test("forced_align completion flags single zero-confidence line immediately via 
 
   await h.manager.handleAnalyzeClick({ isAuto: false });
   assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
+  assert.equal(h.state.lastAlignmentQuality?.severity, "minor");
   assert.equal(h.state.lastAlignmentQuality?.unresolvedIssueCount, 1);
-  assert.match(h.elements["#trackStatus"].textContent, /정확도 확인 필요/);
+  assert.match(h.elements["#trackStatus"].textContent, /1줄 확인 권장/);
 });
