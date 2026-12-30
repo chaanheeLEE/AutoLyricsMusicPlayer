@@ -996,7 +996,7 @@
           ? (issue.resolved
             ? `<span class="edit-line-issue-badge resolved" title="확인 완료" aria-label="확인 완료">${ICON_ISSUE_CHECK}</span>`
             : issue.kind === "unaligned"
-              ? `<span class="edit-line-issue-badge unaligned" title="음성 매칭 실패 · 싱크 확인 필요" aria-label="미정렬">!</span>`
+              ? `<span class="edit-line-issue-badge" title="음성 매칭 실패 · 싱크 확인 필요" aria-label="미정렬">!</span>`
               : `<span class="edit-line-issue-badge low" title="싱크 정확도 낮음 · 확인 필요" aria-label="저신뢰">?</span>`)
           : "";
         const safeId = this.lyricsCore.escapeHtml(String(line.id ?? ""));

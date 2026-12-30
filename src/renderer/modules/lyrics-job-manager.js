@@ -603,9 +603,7 @@
           this.state.lyricsSource = resolvedSource;
 
           const alignmentQuality = resolvedSource === "forced_align"
-            ? (this.lyricsCore?.summarizeForcedAlignmentIssues
-              ? this.lyricsCore.summarizeForcedAlignmentIssues(result.lyrics, "forced_align", false).quality
-              : (result.alignmentQuality || this.lyricsCore?.evaluateForcedAlignmentQuality?.(result.lyrics) || null))
+            ? this.lyricsCore.summarizeForcedAlignmentIssues(result.lyrics, "forced_align", false).quality
             : null;
           this.state.lastAlignmentQuality = alignmentQuality;
           this.state.lrclibMissedTrackKey = (resolvedSource === "whisper" && result?.lrclibMissed && !skipForcedAlign)
@@ -1101,12 +1099,11 @@
             res.officialLyricsLines,
             lrclibCachedSource
           );
-          const quality = this.lyricsCore?.summarizeForcedAlignmentIssues
-            ? this.lyricsCore.summarizeForcedAlignmentIssues(res.lyrics, forcedAlignSource, false).quality
-            : (res.alignmentQuality ||
-              (this.lyricsCore?.evaluateForcedAlignmentQuality
-                ? this.lyricsCore.evaluateForcedAlignmentQuality(res.lyrics)
-                : null));
+          const quality = this.lyricsCore.summarizeForcedAlignmentIssues(
+            res.lyrics,
+            forcedAlignSource,
+            false
+          ).quality;
 
           const saved = await this._saveBackgroundResult(
             targetTrack,

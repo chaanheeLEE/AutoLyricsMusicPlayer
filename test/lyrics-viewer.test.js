@@ -255,7 +255,7 @@ test("LyricsViewer highlights forced-align issues, jumps between them, resolves 
   assert.equal(h.elements["#editNextIssueBtn"].style.display, "");
   assert.equal(h.state.lastAlignmentQuality?.isLowConfidence, true);
   assert.match(h.elements["#editLyricsList"].innerHTML, /has-issue/);
-  assert.match(h.elements["#editLyricsList"].innerHTML, /unaligned/);
+  assert.match(h.elements["#editLyricsList"].innerHTML, /aria-label="미정렬">!</);
   assert.match(h.elements["#editLyricsList"].innerHTML, /edit-line-issue-badge low/);
   assert.doesNotMatch(h.elements["#editLyricsList"].innerHTML, />미정렬</);
   assert.doesNotMatch(h.elements["#editLyricsList"].innerHTML, />저신뢰</);

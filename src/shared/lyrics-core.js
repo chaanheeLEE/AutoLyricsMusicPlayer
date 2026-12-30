@@ -1561,6 +1561,7 @@
     isResolvableConfidenceValue,
     summarizeForcedAlignmentIssues,
     resolveLyricLineIssues,
+    formatRangeDetail,
     formatLowConfidenceNotice,
     describeLyricsBadgeState,
     describeAnalysisButtonsState,

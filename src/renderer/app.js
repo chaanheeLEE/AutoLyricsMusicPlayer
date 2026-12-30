@@ -328,16 +328,11 @@ function updateAlignmentNotice() {
         window.lyricsCore.formatLowConfidenceNotice(state.lastAlignmentQuality) ||
         "일부 싱크 확인 필요";
       alignmentNoticeText.textContent = compactText;
-      const range = state.lastAlignmentQuality?.unalignedRange;
-      if (range && Number.isFinite(range.startTime)) {
-        const startClock = window.lyricsCore.formatClock(range.startTime);
-        const timeRange = Number.isFinite(range.endTime) && range.endTime - range.startTime >= 3
-          ? `${startClock}~${window.lyricsCore.formatClock(range.endTime)}`
-          : `${startClock} 부근`;
-        alignmentNoticeText.title = `${compactText} · ${timeRange}`;
-      } else {
-        alignmentNoticeText.title = compactText;
-      }
+      const rangeDetail = window.lyricsCore.formatRangeDetail(state.lastAlignmentQuality?.unalignedRange);
+      const unresolvedCount = Number(state.lastAlignmentQuality?.unresolvedIssueCount) || 0;
+      alignmentNoticeText.title = rangeDetail
+        ? `${unresolvedCount > 0 ? `${unresolvedCount}줄 ` : ""}싱크 확인 필요 (${rangeDetail})`
+        : compactText;
     }
     if (noticeVocalRetryBtn) {
       noticeVocalRetryBtn.style.display = "none";
