@@ -973,3 +973,50 @@ test("summarizeForcedAlignmentIssues classifies sparse zero-confidence lines as 
   );
   assert.match(formatLowConfidenceNotice(minor.quality), /1줄 싱크 확인 필요 \(10번 줄\)/);
 });
+
+test("lyrics-core edit ops guard unchanged zero-clamp, equal-start ordering, and UTF-16 surrogate pairs", () => {
+  // 1. Shifting start=0, end=0 by -0.1 leaves timestamps unchanged -> must NOT mark syncResolved
+  const clampedZero = shiftSelectedLyricLines(
+    [{ id: "z1", start: 0, end: 0, text: "Zero", confidence: 0 }],
+    ["z1"],
+    -0.1
+  );
+  assert.equal(clampedZero.lyrics[0].start, 0);
+  assert.equal(clampedZero.lyrics[0].end, 0);
+  assert.equal(clampedZero.lyrics[0].syncResolved, undefined);
+
+  // 2. Inserting between two lines with equal start keeps inserted start <= next.start
+  const equalInsert = insertLyricLine(
+    [
+      { id: "a", start: 5.0, end: 5.0, text: "A" },
+      { id: "b", start: 5.0, end: 5.0, text: "B" }
+    ],
+    "a",
+    { text: "C" }
+  );
+  assert.equal(equalInsert.insertedLine.start, 5.0);
+
+  // 3. Auto-splitting emoji text keeps surrogate pairs intact and keeps ABCD midpoint
+  const emojiSplit = splitLyricLine([{ id: "e1", start: 1, end: 2, text: "A😀B" }], "e1");
+  assert.equal(emojiSplit.ok, true);
+  assert.equal(emojiSplit.firstLine.text, "A");
+  assert.equal(emojiSplit.secondLine.text, "😀B");
+
+  const asciiSplit = splitLyricLine([{ id: "a1", start: 1, end: 2, text: "ABCD" }], "a1");
+  assert.equal(asciiSplit.ok, true);
+  assert.equal(asciiSplit.firstLine.text, "AB");
+  assert.equal(asciiSplit.secondLine.text, "CD");
+
+  assert.equal(splitLyricLine([{ id: "s1", start: 1, end: 2, text: "😀" }], "s1").ok, false);
+
+  // 4. Splitting a line whose nextLine has equal start does not jump +1.5s past nextLine
+  const equalSplit = splitLyricLine(
+    [
+      { id: "x1", start: 5.0, end: 5.0, text: "hello world" },
+      { id: "x2", start: 5.0, end: 5.0, text: "next" }
+    ],
+    "x1"
+  );
+  assert.equal(equalSplit.ok, true);
+  assert.equal(equalSplit.secondLine.start, 5.0);
+});

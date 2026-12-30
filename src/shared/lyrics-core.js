@@ -1285,8 +1285,11 @@
       const nextEnd = Number.isFinite(line.end)
         ? Math.max(nextStart, adjustTimestamp(Number(line.end), numericDelta))
         : line.end;
+      const timeChanged =
+        nextStart !== Number(line.start) ||
+        (Number.isFinite(line.end) && nextEnd !== Number(line.end));
       const shouldResolve =
-        numericDelta !== 0 &&
+        timeChanged &&
         isResolvableConfidenceValue(line);
       movedCount += 1;
       return {
@@ -1318,8 +1321,12 @@
     } else {
       const prev = insertedIndex > 0 ? list[insertedIndex - 1] : null;
       const next = insertedIndex < list.length ? list[insertedIndex] : null;
-      if (prev && next && Number(next.start) > Number(prev.start)) {
-        start = adjustTimestamp((Number(prev.start) + Number(next.start)) / 2, 0);
+      if (prev && next) {
+        if (Number(next.start) > Number(prev.start)) {
+          start = adjustTimestamp((Number(prev.start) + Number(next.start)) / 2, 0);
+        } else {
+          start = adjustTimestamp(Math.min(Number(prev.start), Number(next.start)), 0);
+        }
       } else if (prev) {
         start = adjustTimestamp(Number(prev.start) + 1.0, 0);
       } else {
@@ -1345,15 +1352,23 @@
     }
 
     const rawText = String(list[idx].text || "");
-    if (rawText.trim().length < 2) {
+    if (Array.from(rawText.trim()).length < 2) {
       return { ok: false, reason: "cannot_split", lyrics: list };
     }
+
+    const isLowSurrogateAt = (str, i) => {
+      if (i <= 0 || i >= str.length) return false;
+      const prevCode = str.charCodeAt(i - 1);
+      const currCode = str.charCodeAt(i);
+      return prevCode >= 0xD800 && prevCode <= 0xDBFF && currCode >= 0xDC00 && currCode <= 0xDFFF;
+    };
 
     let pos = -1;
     if (
       Number.isInteger(splitOffset) &&
       splitOffset > 0 &&
       splitOffset < rawText.length &&
+      !isLowSurrogateAt(rawText, splitOffset) &&
       rawText.slice(0, splitOffset).trim() &&
       rawText.slice(splitOffset).trim()
     ) {
@@ -1373,7 +1388,13 @@
           }
         }
       }
-      pos = bestWs !== -1 ? bestWs : mid;
+      if (bestWs !== -1) {
+        pos = bestWs;
+      } else {
+        const codePoints = Array.from(rawText);
+        const midCp = Math.floor(codePoints.length / 2);
+        pos = codePoints.slice(0, midCp).join("").length;
+      }
     }
 
     const leftText = rawText.slice(0, pos).trim();
@@ -1385,11 +1406,15 @@
     const targetStart = Number.isFinite(list[idx].start) ? list[idx].start : 0;
     const nextLine = list[idx + 1];
     let secondStart;
-    if (nextLine && Number.isFinite(nextLine.start) && nextLine.start > targetStart) {
-      const ratio = leftText.length / (leftText.length + rightText.length);
-      secondStart = adjustTimestamp(targetStart + (nextLine.start - targetStart) * ratio, 0);
-      if (secondStart === targetStart) {
-        secondStart = adjustTimestamp(targetStart + 0.05, 0);
+    if (nextLine && Number.isFinite(nextLine.start)) {
+      if (nextLine.start > targetStart) {
+        const ratio = leftText.length / (leftText.length + rightText.length);
+        secondStart = adjustTimestamp(targetStart + (nextLine.start - targetStart) * ratio, 0);
+        if (secondStart === targetStart) {
+          secondStart = Math.min(adjustTimestamp(nextLine.start, 0), adjustTimestamp(targetStart + 0.05, 0));
+        }
+      } else {
+        secondStart = adjustTimestamp(targetStart, 0);
       }
     } else {
       secondStart = adjustTimestamp(targetStart + 1.5, 0);
