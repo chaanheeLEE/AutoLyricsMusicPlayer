@@ -341,27 +341,22 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-size: 0.85rem;
+  font-weight: 600;
   line-height: 1;
-  border-radius: 50%;
   white-space: nowrap;
   flex-shrink: 0;
-  background: color-mix(in srgb, var(--status-warning) 18%, transparent);
+  background: transparent;
   color: var(--status-warning);
-  border: 1px solid color-mix(in srgb, var(--status-warning) 42%, transparent);
+  border: none;
 }
 
 .edit-line-issue-badge.low {
-  background: color-mix(in srgb, var(--status-warning) 11%, transparent);
-  color: color-mix(in srgb, var(--status-warning) 82%, var(--text-secondary));
-  border-color: color-mix(in srgb, var(--status-warning) 28%, transparent);
+  color: color-mix(in srgb, var(--status-warning) 78%, var(--text-secondary));
 }
 
 .edit-line-issue-badge.resolved {
-  background: transparent;
   color: color-mix(in srgb, var(--accent) 78%, var(--text-secondary));
-  border-color: transparent;
 }
 
 .edit-line-time {
