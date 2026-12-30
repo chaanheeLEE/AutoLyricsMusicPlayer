@@ -261,3 +261,29 @@ test("cache-manager.getLyricsCacheStatuses keeps ! until all forced-align issue 
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("settings-manager.mergeShortcutsWithDefaults preserves legacy user keys and unassigns conflicting new defaults", () => {
+  const originalLoad = Module._load;
+  Module._load = function patchedLoad(request, parent, isMain) {
+    if (request === "electron") {
+      return { app: { getPath: () => os.tmpdir() } };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try {
+    const resolved = require.resolve("../src/main/helpers/settings-manager");
+    delete require.cache[resolved];
+    const { mergeShortcutsWithDefaults } = require("../src/main/helpers/settings-manager");
+
+    const merged = mergeShortcutsWithDefaults({
+      togglePlay: "KeyW",
+      seekBackward: ""
+    });
+    assert.equal(merged.togglePlay, "KeyW");
+    assert.equal(merged.seekBackward, "");
+    assert.equal(merged.editPrevLine, "");
+    assert.equal(merged.editNextLine, "KeyS");
+  } finally {
+    Module._load = originalLoad;
+  }
+});

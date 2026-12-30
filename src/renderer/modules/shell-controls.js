@@ -414,9 +414,12 @@
           }
         }
         if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === "Delete") {
-          e.preventDefault();
-          this.lyricsViewer?.deleteSelectedLines?.();
-          return;
+          const assignedDeleteAction = resolveShortcutAction("Delete", this._resolveActiveShortcuts());
+          if (!assignedDeleteAction) {
+            e.preventDefault();
+            this.lyricsViewer?.deleteSelectedLines?.();
+            return;
+          }
         }
       }
 

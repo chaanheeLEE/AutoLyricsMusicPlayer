@@ -24,6 +24,8 @@ const MODIFIER_ONLY_CODES = new Set([
   "MetaLeft", "MetaRight",
 ]);
 
+const RESERVED_SHORTCUT_CODES = new Set(["Delete"]);
+
 class SettingsView {
   constructor(state, callbacks) {
     this.state = state;
@@ -252,6 +254,13 @@ class SettingsView {
     if (e.code === "Escape") {
       this.capturingAction = null;
       this._renderShortcutButtons();
+      return;
+    }
+
+    if (RESERVED_SHORTCUT_CODES.has(e.code)) {
+      this.capturingAction = null;
+      this._renderShortcutButtons();
+      this._showShortcutNotice("Delete 키는 가사 편집의 선택 줄 삭제 전용 예약키로 할당할 수 없습니다.");
       return;
     }
 

@@ -49,6 +49,36 @@ function getSettingsPath() {
   return path.join(app.getPath("userData"), "settings.json");
 }
 
+function mergeShortcutsWithDefaults(savedShortcuts) {
+  const saved = savedShortcuts && typeof savedShortcuts === "object" ? savedShortcuts : {};
+  const merged = {};
+  const usedCodes = new Set();
+
+  for (const [action, rawCode] of Object.entries(saved)) {
+    const code = typeof rawCode === "string" ? rawCode.trim() : "";
+    merged[action] = code;
+    if (code) {
+      usedCodes.add(code);
+    }
+  }
+
+  for (const [action, defaultCode] of Object.entries(DEFAULT_SETTINGS.shortcuts)) {
+    if (Object.prototype.hasOwnProperty.call(saved, action)) {
+      continue;
+    }
+    if (defaultCode && usedCodes.has(defaultCode)) {
+      merged[action] = "";
+    } else {
+      merged[action] = defaultCode;
+      if (defaultCode) {
+        usedCodes.add(defaultCode);
+      }
+    }
+  }
+
+  return merged;
+}
+
 async function loadSettings() {
   try {
     const raw = await fs.readFile(getSettingsPath(), "utf8");
@@ -62,10 +92,7 @@ async function loadSettings() {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
-      shortcuts: {
-        ...DEFAULT_SETTINGS.shortcuts,
-        ...(parsed?.shortcuts && typeof parsed.shortcuts === "object" ? parsed.shortcuts : {})
-      }
+      shortcuts: mergeShortcutsWithDefaults(parsed?.shortcuts)
     };
   } catch {
     return { ...DEFAULT_SETTINGS, shortcuts: { ...DEFAULT_SETTINGS.shortcuts } };
@@ -130,10 +157,7 @@ async function saveSettings(settings) {
     floatingFontColor: typeof src.floatingFontColor === "string" && src.floatingFontColor.trim() ? src.floatingFontColor.trim() : DEFAULT_SETTINGS.floatingFontColor,
     floatingAlign: ["left", "center", "right"].includes(src.floatingAlign) ? src.floatingAlign : DEFAULT_SETTINGS.floatingAlign,
     floatingControlsPosition: normalizeFloatingControlsPosition(src.floatingControlsPosition),
-    shortcuts: {
-      ...DEFAULT_SETTINGS.shortcuts,
-      ...(src.shortcuts && typeof src.shortcuts === "object" ? src.shortcuts : {})
-    },
+    shortcuts: mergeShortcutsWithDefaults(src.shortcuts),
   };
   await fs.writeFile(getSettingsPath(), JSON.stringify(safe, null, 2), "utf8");
   return safe;
@@ -141,6 +165,7 @@ async function saveSettings(settings) {
 
 module.exports = {
   DEFAULT_SETTINGS,
+  mergeShortcutsWithDefaults,
   loadFloatingBounds,
   saveFloatingBounds,
   loadSettings,

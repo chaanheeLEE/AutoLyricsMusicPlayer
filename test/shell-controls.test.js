@@ -342,4 +342,10 @@ test("ShellControls routes WASD+QER and Ctrl+Z/Y/A/Delete edit shortcuts only in
   fire("KeyA");
   fire("Space");
   assert.deepEqual(calls, []);
+
+  // Legacy user binding on Delete takes precedence over fixed editor Delete
+  doc.querySelector = () => null;
+  state.settings.shortcuts = { ...DEFAULT_SHORTCUTS, togglePlay: "Delete" };
+  fire("Delete");
+  assert.deepEqual(calls, ["togglePlay"]);
 });

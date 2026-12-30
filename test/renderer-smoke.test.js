@@ -690,6 +690,13 @@ test("renderer smoke: shortcut capture resolves duplicate conflicts, ignores mod
   assert.equal(dec1Btn.textContent, "M");
   assert.equal(dec1Btn.classList.contains("capturing"), false);
 
+  // 4b. Reserved Delete key is rejected with inline notice
+  dec1Btn.click();
+  fireKey("Delete");
+  assert.equal(dec1Btn.textContent, "M");
+  assert.equal(dec1Btn.classList.contains("capturing"), false);
+  assert.match(notice.textContent, /Delete 키는/);
+
   // 5. Reset button restores all defaults including WASD+QER
   resetBtn.click();
   assert.equal(dec1Btn.textContent, "A");
