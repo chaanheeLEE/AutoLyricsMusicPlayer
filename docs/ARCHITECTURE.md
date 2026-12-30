@@ -36,7 +36,7 @@ Main (main.js → core/ipc-router.js → ipc/*.js 핸들러)
 2. **음성 인식(AI 전사)**: `transcription:start` — 기본은 로컬 Whisper(`transcription-worker.js` → `transcribe.py`, 개발 모드에서 불가하면 `bin/win32/transcribe.exe` 폴백). `sttEngine: "gemini"`를 선택한 경우에만 `gemini-service.js`로 외부 전송. 선택적 보컬 분리(`vocalIsolation`).
 3. **정렬(가사 싱크 맞추기)**: 기본은 로컬 `forced_aligner.py`(DTW). Gemini 보조 정렬은 `lyrics-aligner.js` 후처리를 거칩니다.
 4. **저장·표시**: `cache-manager.js`가 `<cacheKey>.json`으로 저장하고 RAM 캐시를 둡니다. 출처는 `LYRICS_SOURCE`(`embedded_lrc`, `embedded_plain`, `user_plain`, `whisper`, `forced_align`, `gemini_align`, `lrclib`, `lrclib_cached` …)로 기록됩니다.
-5. UI 상태(배지·버튼·CTA), 강제 정렬 줄별 오류 요약(`summarizeForcedAlignmentIssues`), 가사 편집 순수 연산, 기본 단축키(`DEFAULT_SHORTCUTS`)는 `lyrics-core.js`에서 일원화합니다. 강제 정렬 오류 줄은 편집기에서 시각 수정·확인 완료(`syncResolved: true`)·삭제로 추적되며, 미해결 줄이 0개일 때만 저장 시 `syncReviewed: true` 및 라이브러리 `Y` 상태로 승격됩니다.
+5. UI 상태(배지·버튼·CTA), 강제 정렬 줄별 오류 요약(`summarizeForcedAlignmentIssues` — 2단계 심각도 `minor` `?` / `major` `!`), 가사 편집 순수 연산, 기본 단축키(`DEFAULT_SHORTCUTS`)는 `lyrics-core.js`에서 일원화합니다. 강제 정렬 오류 줄은 편집기에서 시각 수정·확인 완료(`syncResolved: true`)·삭제로 추적되며, 미해결 줄이 0개일 때만 저장 시 `syncReviewed: true` 및 라이브러리 `Y` 상태로 승격됩니다(편집기에서 모든 줄을 삭제해 0줄로 저장하면 `deleteTrackCache`로 캐시를 삭제하고 가사 없음 상태로 초기화합니다).
 
 ### Renderer 작업 관리 (곡 전환·분석 작업의 경합 방어)
 - **`track-controller.js`**: 곡 선택마다 `trackSelectionSeq`를 증가시키고, `await` 이후 `selectionSeq !== this.trackSelectionSeq || this.state.track !== track`이면 결과를 버립니다. `autoAnalyzeMode !== "off"`이면 `scheduleAutoAnalyze`가 타이머(`autoAnalyzeTimer`) 후 같은 가드를 다시 확인하고 `lyricsJobManager.handleAnalyzeClick({ isAuto: true, expectedTrackKey })`를 호출합니다. 이전 작업의 취소(`cancelPromise`)를 기다린 뒤 시작합니다.
@@ -46,7 +46,7 @@ Main (main.js → core/ipc-router.js → ipc/*.js 핸들러)
   - 진행 이벤트는 `isProgressMessageForJob`이 `jobId`가 다르면 무시합니다(`jobId`가 없는 이벤트는 허용).
   - 완료 시 `_isCurrentJob(jobId, trackKey)`가 거짓이면(곡 전환·취소) 화면 상태를 건드리지 않고 `_saveBackgroundResult`로 **원곡 캐시만 저장**합니다. `_finishJobIfCurrent(jobId)`는 현재 작업일 때만 활성 상태를 해제합니다.
   - `resolveSyncPlan`이 모드를 결정합니다: `gemini`(`sttEngine: "gemini"`) / `whisper`(`skipForcedAlign`) / `forced_align`(보유·평문 가사 있음 → 로컬 강제 정렬) / `whisper_or_prelookup`(가사 없음 → `lrclibPreLookup` 허용 시 LRCLIB 선조회 후 Whisper).
-  - 결과 출처(`lyricsSource`)는 `result.source` 우선, 없으면 모드로 추정(`gemini`/`forced_align`/`whisper`)합니다. `forced_align`이면 `evaluateForcedAlignmentQuality`로 정확도 확인 필요 여부를 판단합니다.
+  - 결과 출처(`lyricsSource`)는 `result.source` 우선, 없으면 모드로 추정(`gemini`/`forced_align`/`whisper`)합니다. `forced_align`이면 `summarizeForcedAlignmentIssues`로 심각도(`minor` `?` / `major` `!`)와 정확도 확인 필요 여부를 판단합니다.
   - 전사 후 Gemini 보정(`_runAlignment`)은 ① `skipForcedAlign`인데 `autoAlignAfterFallback`+API 키, 또는 ② 자동 분석(`isAuto`)에서 `autoAnalyzeMode === "align"`+API 키일 때만 자동 실행되며, 그 외에는 `alignSuggestedTrackKey`로 `AI 가사 보정 가능`만 안내합니다. API 키가 없으면 외부 전송이 일어나지 않습니다.
 - 자동 분석 모드(`autoAnalyzeMode`)는 `off`(수동) / `analyze`(자동 생성: 공식·입력 가사 우선 싱크 맞추기, 없으면 AI 전사) / `align`(자동 생성 + AI 가사 보정, API 키 필요)입니다.
 - 소스 탐색은 Main의 `src/main/services/lyrics-sources.js`와 `src/main/ipc/transcription-ipc.js`가 담당하며, Renderer의 분석 모드 계획은 `LyricsJobManager.resolveSyncPlan`이 계산합니다.
