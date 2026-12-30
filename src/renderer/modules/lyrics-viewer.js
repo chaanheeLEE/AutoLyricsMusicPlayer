@@ -50,6 +50,8 @@
       this.MAX_UNDO_STEPS = 50;
       this._textSessionCaptured = false;
       this._textPreEditSnapshot = null;
+      this._displayedTimeValue = null;
+      this._hadLyricsOnEditEnter = false;
 
       this.isUserScrolling = false;
       this.scrollTimeout = null;
@@ -131,7 +133,11 @@
           if (this.selectedEditLineIds.size !== 1) return;
           const line = this.getSelectedEditLine();
           if (!line) return;
-          const nextVal = this.lyricsCore.parseTimeString(this.editLineTimeInput.value);
+          const rawTimeInput = String(this.editLineTimeInput.value ?? "").trim();
+          if (this._displayedTimeValue !== null && rawTimeInput === this._displayedTimeValue) {
+            return;
+          }
+          const nextVal = this.lyricsCore.parseTimeString(rawTimeInput);
           if (!isNaN(nextVal)) {
             const nextStart = this.lyricsCore.adjustTimestamp(nextVal, 0);
             if (nextStart !== line.start) {
@@ -433,11 +439,15 @@
 
       this.state.editMode = nextEditMode;
 
+      let hadLyricsOnEnter = false;
       if (!wasEditMode && this.state.editMode) {
+        this._hadLyricsOnEditEnter = Array.isArray(this.state.lyrics) && this.state.lyrics.length > 0;
         this.clearEditHistory();
       }
 
       if (wasEditMode && !this.state.editMode) {
+        hadLyricsOnEnter = this._hadLyricsOnEditEnter;
+        this._hadLyricsOnEditEnter = false;
         // 편집 완료(Done 클릭) 시점에만 타임스탬프 순서대로 가사를 한 번에 정렬
         this.state.lyrics.sort((a, b) => a.start - b.start);
         this.resetEditSelection();
@@ -456,7 +466,7 @@
       if (wasEditMode && !this.state.editMode) {
         this._bumpTrackEditRevision();
         if (this.callbacks.onEditDone) {
-          this.callbacks.onEditDone();
+          this.callbacks.onEditDone({ hadLyricsOnEnter });
         } else {
           this.callbacks.onLyricTextChange?.();
         }
@@ -485,13 +495,16 @@
         changed = true;
       }
       if (this.editLineTimeInput && !this.editLineTimeInput.disabled) {
-        const parsedTime = this.lyricsCore.parseTimeString(this.editLineTimeInput.value);
-        if (!isNaN(parsedTime)) {
-          const nextStart = this.lyricsCore.adjustTimestamp(parsedTime, 0);
-          if (nextStart !== line.start) {
-            line.start = nextStart;
-            this._markLineResolvedIfLowConfidence(line);
-            changed = true;
+        const rawTimeInput = String(this.editLineTimeInput.value ?? "").trim();
+        if (this._displayedTimeValue === null || rawTimeInput !== this._displayedTimeValue) {
+          const parsedTime = this.lyricsCore.parseTimeString(rawTimeInput);
+          if (!isNaN(parsedTime)) {
+            const nextStart = this.lyricsCore.adjustTimestamp(parsedTime, 0);
+            if (nextStart !== line.start) {
+              line.start = nextStart;
+              this._markLineResolvedIfLowConfidence(line);
+              changed = true;
+            }
           }
         }
       }
@@ -649,6 +662,7 @@
           this.editLineTimeInput.value = "";
           this.editLineTimeInput.disabled = true;
         }
+        this._displayedTimeValue = null;
         if (this.editSyncCurrentBtn) this.editSyncCurrentBtn.disabled = true;
         if (this.editLineDec5) this.editLineDec5.disabled = false;
         if (this.editLineDec1) this.editLineDec1.disabled = false;
@@ -662,6 +676,7 @@
     updateSelectedLineUI(line) {
       if (!line) return;
       const timeFormatted = this.lyricsCore.formatClock(line.start, true);
+      this._displayedTimeValue = timeFormatted;
       if (this.editLineTextInput) {
         this.editLineTextInput.value = line.text;
         this.editLineTextInput.placeholder = "가사 내용 입력";
@@ -697,6 +712,7 @@
         this.editLineTimeInput.value = "";
         this.editLineTimeInput.disabled = true;
       }
+      this._displayedTimeValue = null;
       if (this.editSyncCurrentBtn) this.editSyncCurrentBtn.disabled = true;
       if (this.editLineDec5) this.editLineDec5.disabled = true;
       if (this.editLineDec1) this.editLineDec1.disabled = true;
@@ -777,7 +793,7 @@
       }
     }
 
-    jumpToNextIssueLine() {
+    jumpToNextIssueLine({ includeCurrent = false } = {}) {
       const summary = this._getAlignmentIssueSummary();
       if (summary.unresolvedIds.length === 0) return false;
       const list = Array.isArray(this.state.lyrics) ? this.state.lyrics : [];
@@ -786,8 +802,9 @@
         ? list.findIndex((line) => line.id === this.selectedEditLineId)
         : -1;
 
+      const startIdx = includeCurrent ? Math.max(0, currentIdx) : currentIdx + 1;
       let targetId = null;
-      for (let i = currentIdx + 1; i < list.length; i += 1) {
+      for (let i = startIdx; i < list.length; i += 1) {
         if (unresolvedSet.has(list[i].id)) {
           targetId = list[i].id;
           break;

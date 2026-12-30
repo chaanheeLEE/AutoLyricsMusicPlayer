@@ -326,7 +326,7 @@ class PlaylistManager {
                 };
               }
               const tooltip = status.tooltip || status.label;
-              const safeKind = ["synced", "warning", "none"].includes(status.kind) ? status.kind : "none";
+              const safeKind = ["synced", "minor", "warning", "none"].includes(status.kind) ? status.kind : "none";
               return `<span class="status-chip status-${safeKind}" title="${window.lyricsCore.escapeHtml(tooltip)}" aria-label="${window.lyricsCore.escapeHtml(tooltip)}">${window.lyricsCore.escapeHtml(status.label)}</span>`;
             })()}
           </td>

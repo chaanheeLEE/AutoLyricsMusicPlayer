@@ -541,11 +541,17 @@ const lyricsViewer = new LyricsViewer(state, {
     lyricsViewer.updateActive(player.getCurrentTime(), player.isPlaying());
     updateDeleteCacheButtonState();
   },
-  onEditDone: async () => {
+  onEditDone: async ({ hadLyricsOnEnter = false } = {}) => {
     lyricsJobManager.markTrackEdited(state.track?.cacheKey);
     if (!Array.isArray(state.lyrics) || state.lyrics.length === 0) {
+      if (!hadLyricsOnEnter) {
+        lyricsViewer.updateActive(player.getCurrentTime(), player.isPlaying());
+        updateDeleteCacheButtonState();
+        return;
+      }
       const targetTrack = state.track;
       if (targetTrack?.cacheKey) {
+        const deleteRequestRevision = lyricsJobManager.getTrackEditRevision(targetTrack.cacheKey);
         trackController.cancelPendingSaveForKey?.(targetTrack.cacheKey);
         const res = await window.lyricsPlayer.deleteTrackCache(targetTrack);
         if (state.track !== targetTrack) {
@@ -553,6 +559,13 @@ const lyricsViewer = new LyricsViewer(state, {
             playlist.clearTrackLyricsStatus?.(targetTrack.cacheKey);
             playlist.renderLibraryTable?.();
           }
+          return;
+        }
+        if (
+          lyricsJobManager.getTrackEditRevision(targetTrack.cacheKey) !== deleteRequestRevision ||
+          state.editMode ||
+          (Array.isArray(state.lyrics) && state.lyrics.length > 0)
+        ) {
           return;
         }
         if (res?.ok) {
@@ -705,7 +718,7 @@ if (noticeEditPlainBtn) {
       trackController.relocateCurrentTrack();
     } else if (activeNoticeMode === "minor_issues") {
       lyricsViewer.toggleEditMode(true);
-      lyricsViewer.jumpToNextIssueLine();
+      lyricsViewer.jumpToNextIssueLine({ includeCurrent: true });
     } else if (activeNoticeMode === "align_suggested") {
       lyricsJobManager.handleAlignClick();
     } else {

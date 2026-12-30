@@ -601,6 +601,7 @@
           }
           this.state.lyrics = result.lyrics;
           this.state.lyricsSource = resolvedSource;
+          this.lyricsViewer?.clearEditHistory?.();
 
           const alignmentQuality = resolvedSource === "forced_align"
             ? this.lyricsCore.summarizeForcedAlignmentIssues(result.lyrics, "forced_align", false).quality
@@ -850,6 +851,7 @@
           }
           this.state.lyrics = result.lyrics;
           this.state.lyricsSource = result.warning === "fallback_to_whisper" ? "whisper" : "gemini_align";
+          this.lyricsViewer?.clearEditHistory?.();
           this.lyricsViewer?.setOffset?.(0, { silent: true });
 
           if (result.warning === "fallback_to_whisper") {
@@ -1128,6 +1130,7 @@
 
           if (Boolean(targetTrack.cacheKey && this.state.track?.cacheKey === targetTrack.cacheKey) && !this.state.editMode) {
             this.state.lyrics = res.lyrics;
+            this.lyricsViewer?.clearEditHistory?.();
             this.state.syncOffset = 0;
             this.state.lyricsSource = forcedAlignSource;
             this.state.embeddedLyricsLines = persistedPlain.lines;

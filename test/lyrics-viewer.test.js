@@ -320,3 +320,27 @@ test("LyricsViewer hides issue bar when deleting all lines and commits pending i
   assert.equal(h.state.lyrics[0].start, 1.0);
   assert.equal(h.state.lyrics[0].syncResolved, true);
 });
+
+test("LyricsViewer preserves fractional timestamps on unedited exit and supports includeCurrent jump", () => {
+  const h = createViewerHarness([
+    { id: "first_err", start: 12.34, end: 14.0, text: "First zero", confidence: 0 },
+    { id: "later_err", start: 20.0, end: 22.0, text: "Later zero", confidence: 0 }
+  ]);
+  h.state.lyricsSource = "forced_align";
+  h.state.syncReviewed = false;
+  h.viewer.renderEditView();
+
+  // Displayed value is rounded ("0:12.3"), but exiting without edits preserves 12.34 & unresolved state
+  assert.equal(h.elements["#editLineTimeInput"].value, "0:12.3");
+  h.viewer.toggleEditMode(false);
+  assert.equal(h.state.lyrics[0].start, 12.34);
+  assert.equal(h.state.lyrics[0].syncResolved, undefined);
+
+  // Re-entering edit mode selects first_err; includeCurrent keeps first_err, default moves to later_err
+  h.viewer.toggleEditMode(true);
+  assert.equal(h.viewer.selectedEditLineId, "first_err");
+  assert.equal(h.viewer.jumpToNextIssueLine({ includeCurrent: true }), true);
+  assert.equal(h.viewer.selectedEditLineId, "first_err");
+  assert.equal(h.viewer.jumpToNextIssueLine(), true);
+  assert.equal(h.viewer.selectedEditLineId, "later_err");
+});

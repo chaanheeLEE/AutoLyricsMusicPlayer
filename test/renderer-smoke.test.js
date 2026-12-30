@@ -754,7 +754,7 @@ test("renderer smoke: editing already syncReviewed track keeps Y and deleting al
   assert.match(elementsById.get("trackStatus").textContent, /가사 캐시 삭제됨/);
 });
 
-test("renderer smoke: minor (?) forced-align track shows lightweight edit banner and jumps to unresolved line", async () => {
+test("renderer smoke: minor (?) forced-align track shows lightweight edit banner, renders status-minor chip, and selects line 1 issue first", async () => {
   const track = {
     cacheKey: "trk-minor",
     path: "C:\\music\\minor.mp3",
@@ -764,12 +764,12 @@ test("renderer smoke: minor (?) forced-align track shows lightweight edit banner
     duration: 180,
     metadataLoaded: true
   };
-  const lyrics = Array.from({ length: 10 }, (_, idx) => ({
+  const lyrics = Array.from({ length: 12 }, (_, idx) => ({
     id: `m_${idx + 1}`,
     start: idx * 10 + 1,
     end: idx * 10 + 5,
     text: `Line ${idx + 1}`,
-    confidence: idx === 7 ? 0 : 0.9
+    confidence: idx === 0 || idx === 7 ? 0 : 0.9
   }));
   const { context, elementsById } = bootRendererApp({
     localStorageSeed: {
@@ -787,20 +787,102 @@ test("renderer smoke: minor (?) forced-align track shows lightweight edit banner
   });
   await new Promise((resolve) => setTimeout(resolve, 60));
 
-  assert.equal(elementsById.get("trackStatusBadge").textContent, "일부 확인 필요 (1줄)");
+  assert.equal(elementsById.get("trackStatusBadge").textContent, "일부 확인 필요 (2줄)");
   assert.equal(elementsById.get("trackStatusBadge").className, "track-status-badge minor");
   assert.equal(elementsById.get("alignmentNoticeBanner").className, "alignment-notice-banner notice-minor");
-  assert.match(elementsById.get("alignmentNoticeText").textContent, /1줄 싱크 확인 필요 \(8번 줄\)/);
+  assert.match(elementsById.get("alignmentNoticeText").textContent, /2줄 싱크 확인 필요 \(8번 줄\)/);
   assert.match(elementsById.get("alignmentNoticeText").title, /8번 줄/);
   assert.equal(elementsById.get("noticeVocalRetryBtn").style.display, "none");
   assert.equal(elementsById.get("noticeFallbackSttBtn").style.display, "none");
   assert.equal(elementsById.get("noticeEditPlainBtn").textContent, "오류 줄 편집");
   assert.equal(elementsById.get("mainPrimaryCtaBtn").style.display, "none");
 
+  // Library table must render status-minor class (not downgraded to status-none)
+  vm.runInContext("playlist.renderLibraryTable();", context);
+  assert.match(elementsById.get("libraryTableBody").innerHTML, /status-chip status-minor/);
+
   elementsById.get("noticeEditPlainBtn").click();
   assert.equal(vm.runInContext("state.editMode", context), true);
-  assert.equal(vm.runInContext("lyricsViewer.selectedEditLineId", context), "m_8");
+  assert.equal(vm.runInContext("lyricsViewer.selectedEditLineId", context), "m_1");
 
   elementsById.get("dismissAlignmentNoticeBtn").click();
   assert.equal(elementsById.get("alignmentNoticeText").title, "");
+});
+
+test("renderer smoke: unedited save on plain-only track keeps cache and stale delete does not wipe new edits", async () => {
+  const plainTrack = {
+    cacheKey: "trk-plain-only",
+    path: "C:\\music\\plain.mp3",
+    url: "file:///C:/music/plain.mp3",
+    title: "Plain Only",
+    artist: "Tester",
+    duration: 180,
+    metadataLoaded: true
+  };
+  const plainBoot = bootRendererApp({
+    localStorageSeed: {
+      playlist: JSON.stringify([plainTrack]),
+      playlist_index: "0"
+    },
+    cachedByKey: {
+      "trk-plain-only": {
+        lyrics: [
+          { id: "p1", start: 0, end: 0, text: "Plain 1" },
+          { id: "p2", start: 0, end: 0, text: "Plain 2" }
+        ],
+        embeddedPlainLyrics: ["Plain 1", "Plain 2"],
+        plainLyricsSource: "user_plain",
+        metadata: { source: "user_plain" }
+      }
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  plainBoot.elementsById.get("navEditLyricsBtn").click();
+  plainBoot.elementsById.get("saveEditBtn").click();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(plainBoot.ipcCalls.deleteTrackCache, []);
+
+  // Pending delete resolving after a follow-up edit on the same track must not wipe offset/source
+  const syncTrack = {
+    cacheKey: "trk-race-del",
+    path: "C:\\music\\race.mp3",
+    url: "file:///C:/music/race.mp3",
+    title: "Race Song",
+    artist: "Tester",
+    duration: 180,
+    metadataLoaded: true
+  };
+  const raceBoot = bootRendererApp({
+    localStorageSeed: {
+      playlist: JSON.stringify([syncTrack]),
+      playlist_index: "0"
+    },
+    cachedByKey: {
+      "trk-race-del": {
+        lyrics: [{ id: "r1", start: 1, end: 2, text: "Line 1" }],
+        syncOffset: 0,
+        metadata: { source: "whisper" }
+      }
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  vm.runInContext(`
+    var __resolveDel;
+    window.lyricsPlayer.deleteTrackCache = () => new Promise((r) => { __resolveDel = r; });
+    lyricsViewer.toggleEditMode(true);
+    lyricsViewer.selectAllEditLines();
+    lyricsViewer.deleteSelectedLines();
+    lyricsViewer.toggleEditMode(false);
+    lyricsViewer.toggleEditMode(true);
+    lyricsViewer.addEditLine();
+    lyricsViewer.setOffset(2);
+    state.lyricsSource = "forced_align";
+    __resolveDel({ ok: true });
+  `, raceBoot.context);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  assert.equal(vm.runInContext("state.syncOffset", raceBoot.context), 2);
+  assert.equal(vm.runInContext("state.lyricsSource", raceBoot.context), "forced_align");
 });
